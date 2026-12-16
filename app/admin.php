@@ -100,7 +100,7 @@ function admin_head(string $title, string $nav = ''): void
             $count = $key === 'inquiries' && $newInq ? ' <span class="count">' . $newInq . '</span>' : '';
             echo '<li><a href="' . $key . '.php"' . ($nav === $key ? ' aria-current="page"' : '') . '>' . h($label) . $count . '</a></li>';
         }
-        echo '</ul><ul class="nav-end"><li><a href="../index.html" target="_blank" rel="noopener">View site</a></li>'
+        echo '</ul><ul class="nav-end"><li><a href="' . h(site_url('index.html')) . '" target="_blank" rel="noopener">View site</a></li>'
             . '<li><form method="post" action="logout.php">' . csrf_field() . '<button type="submit" class="linkish">Log out</button></form></li></ul></nav></header>';
     }
     echo '<main class="main">';

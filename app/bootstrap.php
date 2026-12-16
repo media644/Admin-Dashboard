@@ -32,22 +32,49 @@ function db(): PDO
 {
     static $pdo = null;
     if ($pdo) return $pdo;
-    $dsn = (string) cfg('DB_DSN', 'sqlite:' . ROOT . '/storage/cdi.sqlite');
-    $pdo = new PDO($dsn, (string) cfg('DB_USER', ''), (string) cfg('DB_PASS', ''), [
+    [$dsn, $user, $pass] = db_settings();
+    $pdo = new PDO($dsn, $user, $pass, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
-    if (db_driver($pdo) === 'sqlite') {
+    $driver = db_driver($pdo);
+    if ($driver === 'sqlite') {
         $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA busy_timeout = 5000');
         $pdo->exec('PRAGMA journal_mode = WAL');
+    } elseif ($driver === 'pgsql') {
+        $pdo->exec("SET TIME ZONE 'UTC'");
     } else {
         $pdo->exec("SET time_zone = '+00:00'");
     }
     require_once __DIR__ . '/db.php';
     migrate($pdo);
     return $pdo;
+}
+
+/* Which database: DB_DSN (MySQL or SQLite), or a Postgres address such as the
+   DATABASE_URL that Vercel's Postgres (Neon) adds to the project. */
+function db_settings(): array
+{
+    $dsn = (string) cfg('DB_DSN', '');
+    if ($dsn !== '') return [$dsn, (string) cfg('DB_USER', ''), (string) cfg('DB_PASS', '')];
+    foreach (['DATABASE_URL_UNPOOLED', 'POSTGRES_URL_NON_POOLING', 'DATABASE_URL', 'POSTGRES_URL'] as $key) {
+        $url = (string) cfg($key, '');
+        if ($url !== '') return pg_settings($url);
+    }
+    return ['sqlite:' . ROOT . '/storage/cdi.sqlite', '', ''];
+}
+
+function pg_settings(string $url): array
+{
+    $p = parse_url($url);
+    if (!$p || !in_array($p['scheme'] ?? '', ['postgres', 'postgresql'], true) || empty($p['host'])) {
+        throw new RuntimeException('The database address is not a Postgres address.');
+    }
+    parse_str($p['query'] ?? '', $opt);
+    $parts = ['host=' . $p['host'], 'port=' . ($p['port'] ?? 5432), 'dbname=' . ltrim($p['path'] ?? '', '/'), 'sslmode=' . ($opt['sslmode'] ?? 'require')];
+    return ['pgsql:' . implode(';', $parts), rawurldecode($p['user'] ?? ''), rawurldecode($p['pass'] ?? '')];
 }
 
 function db_driver(?PDO $pdo = null): string
@@ -77,6 +104,11 @@ function insert(string $table, array $data): int
 {
     $cols = array_keys($data);
     $sql = 'INSERT INTO ' . $table . ' (' . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')';
+    if (db_driver() === 'pgsql') {
+        // Postgres has no "last id" for tables without a numbered id column
+        if (in_array($table, ['settings', 'stripe_events', 'sessions', 'hits'], true)) { q($sql, array_values($data)); return 0; }
+        return (int) q($sql . ' RETURNING id', array_values($data))->fetchColumn();
+    }
     q($sql, array_values($data));
     return (int) db()->lastInsertId();
 }
@@ -148,14 +180,55 @@ function fail(string $message, int $code = 400, array $extra = []): void
     json_out(['ok' => false, 'error' => $message] + $extra, $code);
 }
 
+/* Behind a proxy that sets the forwarded headers itself (Vercel), TRUST_PROXY=1 lets
+   them count. On ordinary hosting leave it off: visitors could fake those headers. */
+function trust_proxy(): bool { return (string) cfg('TRUST_PROXY', '') === '1'; }
+
+function is_https(): bool
+{
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') return true;
+    return trust_proxy() && strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+}
+
+/* This system's own address (admin, API, Stripe webhook). */
 function app_url(string $path = ''): string
 {
     $base = rtrim((string) cfg('APP_URL', ''), '/');
-    if ($base === '' && isset($_SERVER['HTTP_HOST'])) {
-        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
-        $base = ($https ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'];
-    }
+    if ($base === '' && isset($_SERVER['HTTP_HOST'])) $base = (is_https() ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'];
     return $base . '/' . ltrim($path, '/');
+}
+
+/* The public website's address (booking pages), when it lives somewhere else. */
+function site_url(string $path = ''): string
+{
+    $base = rtrim((string) cfg('SITE_URL', ''), '/');
+    return $base === '' ? app_url($path) : $base . '/' . ltrim($path, '/');
+}
+
+function origin_of(string $url): string
+{
+    $p = parse_url($url);
+    if (!$p || empty($p['scheme']) || empty($p['host'])) return '';
+    return strtolower($p['scheme'] . '://' . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : ''));
+}
+
+/* Websites allowed to use the API from the browser: SITE_URL, APP_URL and
+   ALLOWED_ORIGINS (comma separated; * matches part of a name, for preview links). */
+function origin_allowed(string $origin): bool
+{
+    $origin = strtolower(rtrim($origin, '/'));
+    if ($origin === '') return false;
+    $list = array_filter(array_map('trim', explode(',', (string) cfg('ALLOWED_ORIGINS', ''))));
+    foreach ([(string) cfg('SITE_URL', ''), (string) cfg('APP_URL', '')] as $u) if ($u !== '') $list[] = origin_of($u);
+    foreach ($list as $allowed) {
+        $allowed = strtolower(rtrim($allowed, '/'));
+        if ($allowed === $origin) return true;
+        if (str_contains($allowed, '*')) {
+            $re = '#^' . str_replace('\\*', '[a-z0-9-]*', preg_quote($allowed, '#')) . '$#';
+            if (preg_match($re, $origin)) return true;
+        }
+    }
+    return false;
 }
 
 /* ---- requests ---- */
@@ -168,7 +241,15 @@ function body_json(): array
     return is_array($data) ? $data : [];
 }
 
-function client_ip(): string { return substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45); }
+function client_ip(): string
+{
+    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    if (trust_proxy()) {
+        $fwd = trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''))[0]);
+        if (filter_var($fwd, FILTER_VALIDATE_IP)) $ip = $fwd;
+    }
+    return substr($ip, 0, 45);
+}
 
 /* Allows at most $max hits per $seconds for one visitor and bucket. */
 function rate_limited(string $bucket, int $max, int $seconds): bool
@@ -182,22 +263,68 @@ function rate_limited(string $bucket, int $max, int $seconds): bool
     return false;
 }
 
-/* Public forms are only accepted from this site. */
+/* Public forms are only accepted from this site, or from the website when it lives
+   at another address (see origin_allowed). */
 function same_origin(): bool
 {
     $origin = $_SERVER['HTTP_ORIGIN'] ?? ($_SERVER['HTTP_REFERER'] ?? '');
     if ($origin === '') return true; // some browsers send neither on same site requests
     $host = parse_url($origin, PHP_URL_HOST);
-    return $host !== null && $host === parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST);
+    if ($host !== null && $host === parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST)) return true;
+    return origin_allowed(origin_of($origin));
 }
 
 /* ---- sessions (admin only) ---- */
+/* Sessions are kept in the database, so a login works on every server instance
+   (Vercel runs several, and their files aren't shared). */
+final class DbSessions implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface
+{
+    public function validateId(string $id): bool { return (bool) row('SELECT id FROM sessions WHERE id = ?', [$id]); }
+
+    public function updateTimestamp(string $id, string $data): bool
+    {
+        q('UPDATE sessions SET at = ? WHERE id = ?', [time(), $id]);
+        return true;
+    }
+
+    public function open(string $path, string $name): bool { return true; }
+    public function close(): bool { return true; }
+
+    public function read(string $id): string|false
+    {
+        $r = row('SELECT data FROM sessions WHERE id = ?', [$id]);
+        return $r ? (string) $r['data'] : '';
+    }
+
+    public function write(string $id, string $data): bool
+    {
+        if (q('UPDATE sessions SET data = ?, at = ? WHERE id = ?', [$data, time(), $id])->rowCount() > 0) return true;
+        try { q('INSERT INTO sessions (id, data, at) VALUES (?, ?, ?)', [$id, $data, time()]); }
+        catch (PDOException $e) { /* already there and unchanged (MySQL counts that as no rows) */ }
+        return true;
+    }
+
+    public function destroy(string $id): bool
+    {
+        q('DELETE FROM sessions WHERE id = ?', [$id]);
+        return true;
+    }
+
+    public function gc(int $max_lifetime): int|false
+    {
+        return q('DELETE FROM sessions WHERE at < ?', [time() - $max_lifetime])->rowCount();
+    }
+}
+
 function start_session(): void
 {
     if (session_status() === PHP_SESSION_ACTIVE) return;
-    $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    db(); // tables first
+    ini_set('session.gc_maxlifetime', '28800'); // longer than the admin's 4 hour idle limit
+    ini_set('session.use_strict_mode', '1');
+    session_set_save_handler(new DbSessions(), true);
     session_name('cdi_admin');
-    session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => $secure, 'httponly' => true, 'samesite' => 'Lax']);
+    session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => is_https(), 'httponly' => true, 'samesite' => 'Lax']);
     session_start();
 }
 

@@ -222,6 +222,18 @@ function with_booking_lock(callable $fn)
         try { return $fn(); }
         finally { $pdo->query("SELECT RELEASE_LOCK('cdi_booking')"); }
     }
+    if (db_driver() === 'pgsql') {
+        $pdo->beginTransaction();
+        try {
+            $pdo->query('SELECT pg_advisory_xact_lock(424242)'); // held until commit or rollback
+            $out = $fn();
+            $pdo->commit();
+            return $out;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
     $pdo->exec('BEGIN IMMEDIATE');
     try {
         $out = $fn();
@@ -538,7 +550,7 @@ function payment_label(array $b): string
 
 function booking_link(array $b): string
 {
-    return app_url('order.html?booking=' . $b['ref'] . '&t=' . $b['token']);
+    return site_url('order.html?booking=' . $b['ref'] . '&t=' . $b['token']);
 }
 
 /* The customer's confirmation and the business's notice. */

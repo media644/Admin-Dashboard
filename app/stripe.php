@@ -104,8 +104,8 @@ function stripe_checkout_for(array $b, int $attempt = 1): array
             'description' => 'Booking ' . $b['ref'] . ', ' . $b['service_name'],
             'metadata' => ['booking_ref' => $b['ref']],
         ],
-        'success_url' => app_url('order.html?booking=' . $b['ref'] . '&t=' . $b['token'] . '&paid={CHECKOUT_SESSION_ID}'),
-        'cancel_url' => app_url('order.html?booking=' . $b['ref'] . '&t=' . $b['token'] . '&cancelled=1'),
+        'success_url' => site_url('order.html?booking=' . $b['ref'] . '&t=' . $b['token'] . '&paid={CHECKOUT_SESSION_ID}'),
+        'cancel_url' => site_url('order.html?booking=' . $b['ref'] . '&t=' . $b['token'] . '&cancelled=1'),
         'expires_at' => time() + 31 * 60,
         'line_items' => [],
     ];

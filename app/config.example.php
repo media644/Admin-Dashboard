@@ -8,10 +8,21 @@
    Keys, passwords and the database password go here or in the environment, never in
    any other file. */
 return [
-    // The site's public address, without a slash at the end.
+    // This system's own address (admin and API), without a slash at the end.
     'APP_URL' => 'https://completedroneimagery.com',
+    // The public website's address, when it lives somewhere else (for example the pages
+    // on Vercel and this system on its own address). Booking links in emails and Stripe
+    // go here. Leave empty when both are on the same site.
+    'SITE_URL' => '',
+    // Other website addresses allowed to use the booking API from the browser, comma
+    // separated. * matches part of a name, for preview links. SITE_URL is always allowed.
+    'ALLOWED_ORIGINS' => '',
+    // 1 only behind a proxy that sets X-Forwarded-For and X-Forwarded-Proto itself
+    // (Vercel; the Dockerfile sets it). Never on ordinary hosting.
+    'TRUST_PROXY' => '',
 
-    // Database. MySQL on the hosting account:
+    // Database. On Vercel, connecting Postgres (Neon) in the project's Storage tab adds
+    // DATABASE_URL, which is used when DB_DSN is empty. MySQL on the hosting account:
     //   'DB_DSN' => 'mysql:host=localhost;dbname=cdi;charset=utf8mb4',
     // or a single file (SQLite), handy for testing:
     //   'DB_DSN' => 'sqlite:' . __DIR__ . '/../storage/cdi.sqlite',

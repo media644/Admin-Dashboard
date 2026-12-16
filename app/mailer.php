@@ -74,7 +74,8 @@ function normalize_newlines(string $s): string
 function log_mail(array $headers, string $body): bool
 {
     $dir = ROOT . '/storage/mail';
-    if (!is_dir($dir)) mkdir($dir, 0700, true);
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true)) $dir = sys_get_temp_dir() . '/cdi-mail'; // read only server
+    if (!is_dir($dir)) @mkdir($dir, 0700, true);
     $lines = [];
     foreach ($headers as $k => $v) $lines[] = "$k: $v";
     $name = $dir . '/' . date('Ymd-His') . '-' . bin2hex(random_bytes(3)) . '.eml';

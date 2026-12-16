@@ -1,22 +1,36 @@
 <?php
-/* Database tables. They are created on the first request, from this file, on MySQL or
-   SQLite, and filled with the current services and prices (app/seed.php). Money is
+/* Database tables. They are created on the first request, from this file, on MySQL,
+   Postgres or SQLite, and filled with the current services and prices (app/seed.php). Money is
    stored in cents. Booking dates and times are in business time (Eastern); the
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2; // 2: sessions table
 
 function migrate(PDO $pdo): void
 {
     $driver = db_driver($pdo);
-    $exists = $driver === 'sqlite'
-        ? (bool) $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'settings'")->fetch()
-        : (bool) $pdo->query("SHOW TABLES LIKE 'settings'")->fetch();
-    if ($exists) return;
-
-    $pk = $driver === 'mysql' ? 'INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+    $exists = match ($driver) {
+        'sqlite' => (bool) $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'settings'")->fetch(),
+        'pgsql' => (bool) $pdo->query("SELECT to_regclass('settings') IS NOT NULL")->fetchColumn(),
+        default => (bool) $pdo->query("SHOW TABLES LIKE 'settings'")->fetch(),
+    };
     $end = $driver === 'mysql' ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+    $sessions = 'CREATE TABLE IF NOT EXISTS sessions (id VARCHAR(128) NOT NULL PRIMARY KEY, data TEXT, at INT NOT NULL)' . $end;
+    if ($exists) {
+        $v = $pdo->query("SELECT v FROM settings WHERE k = 'schema_version'")->fetchColumn();
+        if ((int) $v < 2) {
+            $pdo->exec($sessions);
+            $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
+        }
+        return;
+    }
+
+    $pk = match ($driver) {
+        'mysql' => 'INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY',
+        'pgsql' => 'SERIAL PRIMARY KEY',
+        default => 'INTEGER PRIMARY KEY AUTOINCREMENT',
+    };
 
     $tables = [
         "settings (
@@ -161,6 +175,7 @@ function migrate(PDO $pdo): void
     $pdo->beginTransaction();
     try {
         foreach ($tables as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
+        $pdo->exec($sessions);
         $pdo->exec('CREATE INDEX bookings_day ON bookings (day)');
         $pdo->exec('CREATE INDEX bookings_status ON bookings (status, payment_status)');
         $pdo->exec('CREATE INDEX events_booking ON events (booking_id)');

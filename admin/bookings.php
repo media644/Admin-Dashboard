@@ -15,8 +15,8 @@ elseif (in_array($pay, ['unpaid', 'invoice_sent', 'paid', 'refunded', 'failed'],
 if ($when === 'upcoming') { $where[] = 'day >= ?'; $args[] = $today; }
 if ($when === 'past') { $where[] = 'day < ?'; $args[] = $today; }
 if ($search !== '') {
-    $where[] = '(ref LIKE ? OR name LIKE ? OR email LIKE ? OR phone LIKE ? OR street LIKE ? OR city LIKE ?)';
-    array_push($args, ...array_fill(0, 6, '%' . $search . '%'));
+    $where[] = '(LOWER(ref) LIKE ? OR LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(phone) LIKE ? OR LOWER(street) LIKE ? OR LOWER(city) LIKE ?)';
+    array_push($args, ...array_fill(0, 6, '%' . mb_strtolower($search) . '%'));
 }
 $order = $when === 'upcoming' ? 'day, start_time' : 'day DESC, start_time DESC';
 $list = rows('SELECT * FROM bookings' . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . " ORDER BY $order LIMIT 300", $args);

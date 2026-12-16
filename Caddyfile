@@ -1,0 +1,19 @@
+# Web server inside the container. Vercel handles HTTPS in front of it.
+:{$PORT:80} {
+	root * /app
+	encode zstd gzip
+
+	# settings, code and data are never served; nor are dotfiles
+	@private path_regexp private ^/(app|storage)(/|$)|/\.
+	handle @private {
+		respond 403
+	}
+
+	handle / {
+		redir /admin/ 302
+	}
+
+	handle {
+		php_server
+	}
+}

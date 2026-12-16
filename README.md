@@ -18,7 +18,10 @@ The website's pages (HTML, CSS, JavaScript) are in the separate repo `media644/C
 - `admin/`: the admin dashboard.
 - `storage/`: saved test emails, and the database file when SQLite is used for testing. Blocked from visitors.
 
-Requires **PHP 8.1 or newer** with PDO MySQL, cURL and OpenSSL (standard on Hostinger and hosting.com), plus HTTPS.
+It runs in two ways:
+
+- **On Vercel**, as its own project, from the `Dockerfile` (PHP 8.4 with the FrankenPHP web server), with Vercel's Postgres (Neon) as the database. The website stays a separate Vercel project and its pages call this one at its address (the `cdi-api` tag in `order.html`, `pricing.html` and `contact.html`). See "Deploy on Vercel" below.
+- **On ordinary PHP hosting** (PHP 8.1 or newer with MySQL, such as Hostinger or hosting.com), in the same web folder as the website. See "Hosting and setup" below.
 
 ## How booking works
 
@@ -55,6 +58,22 @@ The booking system needs **PHP 8.1 or newer with MySQL** and HTTPS. Ordinary hos
 5. **Email:** for Google Workspace, turn on 2 Step Verification for media@completedroneimagery.com, create an app password and put it in `SMTP_PASS`. Send a test email from Settings in the admin.
 6. **Stripe** (the company's existing account, test mode first): put the test secret key in `STRIPE_SECRET_KEY`. In Stripe, Developers, Webhooks, add the endpoint `https://completedroneimagery.com/api/stripe-webhook.php` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `invoice.paid`, `invoice.payment_failed`, `invoice.voided`, `charge.refunded`. Put its signing secret in `STRIPE_WEBHOOK_SECRET`. Book once with Stripe's test card, check the booking turns paid, then swap in the live keys only once the client approves.
 7. **Check:** in the admin, go through Hours, Areas and travel (ZIP codes and fees), and Services and prices. Then make one test booking each way and check that `https://completedroneimagery.com/app/config.php` shows "Forbidden".
+
+## Deploy on Vercel
+
+1. **New project** in Vercel from this repo (the Vercel GitHub app needs access to it). Vercel finds the `Dockerfile` and picks the Container preset; no build settings are needed.
+2. **Database:** in the project, Storage, connect a Postgres database (Neon). It adds `DATABASE_URL` to the project. The tables are created on the first visit.
+3. **Environment variables** (Settings, Environment Variables), then redeploy:
+   - `APP_URL`: this project's address, for example `https://complete-drone-imagery-admin.vercel.app`
+   - `SITE_URL`: the website's address, for example `https://complete-drone-imagery.vercel.app`
+   - `ALLOWED_ORIGINS`: other website addresses allowed to book, for example the real domain and preview links (`https://completedroneimagery.com, https://complete-drone-imagery-*-media644s-projects.vercel.app`)
+   - `ADMIN_SETUP_KEY`: a long phrase, only until the first admin login is made
+   - `MAIL_TRANSPORT`: `smtp` with the `SMTP_*` settings once the email app password is ready (until then `log`, and emails aren't sent)
+   - `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` when Stripe is ready (webhook address: this project's `/api/stripe-webhook.php`)
+4. **First admin login:** open `/admin/` on this project's address, enter the setup key and create the login. Then remove `ADMIN_SETUP_KEY`.
+5. **Website:** the `cdi-api` tag in the website's `order.html`, `pricing.html` and `contact.html` holds this project's address.
+
+Sessions are stored in the database, so a login works on every server instance. Nothing is written to the container's disk except saved test emails, which don't last.
 
 ## Testing on your own computer
 
