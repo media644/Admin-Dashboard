@@ -10,7 +10,7 @@
 	}
 
 	handle / {
-		redir /admin/ 302
+		redir * /admin/ 302
 	}
 
 	handle {
