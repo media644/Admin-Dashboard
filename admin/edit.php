@@ -1,0 +1,168 @@
+<?php
+/* Edit or add a service, price group, package or add on.
+   edit.php?type=package&id=5          edit
+   edit.php?type=package&category=2    add to a group */
+require __DIR__ . '/../app/admin.php';
+$me = require_admin();
+
+$type = (string) ($_GET['type'] ?? '');
+$tables = ['service' => 'services', 'category' => 'categories', 'package' => 'packages', 'addon' => 'addons'];
+$names = ['service' => 'service', 'category' => 'price group', 'package' => 'package', 'addon' => 'add on'];
+if (!isset($tables[$type])) redirect('services.php');
+$table = $tables[$type];
+$id = (int) ($_GET['id'] ?? 0);
+$item = $id ? row("SELECT * FROM $table WHERE id = ?", [$id]) : null;
+if ($id && !$item) redirect('services.php');
+if (!$item && $type === 'service') redirect('services.php'); // services match the tiles on the order page
+
+// the group (and its sizes) a package or add on belongs to
+$catId = (int) ($item['category_id'] ?? ($_GET['category'] ?? 0));
+$cat = in_array($type, ['package', 'addon'], true) ? row('SELECT * FROM categories WHERE id = ?', [$catId]) : null;
+if (in_array($type, ['package', 'addon'], true) && !$cat) redirect('services.php');
+$sizes = $cat ? lines_of($cat['sizes']) : [];
+$serviceId = (int) ($item['service_id'] ?? ($_GET['service'] ?? 0));
+if ($type === 'category' && !row('SELECT id FROM services WHERE id = ?', [$serviceId])) redirect('services.php');
+
+$back = 'services.php';
+$self = 'edit.php?type=' . $type . ($id ? '&id=' . $id : ($cat ? '&category=' . $cat['id'] : '&service=' . $serviceId));
+
+if (is_post()) {
+    try {
+        if (($_POST['action'] ?? '') === 'delete' && $item && $type !== 'service') {
+            if ($type === 'category') {
+                q('DELETE FROM packages WHERE category_id = ?', [$id]);
+                q('DELETE FROM addons WHERE category_id = ?', [$id]);
+            }
+            q("DELETE FROM $table WHERE id = ?", [$id]);
+            flash('Deleted.');
+            redirect($back);
+        }
+        $p = $_POST;
+        $sort = (int) ($p['sort'] ?? 0);
+        $active = empty($p['active']) ? 0 : 1;
+        switch ($type) {
+            case 'service':
+                $data = ['name' => clean($p['name'] ?? '', 120), 'description' => clean($p['description'] ?? '', 500),
+                         'duration_minutes' => max(15, min(1440, (int) ($p['duration_minutes'] ?? 120))), 'sort' => $sort, 'active' => $active];
+                if ($data['name'] === '') throw new InvalidArgumentException('Enter a name.');
+                break;
+            case 'category':
+                $data = ['title' => clean($p['title'] ?? '', 160), 'intro' => implode("\n", lines_of(clean($p['intro'] ?? '', 800))),
+                         'note_title' => clean($p['note_title'] ?? '', 160) ?: null, 'note_text' => clean($p['note_text'] ?? '', 300) ?: null,
+                         'sizes' => implode("\n", lines_of(clean($p['sizes'] ?? '', 1000))), 'cols' => (int) ($p['cols'] ?? 2) === 3 ? 3 : 2,
+                         'service_id' => $serviceId, 'sort' => $sort, 'active' => $active];
+                if ($data['title'] === '') throw new InvalidArgumentException('Enter a title.');
+                if ($item && lines_of($item['sizes']) !== lines_of($data['sizes']) && count(lines_of($item['sizes'])) !== count(lines_of($data['sizes']))) {
+                    flash('The number of sizes changed: check the prices of each package and add on in this group.', 'info');
+                }
+                if (!$item) {
+                    $data['slug'] = substr(trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($data['title'])), '-'), 0, 50) ?: 'group';
+                    while (row('SELECT id FROM categories WHERE slug = ?', [$data['slug']])) $data['slug'] .= '-' . random_int(2, 99);
+                }
+                break;
+            case 'package':
+            case 'addon':
+                $price = null;
+                $tiers = null;
+                $price = parse_money((string) ($p['price'] ?? ''));
+                if ($sizes) {
+                    // a price per size wins; with none filled in, one price covers every size
+                    $t = [];
+                    foreach ($sizes as $i => $s) $t[] = parse_money((string) ($p['tier'][$i] ?? ''));
+                    if (count(array_filter($t, fn($v) => $v !== null)) > 0) {
+                        $tiers = implode(',', array_map(fn($v) => $v === null ? '' : (string) $v, $t));
+                        $price = $t[0];
+                    }
+                }
+                if ($type === 'package') {
+                    $data = ['title' => clean($p['title'] ?? '', 160), 'full_name' => clean($p['full_name'] ?? '', 200), 'price_cents' => $price, 'tiers' => $tiers,
+                             'bullets' => implode("\n", lines_of(clean($p['bullets'] ?? '', 3000))),
+                             'duration_minutes' => ($p['duration_minutes'] ?? '') === '' ? null : max(15, min(1440, (int) $p['duration_minutes'])),
+                             'dark' => empty($p['dark']) ? 0 : 1, 'category_id' => (int) $cat['id'], 'sort' => $sort, 'active' => $active];
+                    if ($data['title'] === '') throw new InvalidArgumentException('Enter a title.');
+                    if ($data['full_name'] === '') $data['full_name'] = $data['title'];
+                } else {
+                    $data = ['name' => clean($p['name'] ?? '', 160), 'note' => clean($p['note'] ?? '', 200) ?: null, 'price_cents' => $price, 'tiers' => $tiers,
+                             'category_id' => (int) $cat['id'], 'sort' => $sort, 'active' => $active];
+                    if ($data['name'] === '') throw new InvalidArgumentException('Enter a name.');
+                }
+                break;
+        }
+        if ($item) update($table, $id, $data);
+        else $id = insert($table, $data);
+        flash(ucfirst($names[$type]) . ' saved.');
+        redirect($back);
+    } catch (InvalidArgumentException $e) {
+        flash($e->getMessage(), 'error');
+        redirect($self);
+    }
+}
+
+$v = $item ?? ['sort' => 0, 'active' => 1, 'cols' => 2, 'dark' => 0];
+$title = ($item ? 'Edit ' : 'Add ') . $names[$type];
+admin_head($title, 'services');
+?>
+<p class="crumbs"><a class="text-link" href="services.php">Services and prices</a><?= $cat ? ' / ' . h($cat['title']) : '' ?></p>
+<div class="page-head"><h1><?= h($title) ?></h1></div>
+<section class="card narrow">
+  <form method="post">
+    <?= csrf_field() ?>
+    <?php if ($type === 'service'): ?>
+      <?= input('name', $v['name'], 'Name', ['required' => true]) ?>
+      <?= input('description', $v['description'], 'Short description', ['type' => 'textarea', 'rows' => '2']) ?>
+      <?= input('duration_minutes', $v['duration_minutes'], 'Default shoot length in minutes', ['type' => 'number', 'min' => '15', 'step' => '15', 'hint' => 'Used to work out open times, plus the travel buffer set under Hours. A package can set its own.']) ?>
+      <p class="hint">The photo and the link name (<?= h($v['slug']) ?>) are set on the order page.</p>
+    <?php elseif ($type === 'category'): ?>
+      <?= input('title', $v['title'] ?? '', 'Title', ['required' => true, 'hint' => 'Shown above the packages, for example Event Photography.']) ?>
+      <?= input('intro', $v['intro'] ?? '', 'Intro', ['type' => 'textarea', 'rows' => '3', 'hint' => 'One paragraph per line.']) ?>
+      <?= input('sizes', $v['sizes'] ?? '', 'Sizes (optional)', ['type' => 'textarea', 'rows' => '4', 'hint' => 'One per line, for example Up to 2,000 SQ FT. When set, each package and add on gets a price for every size.']) ?>
+      <?= select('cols', $v['cols'] ?? 2, 'Cards per row on the pricing page', [2 => '2', 3 => '3']) ?>
+      <?= input('note_title', $v['note_title'] ?? '', 'Custom quote box title (optional)', ['hint' => 'Shown under the packages with a Contact us button, for example Over 40 people.']) ?>
+      <?= input('note_text', $v['note_text'] ?? '', 'Custom quote box text (optional)', ['placeholder' => 'Contact for custom pricing.']) ?>
+    <?php elseif ($type === 'package'): ?>
+      <?= input('title', $v['title'] ?? '', 'Card title', ['required' => true, 'hint' => 'The heading on the pricing card, for example Up to 2 hours.']) ?>
+      <?= input('full_name', $v['full_name'] ?? '', 'Full name', ['hint' => 'Used on bookings and invoices, for example Event Photography, up to 2 hours. Leave empty to use the title.']) ?>
+    <?php else: ?>
+      <?= input('name', $v['name'] ?? '', 'Name', ['required' => true]) ?>
+      <?= input('note', $v['note'] ?? '', 'Small note (optional)', ['hint' => 'For example Added to any 4K Listing Video.']) ?>
+    <?php endif; ?>
+
+    <?php if (in_array($type, ['package', 'addon'], true)): ?>
+      <fieldset class="field">
+        <legend>Price in USD</legend>
+        <?php $t = tiers_of($v['tiers'] ?? null); ?>
+        <?= input('price', $t === null && isset($v['price_cents']) && $v['price_cents'] !== null ? money_input((int) $v['price_cents']) : '', $sizes ? 'One price for every size' : 'Price', ['inputmode' => 'decimal']) ?>
+        <?php if ($sizes): ?>
+          <p class="hint">Or a price for each size (these win when filled in):</p>
+          <div class="tier-grid">
+          <?php foreach ($sizes as $i => $s): ?>
+            <?= input('tier[' . $i . ']', $t !== null ? money_input($t[$i] ?? null) : '', $s, ['inputmode' => 'decimal']) ?>
+          <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+        <p class="hint">Leave empty for "price to be confirmed": customers can still book, and you set the price before invoicing.</p>
+      </fieldset>
+    <?php endif; ?>
+
+    <?php if ($type === 'package'): ?>
+      <?= input('bullets', $v['bullets'] ?? '', 'What\'s included', ['type' => 'textarea', 'rows' => '5', 'hint' => 'One per line.']) ?>
+      <?= input('duration_minutes', $v['duration_minutes'] ?? '', 'Shoot length in minutes (optional)', ['type' => 'number', 'min' => '15', 'step' => '15', 'hint' => 'Leave empty to use the service\'s default length.']) ?>
+      <?= checkbox('dark', !empty($v['dark']), 'Highlight this card on the pricing page') ?>
+    <?php endif; ?>
+
+    <?= input('sort', $v['sort'] ?? 0, 'Order', ['type' => 'number', 'hint' => 'Lower numbers come first.']) ?>
+    <?= checkbox('active', !empty($v['active']), 'Show on the website and allow booking') ?>
+    <div class="form-actions">
+      <button class="btn" type="submit">Save</button>
+      <a class="text-link" href="services.php">Cancel</a>
+    </div>
+  </form>
+  <?php if ($item && $type !== 'service'): ?>
+    <form method="post" class="danger">
+      <?= csrf_field() ?><input type="hidden" name="action" value="delete">
+      <button class="btn btn-danger" type="submit" data-confirm="Delete this <?= h($names[$type]) ?><?= $type === 'category' ? ' and all its packages and add ons' : '' ?>? Existing bookings keep their details. This can't be undone.">Delete <?= h($names[$type]) ?></button>
+      <p class="hint">To take it off the website for now, untick "Show on the website" instead.</p>
+    </form>
+  <?php endif; ?>
+</section>
+<?php admin_foot();

@@ -1,0 +1,177 @@
+<?php
+/* Database tables. They are created on the first request, from this file, on MySQL or
+   SQLite, and filled with the current services and prices (app/seed.php). Money is
+   stored in cents. Booking dates and times are in business time (Eastern); the
+   created and updated stamps are UTC. */
+defined('CDI') || exit;
+
+const SCHEMA_VERSION = 1;
+
+function migrate(PDO $pdo): void
+{
+    $driver = db_driver($pdo);
+    $exists = $driver === 'sqlite'
+        ? (bool) $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'settings'")->fetch()
+        : (bool) $pdo->query("SHOW TABLES LIKE 'settings'")->fetch();
+    if ($exists) return;
+
+    $pk = $driver === 'mysql' ? 'INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+    $end = $driver === 'mysql' ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+
+    $tables = [
+        "settings (
+            k VARCHAR(80) NOT NULL PRIMARY KEY,
+            v TEXT
+        )",
+        "services (
+            id $pk,
+            slug VARCHAR(60) NOT NULL UNIQUE,
+            name VARCHAR(120) NOT NULL,
+            description TEXT,
+            image VARCHAR(255),
+            duration_minutes INT NOT NULL DEFAULT 120,
+            sort INT NOT NULL DEFAULT 0,
+            active INT NOT NULL DEFAULT 1
+        )",
+        "categories (
+            id $pk,
+            slug VARCHAR(60) NOT NULL UNIQUE,
+            service_id INT NOT NULL,
+            title VARCHAR(160) NOT NULL,
+            intro TEXT,
+            sizes TEXT,
+            cols INT NOT NULL DEFAULT 2,
+            note_title VARCHAR(160),
+            note_text VARCHAR(300),
+            sort INT NOT NULL DEFAULT 0,
+            active INT NOT NULL DEFAULT 1
+        )",
+        "packages (
+            id $pk,
+            category_id INT NOT NULL,
+            title VARCHAR(160) NOT NULL,
+            full_name VARCHAR(200) NOT NULL,
+            price_cents INT NULL,
+            tiers TEXT,
+            bullets TEXT,
+            duration_minutes INT NULL,
+            dark INT NOT NULL DEFAULT 0,
+            sort INT NOT NULL DEFAULT 0,
+            active INT NOT NULL DEFAULT 1
+        )",
+        "addons (
+            id $pk,
+            category_id INT NOT NULL,
+            name VARCHAR(160) NOT NULL,
+            note VARCHAR(200),
+            price_cents INT NULL,
+            tiers TEXT,
+            sort INT NOT NULL DEFAULT 0,
+            active INT NOT NULL DEFAULT 1
+        )",
+        "areas (
+            id $pk,
+            name VARCHAR(120) NOT NULL,
+            zips TEXT,
+            fee_cents INT NULL,
+            sort INT NOT NULL DEFAULT 0,
+            active INT NOT NULL DEFAULT 1
+        )",
+        "blocked_dates (
+            id $pk,
+            day VARCHAR(10) NOT NULL UNIQUE,
+            reason VARCHAR(200)
+        )",
+        "bookings (
+            id $pk,
+            ref VARCHAR(20) NOT NULL UNIQUE,
+            token VARCHAR(64) NOT NULL,
+            service_id INT NULL,
+            service_name VARCHAR(160) NOT NULL,
+            package_id INT NULL,
+            package_name VARCHAR(200),
+            size_label VARCHAR(120),
+            items TEXT,
+            day VARCHAR(10) NOT NULL,
+            start_time VARCHAR(5) NOT NULL,
+            duration_minutes INT NOT NULL,
+            name VARCHAR(160) NOT NULL,
+            email VARCHAR(190) NOT NULL,
+            phone VARCHAR(40),
+            company VARCHAR(160),
+            street VARCHAR(200),
+            unit VARCHAR(60),
+            city VARCHAR(120),
+            state VARCHAR(40),
+            zip VARCHAR(10),
+            details TEXT,
+            area_name VARCHAR(120),
+            subtotal_cents INT NULL,
+            travel_fee_cents INT NULL,
+            total_cents INT NULL,
+            payment_method VARCHAR(20) NOT NULL,
+            payment_status VARCHAR(20) NOT NULL DEFAULT 'unpaid',
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            hold_until VARCHAR(19),
+            stripe_session_id VARCHAR(120),
+            stripe_invoice_id VARCHAR(120),
+            invoice_url VARCHAR(500),
+            invoice_pdf VARCHAR(500),
+            paid_at VARCHAR(19),
+            admin_notes TEXT,
+            created_at VARCHAR(19) NOT NULL,
+            updated_at VARCHAR(19) NOT NULL
+        )",
+        "inquiries (
+            id $pk,
+            name VARCHAR(160) NOT NULL,
+            email VARCHAR(190) NOT NULL,
+            phone VARCHAR(40),
+            service VARCHAR(160),
+            message TEXT,
+            status VARCHAR(20) NOT NULL DEFAULT 'new',
+            ip VARCHAR(45),
+            created_at VARCHAR(19) NOT NULL
+        )",
+        "admins (
+            id $pk,
+            email VARCHAR(190) NOT NULL UNIQUE,
+            name VARCHAR(120),
+            password_hash VARCHAR(255) NOT NULL,
+            created_at VARCHAR(19) NOT NULL,
+            last_login VARCHAR(19)
+        )",
+        "events (
+            id $pk,
+            booking_id INT NULL,
+            type VARCHAR(40) NOT NULL,
+            message TEXT,
+            created_at VARCHAR(19) NOT NULL
+        )",
+        "stripe_events (
+            id VARCHAR(120) NOT NULL PRIMARY KEY,
+            received_at VARCHAR(19) NOT NULL
+        )",
+        "hits (
+            bucket VARCHAR(120) NOT NULL,
+            at INT NOT NULL
+        )",
+    ];
+
+    $pdo->beginTransaction();
+    try {
+        foreach ($tables as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
+        $pdo->exec('CREATE INDEX bookings_day ON bookings (day)');
+        $pdo->exec('CREATE INDEX bookings_status ON bookings (status, payment_status)');
+        $pdo->exec('CREATE INDEX events_booking ON events (booking_id)');
+        $pdo->exec('CREATE INDEX hits_bucket ON hits (bucket, at)');
+        require __DIR__ . '/seed.php';
+        seed($pdo);
+        $st = $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)');
+        $st->execute(['schema_version', (string) SCHEMA_VERSION]);
+        if ($pdo->inTransaction()) $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}

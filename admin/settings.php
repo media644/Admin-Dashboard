@@ -1,0 +1,131 @@
+<?php
+/* Business details, payment options, connection status, test email and admin logins. */
+require __DIR__ . '/../app/admin.php';
+$me = require_admin();
+
+if (is_post()) {
+    try {
+        $action = (string) ($_POST['action'] ?? '');
+        if ($action === 'business') {
+            foreach (['business_name' => 120, 'phone' => 40, 'area_text' => 400, 'agreement_url' => 300] as $k => $max) save_setting($k, clean($_POST[$k] ?? '', $max));
+            foreach (['email', 'notify_email'] as $k) {
+                $e = strtolower(clean($_POST[$k] ?? '', 190));
+                if (!valid_email($e)) throw new InvalidArgumentException('Enter a valid email address.');
+                save_setting($k, $e);
+            }
+            save_setting('allow_card', empty($_POST['allow_card']) ? '0' : '1');
+            save_setting('allow_invoice', empty($_POST['allow_invoice']) ? '0' : '1');
+            save_setting('invoice_days', (string) max(1, min(90, (int) ($_POST['invoice_days'] ?? 7))));
+            if (empty($_POST['allow_card']) && empty($_POST['allow_invoice'])) flash('Both payment options are off, so customers will be offered an invoice.', 'info');
+            flash('Settings saved.');
+        } elseif ($action === 'test_email') {
+            $to = (string) setting('notify_email', setting('email'));
+            $ok = send_mail($to, 'Test email from your website', email_text('Test email', ['Emails from your website are working.']), email_html('Test email', ['Emails from your website are working.']));
+            flash($ok ? 'Test email sent to ' . $to . '.' : 'The test email didn\'t send. Check the email settings in app/config.php.', $ok ? 'ok' : 'error');
+        } elseif ($action === 'password') {
+            $a = row('SELECT * FROM admins WHERE id = ?', [(int) $me['id']]);
+            $new = (string) ($_POST['new'] ?? '');
+            if (!password_verify((string) ($_POST['current'] ?? ''), $a['password_hash'])) throw new InvalidArgumentException('Your current password isn\'t right.');
+            if (strlen($new) < 12) throw new InvalidArgumentException('Use a new password of at least 12 characters.');
+            update('admins', (int) $me['id'], ['password_hash' => password_hash($new, PASSWORD_DEFAULT)]);
+            session_regenerate_id(true);
+            flash('Password changed.');
+        } elseif ($action === 'add_admin') {
+            $email = strtolower(clean($_POST['email'] ?? '', 190));
+            $pass = (string) ($_POST['password'] ?? '');
+            if (!valid_email($email)) throw new InvalidArgumentException('Enter a valid email address.');
+            if (strlen($pass) < 12) throw new InvalidArgumentException('Use a password of at least 12 characters.');
+            if (row('SELECT id FROM admins WHERE email = ?', [$email])) throw new InvalidArgumentException('That email already has a login.');
+            insert('admins', ['email' => $email, 'name' => clean($_POST['name'] ?? '', 120), 'password_hash' => password_hash($pass, PASSWORD_DEFAULT), 'created_at' => now_utc()]);
+            flash('Login added for ' . $email . '. Share the password with them privately.');
+        } elseif ($action === 'remove_admin') {
+            $id = (int) ($_POST['id'] ?? 0);
+            if ($id === (int) $me['id']) throw new InvalidArgumentException('You can\'t remove your own login.');
+            q('DELETE FROM admins WHERE id = ?', [$id]);
+            flash('Login removed.');
+        }
+    } catch (InvalidArgumentException $e) {
+        flash($e->getMessage(), 'error');
+    }
+    redirect('settings.php');
+}
+
+$admins = rows('SELECT id, email, name, last_login FROM admins ORDER BY id');
+$transport = (string) cfg('MAIL_TRANSPORT', 'log');
+$webhook = app_url('api/stripe-webhook.php');
+admin_head('Settings', 'settings');
+?>
+<div class="page-head"><h1>Settings</h1></div>
+
+<section class="card">
+  <h2>Connections</h2>
+  <dl class="facts">
+    <div><dt>Card payments</dt><dd>
+      <?php if (!stripe_on()): ?>Off. Add the company's Stripe secret key as STRIPE_SECRET_KEY to turn them on.
+      <?php else: ?>Stripe connected, <strong><?= stripe_test_mode() ? 'test mode' : 'live mode' ?></strong>.<?php endif; ?>
+    </dd></div>
+    <div><dt>Stripe updates</dt><dd>
+      <?= cfg('STRIPE_WEBHOOK_SECRET', '') ? 'Webhook signing secret is set.' : 'Not set up yet.' ?>
+      In Stripe, add a webhook endpoint at <code><?= h($webhook) ?></code> for the events checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, invoice.paid, invoice.payment_failed, invoice.voided and charge.refunded, then put its signing secret in STRIPE_WEBHOOK_SECRET.
+    </dd></div>
+    <div><dt>Email</dt><dd>
+      <?= $transport === 'smtp' ? 'Sending through ' . h((string) cfg('SMTP_HOST', '')) . '.' : ($transport === 'mail' ? 'Sending with the server\'s mail.' : 'Not sending: emails are saved on the server only.') ?>
+      <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="test_email"><button class="linkish" type="submit">Send a test email</button></form>
+    </dd></div>
+  </dl>
+  <p class="hint">Keys and passwords live in app/config.php or the hosting panel's environment settings, never in this page.</p>
+</section>
+
+<section class="card">
+  <h2>Business and payments</h2>
+  <form method="post" class="grid-form">
+    <?= csrf_field() ?><input type="hidden" name="action" value="business">
+    <?= input('business_name', setting('business_name'), 'Business name', ['required' => true]) ?>
+    <?= input('phone', setting('phone'), 'Phone') ?>
+    <?= input('email', setting('email'), 'Email customers reply to', ['type' => 'email', 'required' => true]) ?>
+    <?= input('notify_email', setting('notify_email'), 'Send booking and inquiry notices to', ['type' => 'email', 'required' => true]) ?>
+    <div class="span-all"><?= input('area_text', setting('area_text'), 'Service area note', ['type' => 'textarea', 'rows' => '2']) ?></div>
+    <?= input('agreement_url', setting('agreement_url'), 'Media Services Agreement link', ['hint' => 'Customers agree to it before booking.']) ?>
+    <?= input('invoice_days', setting('invoice_days', '7'), 'Invoices are due after (days)', ['type' => 'number', 'min' => '1', 'max' => '90']) ?>
+    <div class="span-all checks">
+      <?= checkbox('allow_card', setting('allow_card') === '1', 'Customers can pay by card when they book (needs Stripe)') ?>
+      <?= checkbox('allow_invoice', setting('allow_invoice') === '1', 'Customers can choose to pay by invoice') ?>
+    </div>
+    <div class="span-all"><button class="btn" type="submit">Save</button></div>
+  </form>
+</section>
+
+<div class="cols">
+  <section class="card">
+    <h2>Your password</h2>
+    <form method="post">
+      <?= csrf_field() ?><input type="hidden" name="action" value="password">
+      <?= input('current', '', 'Current password', ['type' => 'password', 'required' => true, 'autocomplete' => 'current-password']) ?>
+      <?= input('new', '', 'New password', ['type' => 'password', 'required' => true, 'minlength' => '12', 'autocomplete' => 'new-password', 'hint' => 'At least 12 characters.']) ?>
+      <button class="btn" type="submit">Change password</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Admin logins</h2>
+    <ul class="plain-list">
+      <?php foreach ($admins as $a): ?>
+        <li><span><?= h($a['name'] ?: $a['email']) ?><br><span class="muted"><?= h($a['email']) ?><?= $a['last_login'] ? ', last in ' . h(local_stamp($a['last_login'])) : '' ?></span></span>
+          <?php if ((int) $a['id'] !== (int) $me['id']): ?>
+            <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="remove_admin"><input type="hidden" name="id" value="<?= (int) $a['id'] ?>"><button class="linkish" type="submit" data-confirm="Remove this login?">Remove</button></form>
+          <?php else: ?><span class="muted">You</span><?php endif; ?>
+        </li>
+      <?php endforeach; ?>
+    </ul>
+    <details>
+      <summary>Add a login</summary>
+      <form method="post">
+        <?= csrf_field() ?><input type="hidden" name="action" value="add_admin">
+        <?= input('name', '', 'Name') ?>
+        <?= input('email', '', 'Email', ['type' => 'email', 'required' => true, 'autocomplete' => 'off']) ?>
+        <?= input('password', '', 'Password', ['type' => 'password', 'required' => true, 'minlength' => '12', 'autocomplete' => 'new-password']) ?>
+        <button class="btn" type="submit">Add login</button>
+      </form>
+    </details>
+  </section>
+</div>
+<?php admin_foot();

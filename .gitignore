@@ -1,0 +1,5 @@
+# private settings and data: never commit these
+app/config.php
+storage/*
+!storage/.htaccess
+.DS_Store
