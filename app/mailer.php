@@ -89,6 +89,8 @@ function smtp_send(string $from, string $to, array $headers, string $body): bool
     $secure = strtolower((string) cfg('SMTP_SECURE', 'tls'));
     $user = (string) cfg('SMTP_USER', '');
     $pass = (string) cfg('SMTP_PASS', '');
+    // Google shows app passwords in groups of four; the spaces aren't part of it
+    if (preg_match('/(^|\.)(gmail|google|googlemail)\.com$/i', $host)) $pass = preg_replace('/\s+/', '', $pass);
     if ($host === '') throw new RuntimeException('SMTP_HOST is not set');
 
     $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $host]]);

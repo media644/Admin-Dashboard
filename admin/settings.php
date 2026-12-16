@@ -21,7 +21,7 @@ if (is_post()) {
         } elseif ($action === 'test_email') {
             $to = (string) setting('notify_email', setting('email'));
             $ok = send_mail($to, 'Test email from your website', email_text('Test email', ['Emails from your website are working.']), email_html('Test email', ['Emails from your website are working.']));
-            flash($ok ? 'Test email sent to ' . $to . '.' : 'The test email didn\'t send. Check the email settings in app/config.php.', $ok ? 'ok' : 'error');
+            flash($ok ? 'Test email sent to ' . $to . '.' : 'The test email didn\'t send. Check the email settings (SMTP_PASS and the other SMTP settings in the hosting environment or app/config.php).', $ok ? 'ok' : 'error');
         } elseif ($action === 'password') {
             $a = row('SELECT * FROM admins WHERE id = ?', [(int) $me['id']]);
             $new = (string) ($_POST['new'] ?? '');
