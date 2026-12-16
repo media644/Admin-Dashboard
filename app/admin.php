@@ -91,9 +91,9 @@ function admin_head(string $title, string $nav = ''): void
     $newInq = $me ? (int) row("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'")['n'] : 0;
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' | Admin</title>'
-        . '<link rel="icon" href="../assets/img/favicon.png"><link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script></head><body>';
+        . '<link rel="icon" href="img/favicon.png"><link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script></head><body>';
     if ($me) {
-        echo '<header class="top"><a class="brand" href="index.php"><img src="../assets/img/favicon.png" alt="" width="32" height="32"><span>' . h(setting('business_name', 'Admin')) . '</span></a>'
+        echo '<header class="top"><a class="brand" href="index.php"><img src="img/favicon.png" alt="" width="32" height="32"><span>' . h(setting('business_name', 'Admin')) . '</span></a>'
             . '<button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav" data-menu>Menu</button>'
             . '<nav id="nav" class="nav" aria-label="Admin"><ul>';
         foreach ($items as $key => $label) {

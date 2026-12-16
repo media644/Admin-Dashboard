@@ -52,4 +52,6 @@ return [
     // Needed once, to create the first admin login at /admin/setup.php. Pick a long
     // random phrase (12 characters or more), use it on the setup page, then delete it.
     'ADMIN_SETUP_KEY' => '',
+    // Or the SHA-256 (hex) of a one-time setup code, so the code itself is never stored.
+    'ADMIN_SETUP_HASH' => '',
 ];

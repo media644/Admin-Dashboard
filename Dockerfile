@@ -14,4 +14,7 @@ COPY storage ./storage
 
 # Vercel sits in front and sets the forwarded headers (visitor IP, https) itself.
 ENV PORT=80 TRUST_PROXY=1
+# SHA-256 of the one-time code for creating the first admin login (only works while
+# no admin exists). The code itself is never stored here.
+ENV ADMIN_SETUP_HASH=c49572138a0366085de2e41ec06242acafe38ae6ae57a2abfda7431a51eda8f1
 CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]

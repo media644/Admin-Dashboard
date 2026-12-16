@@ -31,7 +31,7 @@ if (is_post()) {
 admin_head('Log in');
 ?>
 <div class="login">
-  <img src="../assets/img/logo.png" alt="Complete Drone Imagery" width="220" height="146">
+  <img src="img/logo.png" alt="Complete Drone Imagery" width="220" height="146">
   <h1>Admin login</h1>
   <?php if ($error): ?><p class="flash flash-error" role="alert"><?= h($error) ?></p><?php endif; ?>
   <form method="post" class="card">

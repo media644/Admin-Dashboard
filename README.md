@@ -67,10 +67,10 @@ The booking system needs **PHP 8.1 or newer with MySQL** and HTTPS. Ordinary hos
    - `APP_URL`: this project's address, for example `https://complete-drone-imagery-admin.vercel.app`
    - `SITE_URL`: the website's address, for example `https://complete-drone-imagery.vercel.app`
    - `ALLOWED_ORIGINS`: other website addresses allowed to book, for example the real domain and preview links (`https://completedroneimagery.com, https://complete-drone-imagery-*-media644s-projects.vercel.app`)
-   - `ADMIN_SETUP_KEY`: a long phrase, only until the first admin login is made
+   - `ADMIN_SETUP_KEY` (optional): a long phrase for creating the first admin login. Without it, the one-time code whose SHA-256 is `ADMIN_SETUP_HASH` in the `Dockerfile` works instead (the code itself is never in the repo)
    - `MAIL_TRANSPORT`: `smtp` with the `SMTP_*` settings once the email app password is ready (until then `log`, and emails aren't sent)
    - `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` when Stripe is ready (webhook address: this project's `/api/stripe-webhook.php`)
-4. **First admin login:** open `/admin/` on this project's address, enter the setup key and create the login. Then remove `ADMIN_SETUP_KEY`.
+4. **First admin login:** open `/admin/` on this project's address, enter the setup key or code and create the login. Setup closes for good once an admin exists.
 5. **Website:** the `cdi-api` tag in the website's `order.html`, `pricing.html` and `contact.html` holds this project's address.
 
 Sessions are stored in the database, so a login works on every server instance. Nothing is written to the container's disk except saved test emails, which don't last.
