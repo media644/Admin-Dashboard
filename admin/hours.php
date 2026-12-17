@@ -1,7 +1,7 @@
 <?php
 /* Business hours, booking rules and days off. */
 require __DIR__ . '/../app/admin.php';
-require_admin();
+$me = require_admin();
 
 $days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 if (is_post()) {
@@ -18,11 +18,24 @@ if (is_post()) {
                 }
                 $h[$i] = [$open, $close];
             }
+            $before = ['hours' => setting('hours'), 'slot_minutes' => setting('slot_minutes'), 'buffer_minutes' => setting('buffer_minutes'), 'lead_hours' => setting('lead_hours'), 'window_days' => setting('window_days')];
             save_setting('hours', json_encode($h));
             save_setting('slot_minutes', (string) (in_array((int) $_POST['slot_minutes'], [15, 30, 60], true) ? (int) $_POST['slot_minutes'] : 30));
             save_setting('buffer_minutes', (string) max(0, min(240, (int) $_POST['buffer_minutes'])));
             save_setting('lead_hours', (string) max(0, min(720, (int) $_POST['lead_hours'])));
             save_setting('window_days', (string) max(7, min(365, (int) $_POST['window_days'])));
+            $after = ['hours' => json_encode($h), 'slot_minutes' => setting_now('slot_minutes'), 'buffer_minutes' => setting_now('buffer_minutes'), 'lead_hours' => setting_now('lead_hours'), 'window_days' => setting_now('window_days')];
+            $what = [];
+            if ($before['hours'] !== $after['hours']) {
+                $old = json_decode((string) $before['hours'], true) ?: [];
+                foreach ($days as $i => $dname) {
+                    $o = $old[$i] ?? null;
+                    $n = $h[$i] ?? null;
+                    if ($o !== $n) $what[] = $dname . ': ' . ($o ? nice_time($o[0]) . ' to ' . nice_time($o[1]) : 'closed') . ', now ' . ($n ? nice_time($n[0]) . ' to ' . nice_time($n[1]) : 'closed');
+                }
+            }
+            $what = array_merge($what, change_lines($before, $after, ['slot_minutes' => 'Start times every (minutes)', 'buffer_minutes' => 'Travel time between shoots (minutes)', 'lead_hours' => 'Notice needed (hours)', 'window_days' => 'Days ahead customers can book']));
+            if ($what) notify_admin_change('admin_catalog', 'Opening hours changed', 'Opening hours or booking rules changed', admin_who($me), $what, 'hours.php');
             flash('Hours saved.');
         } elseif ($action === 'block') {
             $day = (string) ($_POST['day'] ?? '');
@@ -37,9 +50,13 @@ if (is_post()) {
                 $d = $d->modify('+1 day');
                 $n++;
             }
+            notify_admin_change('admin_catalog', 'Day off added: ' . short_day($day) . ($until !== $day ? ' to ' . short_day($until) : ''), 'Days off added', admin_who($me),
+                ['Closed: ' . short_day($day) . ($until !== $day ? ' to ' . short_day($until) : '') . (clean($_POST['reason'] ?? '', 200) !== '' ? ' (' . clean($_POST['reason'] ?? '', 200) . ')' : '')], 'hours.php');
             flash($n === 1 ? 'Day off added.' : $n . ' days off added.');
         } elseif ($action === 'unblock') {
+            $gone = row('SELECT * FROM blocked_dates WHERE id = ?', [(int) ($_POST['id'] ?? 0)]);
             q('DELETE FROM blocked_dates WHERE id = ?', [(int) ($_POST['id'] ?? 0)]);
+            if ($gone) notify_admin_change('admin_catalog', 'Day off removed: ' . short_day($gone['day']), 'A day off was removed', admin_who($me), ['Open again for bookings: ' . short_day($gone['day'])], 'hours.php');
             flash('Day off removed.');
         }
     } catch (InvalidArgumentException $e) {

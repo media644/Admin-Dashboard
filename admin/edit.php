@@ -34,6 +34,8 @@ if (is_post()) {
                 q('DELETE FROM addons WHERE category_id = ?', [$id]);
             }
             q("DELETE FROM $table WHERE id = ?", [$id]);
+            $label = (string) ($item['name'] ?? $item['title'] ?? '');
+            notify_admin_change('admin_catalog', ucfirst($names[$type]) . ' deleted: ' . $label, ($type === 'addon' ? 'An ' : 'A ') . $names[$type] . ' was deleted', admin_who($me), ['Deleted: ' . $label], 'services.php');
             flash('Deleted.');
             redirect($back);
         }
@@ -90,6 +92,12 @@ if (is_post()) {
         }
         if ($item) update($table, $id, $data);
         else $id = insert($table, $data);
+        $label = (string) ($data['name'] ?? $data['title'] ?? '');
+        $what = $item ? change_lines($item, $data, ['name' => 'Name', 'title' => 'Title', 'full_name' => 'Full name', 'price_cents' => 'Price', 'tiers' => 'Prices by size',
+                'description' => 'Description', 'bullets' => 'What\'s included', 'note' => 'Note', 'intro' => 'Intro', 'sizes' => 'Sizes', 'note_title' => 'Note title',
+                'note_text' => 'Note text', 'duration_minutes' => 'Length (minutes)', 'active' => 'Shown to customers'])
+            : ['Added: ' . $label . (isset($data['price_cents']) ? ', ' . change_value('price_cents', $data['price_cents']) : '')];
+        if ($what) notify_admin_change('admin_catalog', ($item ? 'Prices or services changed: ' : ucfirst($names[$type]) . ' added: ') . $label, ($type === 'addon' ? 'An ' : 'A ') . $names[$type] . ($item ? ' was changed' : ' was added'), admin_who($me), $what, 'services.php');
         flash(ucfirst($names[$type]) . ' saved.');
         redirect($back);
     } catch (InvalidArgumentException $e) {

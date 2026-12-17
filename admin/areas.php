@@ -1,13 +1,15 @@
 <?php
 /* Service areas and travel fees. */
 require __DIR__ . '/../app/admin.php';
-require_admin();
+$me = require_admin();
 
 if (is_post()) {
     try {
         $id = (int) ($_POST['id'] ?? 0);
         if (($_POST['action'] ?? '') === 'delete' && $id) {
+            $gone = row('SELECT * FROM areas WHERE id = ?', [$id]);
             q('DELETE FROM areas WHERE id = ?', [$id]);
+            if ($gone) notify_admin_change('admin_catalog', 'Travel area deleted: ' . $gone['name'], 'A travel area was deleted', admin_who($me), ['Deleted: ' . $gone['name'] . ', travel fee ' . change_value('fee_cents', $gone['fee_cents'])], 'areas.php');
             flash('Area deleted.');
         } else {
             $zips = preg_split('/[^0-9]+/', (string) ($_POST['zips'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
@@ -20,7 +22,11 @@ if (is_post()) {
                 'active' => empty($_POST['active']) ? 0 : 1,
             ];
             if ($data['name'] === '') throw new InvalidArgumentException('Enter the area\'s name.');
+            $old = $id ? row('SELECT * FROM areas WHERE id = ?', [$id]) : null;
             if ($id) update('areas', $id, $data); else insert('areas', $data);
+            $what = $old ? change_lines($old, $data, ['name' => 'Name', 'fee_cents' => 'Travel fee', 'zips' => 'ZIP codes', 'active' => 'Shown to customers'])
+                : ['Added: ' . $data['name'] . ', travel fee ' . change_value('fee_cents', $data['fee_cents'])];
+            if ($what) notify_admin_change('admin_catalog', ($old ? 'Travel area changed: ' : 'Travel area added: ') . $data['name'], $old ? 'A travel area was changed' : 'A travel area was added', admin_who($me), $what, 'areas.php');
             flash('Area saved.');
         }
     } catch (InvalidArgumentException $e) {

@@ -47,14 +47,39 @@ if (is_post()) {
             if ($status !== $b['status']) $changes[] = 'status to ' . $status;
             if ($pay !== $b['payment_status']) $changes[] = 'payment to ' . strtolower(pay_label($pay));
             if ($moved) $changes[] = 'time to ' . short_date($day) . ' ' . nice_time($time);
-            if ($changes) log_event($id, 'admin', $who . ' changed ' . implode(', ', $changes) . '.');
+            $event_id = $changes ? log_event($id, 'admin', $who . ' changed ' . implode(', ', $changes) . '.') : 0;
             $note = clean($_POST['email_note'] ?? '', 2000);
+            $customer = null; // emailed the customer: true, false (failed) or null (not asked)
             if (!empty($_POST['notify'])) {
                 $kind = $status !== $b['status'] && in_array($status, ['confirmed', 'cancelled', 'completed'], true) ? $status : ($moved ? 'rescheduled' : ($status === 'confirmed' ? 'confirmed' : ''));
                 if ($kind === '') flash('Saved. No email was sent: nothing changed that the customer needs to hear about.', 'info');
-                else flash(send_status_email(booking_by_id($id), $kind, $note) ? 'Saved and emailed the customer.' : 'Saved, but the email didn\'t send. Check the email settings.', 'ok');
+                else flash(($customer = send_status_email(booking_by_id($id), $kind, $note)) ? 'Saved and emailed the customer.' : 'Saved, but the email didn\'t send. Check the email settings.', 'ok');
             } else {
                 flash('Saved.');
+            }
+            // the business's alert: one email for this save, about its biggest change
+            // (a payment marked "Paid" here sends its own alert from mark_paid)
+            if ($event_id) {
+                $what = [];
+                if ($status !== $b['status']) $what[] = 'Status: ' . ucfirst($b['status']) . ' to ' . ucfirst($status);
+                if ($moved) $what[] = 'Time: ' . short_date($b['day']) . ', ' . nice_time($b['start_time']) . ' to ' . short_date($day) . ', ' . nice_time($time) . ($duration !== (int) $b['duration_minutes'] ? ' (' . $duration . ' minutes)' : '');
+                $pay_changed = $pay !== $b['payment_status'] && $pay !== 'paid';
+                if ($pay_changed) $what[] = 'Payment: ' . pay_label($b['payment_status']) . ' to ' . pay_label($pay);
+                $told = $customer === true ? 'The customer was emailed.' : ($customer === false ? 'The email to the customer didn\'t send.' : 'The customer wasn\'t emailed.');
+                $nb = booking_by_id($id);
+                $options = [];
+                if ($status !== $b['status']) {
+                    $word = status_change_words($b['status'], $status);
+                    $options[] = ['admin_status', 'Booking ' . $word . ': ' . $b['ref'] . ', ' . $b['name'], 'Booking ' . $b['ref'] . ' was ' . $word];
+                }
+                if ($moved) $options[] = ['admin_reschedule', 'Booking rescheduled: ' . $b['ref'] . ' to ' . short_day($day) . ' at ' . nice_time($time), 'Booking ' . $b['ref'] . ' was rescheduled'];
+                if ($pay_changed) $options[] = ['admin_payment', 'Payment status changed to ' . strtolower(pay_label($pay)) . ': ' . $b['ref'] . ', ' . $b['name'], 'Payment status of ' . $b['ref'] . ' changed'];
+                foreach ($options as [$type, $subject, $title]) {
+                    if (!notify_enabled($type)) continue;
+                    notify_booking_alert($type, 'admin:' . $event_id, $nb, $subject, $title, [h($who) . ' made this change in the dashboard. ' . $told],
+                        ['Changed by' => $who, 'What changed' => implode("\n", $what)]);
+                    break;
+                }
             }
         } elseif ($action === 'price') {
             $items = [];
@@ -77,14 +102,22 @@ if (is_post()) {
                 'total_cents' => $unknown ? null : $sub + $travel,
                 'updated_at' => now_utc(),
             ]);
-            log_event($id, 'admin', $who . ' set the price' . ($unknown ? ' (some amounts still to confirm).' : ' to ' . money($sub + $travel) . '.'));
+            $event_id = log_event($id, 'admin', $who . ' set the price' . ($unknown ? ' (some amounts still to confirm).' : ' to ' . money($sub + $travel) . '.'));
             $inv = current_invoice($b);
             $new_total = $unknown ? null : $sub + $travel;
+            notify_booking_alert('admin_invoice', 'admin:' . $event_id, $b, 'Price updated: ' . $b['ref'] . ', ' . $b['name'] . ', ' . ($unknown ? 'some amounts to confirm' : money($new_total)),
+                'The price of ' . $b['ref'] . ' was updated', [h($who) . ' changed the price in the dashboard.'
+                    . ($inv && $inv['status'] !== 'void' && $new_total !== (int) $inv['total_cents'] ? ' Invoice ' . h($inv['number']) . ' still shows the old total until a new invoice is sent.' : '')],
+                ['Changed by' => $who, 'Old total' => money($b['total_cents'] === null ? null : (int) $b['total_cents']), 'New total' => $unknown ? 'To be confirmed' : money($new_total)]);
             flash($inv && $inv['status'] !== 'void' && $new_total !== (int) $inv['total_cents']
                 ? 'Price saved. Invoice ' . $inv['number'] . ' still shows ' . money((int) $inv['total_cents'], true) . ': send a new invoice to replace it.'
                 : 'Price saved.');
         } elseif ($action === 'invoice') {
             [$nb, $inv, $sent] = issue_invoice($b, $who);
+            notify_booking_alert('admin_invoice', 'invoice_created:' . (int) $inv['id'], $nb, 'Invoice created' . ($sent ? ' and sent' : '') . ': ' . $inv['number'] . ', ' . $nb['name'] . ', ' . money((int) $inv['total_cents'], true),
+                'Invoice ' . $inv['number'] . ' was created', [h($who) . ' made a new invoice in the dashboard. '
+                    . ($inv['status'] === 'paid' ? 'It\'s already paid in full, so it wasn\'t emailed.' : ($sent ? 'It was emailed to ' . h($nb['email']) . '.' : 'The email to the customer didn\'t send.'))],
+                ['Changed by' => $who, 'Invoice' => $inv['number'], 'Total' => money((int) $inv['total_cents'], true), 'Due' => short_day($inv['due_on'])]);
             flash($inv['status'] === 'paid'
                 ? 'Invoice ' . $inv['number'] . ' made. It\'s already paid in full, so it wasn\'t emailed.'
                 : ($sent ? 'Invoice ' . $inv['number'] . ' made and emailed to ' . $b['email'] . '.' : 'Invoice ' . $inv['number'] . ' made, but the email didn\'t send. Check the email settings, then use "Email it again".'),
@@ -93,7 +126,13 @@ if (is_post()) {
             $inv = current_invoice($b);
             if (!$inv) throw new InvalidArgumentException('There is no invoice to send yet.');
             $ok = send_invoice_email($b, $inv, $action === 'remind' ? 'reminder' : 'again');
-            if ($ok) log_event($id, 'admin', $who . ($action === 'remind' ? ' sent a payment reminder.' : ' emailed the invoice again.'));
+            if ($ok) {
+                $event_id = log_event($id, 'admin', $who . ($action === 'remind' ? ' sent a payment reminder.' : ' emailed the invoice again.'));
+                notify_booking_alert('admin_invoice', 'admin:' . $event_id, $b, ($action === 'remind' ? 'Payment reminder sent: ' : 'Invoice sent again: ') . $inv['number'] . ', ' . $b['name'],
+                    $action === 'remind' ? 'A payment reminder was sent' : 'Invoice ' . $inv['number'] . ' was sent again',
+                    [h($who) . ($action === 'remind' ? ' emailed a payment reminder for ' : ' emailed invoice ') . h($inv['number']) . ' to ' . h($b['email']) . '.'],
+                    ['Changed by' => $who, 'Invoice' => $inv['number'] . ', ' . strtolower(invoice_state_label($inv)), 'Amount due' => money(invoice_balance($inv), true)]);
+            }
             flash($ok ? ($action === 'remind' ? 'Reminder emailed to ' : 'Invoice emailed again to ') . $b['email'] . '.' : 'The email didn\'t send. Check the email settings.', $ok ? 'ok' : 'error');
         } elseif ($action === 'due') {
             $inv = current_invoice($b);
@@ -101,7 +140,10 @@ if (is_post()) {
             if (!$inv || $inv['status'] !== 'open') throw new InvalidArgumentException('Only an unpaid invoice has a due date to change.');
             if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $due) || $due < $inv['issued_on']) throw new InvalidArgumentException('Pick a due date on or after the day the invoice was made.');
             update('invoices', (int) $inv['id'], ['due_on' => $due, 'updated_at' => now_utc()]);
-            log_event($id, 'admin', $who . ' moved the due date of ' . $inv['number'] . ' to ' . short_day($due) . '.');
+            $event_id = log_event($id, 'admin', $who . ' moved the due date of ' . $inv['number'] . ' to ' . short_day($due) . '.');
+            notify_booking_alert('admin_invoice', 'admin:' . $event_id, $b, 'Invoice due date changed: ' . $inv['number'] . ' now due ' . short_day($due),
+                'The due date of ' . $inv['number'] . ' changed', [h($who) . ' moved the due date in the dashboard.'],
+                ['Changed by' => $who, 'Due date' => short_day($inv['due_on']) . ' to ' . short_day($due)]);
             flash('Due date changed.');
         } elseif ($action === 'payment') {
             $amount = parse_money((string) ($_POST['amount'] ?? ''));

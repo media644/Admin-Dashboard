@@ -226,3 +226,22 @@ details summary { cursor: pointer; font-weight: 600; margin: 6px 0 12px; }
 .money-sum .is-late { border-color: var(--red); }
 td.num, th.num { text-align: right; white-space: nowrap; }
 @media (max-width: 720px) { .money-sum { grid-template-columns: 1fr; } }
+
+/* notifications */
+.notify-types fieldset { margin: 0 0 18px; padding: 0; border: 0; }
+.notify-types legend { margin-bottom: 6px; font-weight: 700; }
+.notify-type { display: flex; align-items: flex-start; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.notify-type:last-child { border-bottom: 0; }
+.notify-type input { flex-shrink: 0; width: 18px; height: 18px; margin: 2px 0 0; accent-color: #000; }
+.notify-type > span { display: grid; gap: 2px; }
+.notify-type .muted { font-size: 0.88rem; }
+.log-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 18px; margin-bottom: 12px; }
+.log-head h2 { margin: 0; }
+.log-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.log-filter a { padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.88rem; font-weight: 600; text-decoration: none; }
+.log-filter a:hover { border-color: var(--ink); }
+.log-filter a[aria-current="page"] { background: #000; border-color: #000; color: #fff; }
+table.log td.to { white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.log-error { display: inline-block; max-width: 260px; margin-top: 4px; color: var(--red); font-size: 0.82rem; overflow-wrap: anywhere; }
+.banner a { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
