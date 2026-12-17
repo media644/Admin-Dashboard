@@ -60,6 +60,7 @@ $taken = with_booking_lock(function () use ($b, $method) {
     return false;
 });
 if ($taken) stripe_cancel_intent($b['stripe_session_id']);
+if ($taken) notify_cancelled_unpaid($b, 'The customer came back to pay after the hold ran out, and the time had been booked by someone else, so this booking was cancelled.');
 if ($taken) fail('Sorry, that time was booked by someone else while payment was open. Please book a new time.', 409);
 
 // a card payment started on the booking page is replaced, so it can't also be paid

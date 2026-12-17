@@ -46,6 +46,9 @@ if ($b) {
             if ($b['payment_status'] !== 'paid') {
                 $why = (string) ($obj['last_payment_error']['message'] ?? '');
                 log_event($id, 'payment_failed', 'A card payment didn\'t go through' . ($why !== '' ? ': ' . $why : '.'));
+                notify_booking_alert('payment_problem', 'stripe:' . $event['id'], $b, 'Card payment failed: ' . $b['ref'] . ', ' . $b['name'],
+                    'A card payment didn\'t go through', ['Stripe declined a card payment for booking ' . h($b['ref']) . '. The customer can try again on the booking page.'],
+                    $why !== '' ? ['Reason from Stripe' => $why] : []);
             }
             break;
         case 'checkout.session.completed':
@@ -58,12 +61,15 @@ if ($b) {
             if ($b['payment_status'] !== 'paid') {
                 update('bookings', $id, ['payment_status' => 'failed', 'updated_at' => now_utc()]);
                 log_event($id, 'payment_failed', 'A bank payment through Stripe failed.');
+                notify_booking_alert('payment_problem', 'stripe:' . $event['id'], $b, 'Bank payment failed: ' . $b['ref'] . ', ' . $b['name'],
+                    'A bank payment failed', ['A bank payment through Stripe for booking ' . h($b['ref']) . ' failed. The booking is marked "Payment failed".']);
             }
             break;
         case 'checkout.session.expired':
             if ($b['payment_status'] !== 'paid' && $b['status'] === 'pending' && $b['payment_method'] === 'card' && $b['stripe_session_id'] === $obj['id']) {
                 update('bookings', $id, ['status' => 'cancelled', 'payment_status' => 'unpaid', 'hold_until' => null, 'updated_at' => now_utc()]);
                 log_event($id, 'released', 'Card payment wasn\'t finished in time, so the booking was cancelled and the time released.');
+                notify_cancelled_unpaid($b, 'The customer opened Stripe\'s payment page but didn\'t pay in time, so the booking was cancelled and its time released.');
             }
             break;
         case 'charge.refunded':
@@ -76,6 +82,8 @@ if ($b) {
                 $full = $total >= (int) ($obj['amount'] ?? PHP_INT_MAX);
                 if ($full) update('bookings', $id, ['payment_status' => 'refunded', 'updated_at' => now_utc()]);
                 log_event($id, 'refund', ($full ? 'Refunded in full: ' : 'Partly refunded: ') . money($total - $before, true) . '.');
+                notify_booking_alert('payment_problem', 'stripe:' . $event['id'], $b, ($full ? 'Refunded: ' : 'Part refund: ') . money($total - $before, true) . ' for ' . $b['ref'] . ', ' . $b['name'],
+                    $full ? 'A payment was refunded in full' : 'A payment was partly refunded', [h(money($total - $before, true)) . ' was refunded in Stripe for booking ' . h($b['ref']) . '.']);
             }
             break;
     }

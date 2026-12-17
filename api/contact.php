@@ -23,9 +23,9 @@ $data = [
 ];
 $id = insert('inquiries', $data);
 
-$title = 'Website inquiry' . ($data['service'] ? ': ' . $data['service'] : '');
 $rows = ['From' => $name, 'Email' => $email, 'Phone' => $data['phone'] ?: 'Not given', 'Service' => $data['service'] ?: 'Not given', 'Message' => $message];
-$button = ['Open in admin', app_url('admin/inquiries.php?id=' . $id)];
-send_mail((string) setting('notify_email', setting('email')), $title, email_text($title, ['A message came in through the contact form. Reply to this email to answer.'], $rows, $button), email_html($title, ['A message came in through the contact form. Reply to this email to answer.'], $rows, $button), $email);
+notify_admin('contact', 'contact:' . $id, 'Contact form: ' . $name . ($data['service'] ? ', ' . $data['service'] : ''), 'New message from ' . $name,
+    ['A message came in through the contact form. Reply to this email to answer ' . h(first_name($name)) . ' directly.'], $rows,
+    ['Open the message', app_url('admin/inquiries.php?id=' . $id)], null, $email);
 
 json_out(['ok' => true]);
