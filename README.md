@@ -1,6 +1,6 @@
 # Complete Drone Imagery: booking system and admin dashboard
 
-The PHP side of completedroneimagery.com: online booking, Stripe card payments and invoices, emails, the contact form and the admin dashboard at `/admin/`. Data is kept in a MySQL database.
+The PHP side of completedroneimagery.com: online booking, invoices (numbered, with PDFs), payments and their history, Stripe card payments, emails, the contact form and the admin dashboard at `/admin/`. Data is kept in a MySQL or Postgres database (SQLite for local testing).
 
 The website's pages (HTML, CSS, JavaScript) are in the separate repo `media644/Complete-Drone-Imagery`; the pages that use this code (`order.html`, `pricing.html`, `contact.html`) are on its `php-booking` branch until launch. **On the hosting, both repos go into the same web folder** (usually `public_html`), because the pages talk to `api/` on the same site. The website's `.htaccess` adds HTTPS, redirects and caching.
 
@@ -12,7 +12,8 @@ The website's pages (HTML, CSS, JavaScript) are in the separate repo `media644/C
   - `slots.php`: open dates and start times for a package in a month
   - `book.php`: makes a booking (prices are worked out here, never taken from the browser)
   - `booking.php`: a booking's details for its confirmation screen (needs the private link)
-  - `pay.php`: pay again by card, or switch to an invoice
+  - `pay.php`: pay an invoice online by card, pay again by card, or switch to an invoice
+  - `invoice.php`: the customer's invoice as a PDF (from the link on their booking page and in emails)
   - `contact.php`: the contact form
   - `stripe-webhook.php`: Stripe tells the site about payments here
 - `admin/`: the admin dashboard.
@@ -32,18 +33,20 @@ Booking runs on the site itself. Aryeo stays for what happens after the shoot: t
 - **Prices are worked out on the server** from the database, never taken from the browser.
 - **Travel fees:** each area in the admin has ZIP codes and a fee. A ZIP that matches an area picks it; otherwise the customer picks one. An area with no fee set, or "somewhere else", books as a request: the time is held, the total shows "To be confirmed", and the company sets the price in the admin and sends the invoice.
 - **Pay by card:** the customer pays on Stripe's own checkout page, so card details never touch this site. The time is held for 40 minutes while they pay. Stripe tells the site when it's paid (`api/stripe-webhook.php`), the booking is confirmed and a receipt is emailed. If they leave checkout, the booking page lets them pay again or switch to an invoice.
-- **Pay by invoice:** the booking is confirmed straight away. With Stripe connected, a Stripe invoice (due in 7 days, set in the admin) is emailed with a pay link. Without Stripe, the company sends the invoice itself and marks it paid in the admin.
+- **Pay by invoice:** the booking is confirmed straight away and gets its own invoice: a number that counts up each year (INV-2026-0001, the prefix is set in the admin), a due date (7 days, set in the admin) and a PDF in the site's black and white style. The confirmation email carries the PDF. The customer's booking page shows the invoice, a PDF link and, with Stripe connected, a button to pay what is owed by card on Stripe's page.
+- **Payment status:** Unpaid, Pending (invoiced, waiting for the money), Overdue (past the due date, worked out by itself), Paid, plus Refunded and Payment failed from Stripe. Every payment (card online, or check, cash, bank transfer recorded in the admin) is kept, so part payments add up and each booking has a payment history. Paying in full confirms the booking and emails a receipt with the paid invoice.
 - **Emails:** the customer gets a confirmation (and a receipt when paid, and a note when the booking is rescheduled, cancelled or completed). The company gets every new booking and contact message, with reply going to the customer.
 
 ## The admin dashboard (`/admin/`)
 
 - **Dashboard:** upcoming shoots, bookings that need attention, unpaid bookings, new messages.
-- **Bookings:** search and filter; open one to change the date and time (it warns about clashes), change the price lines and travel fee, send a Stripe invoice, mark paid (cash, check and so on), cancel or complete it, email the customer and keep notes.
+- **Bookings:** search and filter; open one to change the date and time (it warns about clashes), change the price lines and travel fee, make or replace the invoice, email it again or send a reminder, change its due date, download its PDF, record a payment (cash, check and so on), see the payment history, cancel (an unpaid invoice is cancelled with it) or complete it, email the customer and keep notes.
+- **Invoices:** every invoice with what is waiting to be paid, what is overdue and what came in this month, filters, PDFs and the latest payments.
 - **Services and prices:** every service, package, price, property size price and add on. Changes show on the booking form and the pricing page straight away. A package can be hidden without deleting it.
 - **Areas and travel:** area names, ZIP codes and fees.
 - **Hours:** opening hours for each day, time slot length, gap between shoots, notice and days off.
 - **Inquiries:** contact form messages.
-- **Settings:** business details, payment options, connection checks (Stripe, email, with a test email button), passwords and admin logins.
+- **Settings:** business details, payment options, invoice number prefix, due days, how customers can pay an invoice (shown on invoices), the address printed on invoices, connection checks (Stripe, email, with a test email button), passwords and admin logins.
 
 The admin uses its own login (passwords are stored hashed), signs out after 4 hours idle, limits login attempts and protects every form against forged requests.
 
@@ -56,7 +59,7 @@ The booking system needs **PHP 8.1 or newer with MySQL** and HTTPS. Ordinary hos
 3. **Settings:** copy `app/config.example.php` to `app/config.php` and fill it in: database, site address, email, Stripe and a one time `ADMIN_SETUP_KEY`. The same names can be set as environment variables in the hosting panel instead. `config.php` is never committed to git.
 4. **First admin login:** open `/admin/`, enter the setup key, your name, email and a password (12 characters or more). Then delete `ADMIN_SETUP_KEY` from the settings. More logins can be added in Settings.
 5. **Email:** for Google Workspace, turn on 2 Step Verification for media@completedroneimagery.com, create an app password and put it in `SMTP_PASS`. Send a test email from Settings in the admin.
-6. **Stripe** (the company's existing account, test mode first): put the test secret key in `STRIPE_SECRET_KEY`. In Stripe, Developers, Webhooks, add the endpoint `https://completedroneimagery.com/api/stripe-webhook.php` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `invoice.paid`, `invoice.payment_failed`, `invoice.voided`, `charge.refunded`. Put its signing secret in `STRIPE_WEBHOOK_SECRET`. Book once with Stripe's test card, check the booking turns paid, then swap in the live keys only once the client approves.
+6. **Stripe** (the company's existing account, test mode first): put the test secret key in `STRIPE_SECRET_KEY`. In Stripe, Developers, Webhooks, add the endpoint `https://completedroneimagery.com/api/stripe-webhook.php` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`. Put its signing secret in `STRIPE_WEBHOOK_SECRET`. Book once with Stripe's test card, check the booking turns paid, then swap in the live keys only once the client approves.
 7. **Check:** in the admin, go through Hours, Areas and travel (ZIP codes and fees), and Services and prices. Then make one test booking each way and check that `https://completedroneimagery.com/app/config.php` shows "Forbidden".
 
 ## Deploy on Vercel
