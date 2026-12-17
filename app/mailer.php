@@ -261,6 +261,7 @@ function smtp_send(string $from, array $to, array $headers, string $body): bool
     // Google shows app passwords in groups of four; the spaces aren't part of it
     if (preg_match('/(^|\.)(gmail|google|googlemail)\.com$/i', $host)) $pass = preg_replace('/\s+/', '', $pass);
     if ($host === '') throw new RuntimeException('SMTP_HOST is not set');
+    if ($user !== '' && $pass === '') throw new RuntimeException('SMTP_PASS is not set, so the email account can\'t be signed in to. Add the app password in the hosting environment.');
 
     $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $host]]);
     $remote = ($secure === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
@@ -303,7 +304,14 @@ function smtp_send(string $from, array $to, array $headers, string $body): bool
         if ($user !== '') {
             $cmd('AUTH LOGIN', [334]);
             $cmd(base64_encode($user), [334], 'user name');
-            $cmd(base64_encode($pass), [235], 'password');
+            try {
+                $cmd(base64_encode($pass), [235], 'password');
+            } catch (RuntimeException $e) {
+                if (str_contains($e->getMessage(), ' 535')) {
+                    throw new RuntimeException('The email account refused the sign in for ' . $user . '. Check that SMTP_PASS is a current app password for it (SMTP 535).');
+                }
+                throw $e;
+            }
         }
         $cmd("MAIL FROM:<$from>", [250]);
         foreach ($to as $one) $cmd("RCPT TO:<$one>", [250, 251]);
