@@ -5,7 +5,7 @@
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 2; // 2: sessions table
+const SCHEMA_VERSION = 3; // 2: sessions table, 3: invoices and payments
 
 function migrate(PDO $pdo): void
 {
@@ -17,20 +17,74 @@ function migrate(PDO $pdo): void
     };
     $end = $driver === 'mysql' ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
     $sessions = 'CREATE TABLE IF NOT EXISTS sessions (id VARCHAR(128) NOT NULL PRIMARY KEY, data TEXT, at INT NOT NULL)' . $end;
-    if ($exists) {
-        $v = $pdo->query("SELECT v FROM settings WHERE k = 'schema_version'")->fetchColumn();
-        if ((int) $v < 2) {
-            $pdo->exec($sessions);
-            $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
-        }
-        return;
-    }
-
     $pk = match ($driver) {
         'mysql' => 'INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY',
         'pgsql' => 'SERIAL PRIMARY KEY',
         default => 'INTEGER PRIMARY KEY AUTOINCREMENT',
     };
+    $money = [
+        "invoices (
+            id $pk,
+            number VARCHAR(30) NOT NULL UNIQUE,
+            year INT NOT NULL,
+            seq INT NOT NULL,
+            booking_id INT NOT NULL,
+            status VARCHAR(10) NOT NULL DEFAULT 'open',
+            issued_on VARCHAR(10) NOT NULL,
+            due_on VARCHAR(10) NOT NULL,
+            bill_name VARCHAR(160) NOT NULL,
+            bill_company VARCHAR(160),
+            bill_email VARCHAR(190) NOT NULL,
+            bill_phone VARCHAR(40),
+            bill_address VARCHAR(400),
+            items TEXT NOT NULL,
+            total_cents INT NOT NULL,
+            paid_cents INT NOT NULL DEFAULT 0,
+            paid_at VARCHAR(19),
+            sent_at VARCHAR(19),
+            reminded_at VARCHAR(19),
+            created_at VARCHAR(19) NOT NULL,
+            updated_at VARCHAR(19) NOT NULL
+        )",
+        "payments (
+            id $pk,
+            booking_id INT NOT NULL,
+            invoice_id INT NULL,
+            amount_cents INT NOT NULL,
+            method VARCHAR(60) NOT NULL,
+            reference VARCHAR(160),
+            note VARCHAR(300),
+            created_by VARCHAR(160),
+            created_at VARCHAR(19) NOT NULL
+        )",
+    ];
+    $money_indexes = [
+        'CREATE INDEX invoices_booking ON invoices (booking_id)',
+        'CREATE INDEX invoices_status ON invoices (status, due_on)',
+        'CREATE INDEX payments_booking ON payments (booking_id)',
+        'CREATE INDEX payments_invoice ON payments (invoice_id)',
+    ];
+
+    if ($exists) {
+        $v = (int) $pdo->query("SELECT v FROM settings WHERE k = 'schema_version'")->fetchColumn();
+        if ($v >= SCHEMA_VERSION) return;
+        $pdo->beginTransaction();
+        try {
+            if ($v < 2) $pdo->exec($sessions);
+            if ($v < 3) {
+                foreach ($money as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
+                foreach ($money_indexes as $sql) $pdo->exec($sql);
+                $pdo->exec("UPDATE bookings SET payment_status = 'pending' WHERE payment_status = 'invoice_sent'");
+            }
+            $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
+            if ($pdo->inTransaction()) $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            // another request may have upgraded at the same moment
+            if ((int) $pdo->query("SELECT v FROM settings WHERE k = 'schema_version'")->fetchColumn() < SCHEMA_VERSION) throw $e;
+        }
+        return;
+    }
 
     $tables = [
         "settings (
@@ -174,8 +228,9 @@ function migrate(PDO $pdo): void
 
     $pdo->beginTransaction();
     try {
-        foreach ($tables as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
+        foreach (array_merge($tables, $money) as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
         $pdo->exec($sessions);
+        foreach ($money_indexes as $sql) $pdo->exec($sql);
         $pdo->exec('CREATE INDEX bookings_day ON bookings (day)');
         $pdo->exec('CREATE INDEX bookings_status ON bookings (status, payment_status)');
         $pdo->exec('CREATE INDEX events_booking ON events (booking_id)');

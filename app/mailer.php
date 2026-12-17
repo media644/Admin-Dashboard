@@ -7,7 +7,8 @@
    send_mail() returns false. */
 defined('CDI') || exit;
 
-function send_mail(string $to, string $subject, string $text, ?string $html = null, ?string $reply_to = null): bool
+/* $files: attachments, each [file name, MIME type, contents]. */
+function send_mail(string $to, string $subject, string $text, ?string $html = null, ?string $reply_to = null, array $files = []): bool
 {
     $from = (string) cfg('MAIL_FROM', setting('email', ''));
     $from_name = (string) cfg('MAIL_FROM_NAME', setting('business_name', ''));
@@ -36,6 +37,21 @@ function send_mail(string $to, string $subject, string $text, ?string $html = nu
             . "\r\n--$boundary\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
             . quoted_printable_encode(normalize_newlines($html))
             . "\r\n--$boundary--\r\n";
+    }
+    if ($files) {
+        // the message so far becomes the first part, the files follow
+        $mixed = 'm_' . bin2hex(random_bytes(12));
+        $body = "--$mixed\r\nContent-Type: " . $headers['Content-Type'] . "\r\n"
+            . (isset($headers['Content-Transfer-Encoding']) ? 'Content-Transfer-Encoding: ' . $headers['Content-Transfer-Encoding'] . "\r\n" : '')
+            . "\r\n" . $body . "\r\n";
+        unset($headers['Content-Transfer-Encoding']);
+        $headers['Content-Type'] = 'multipart/mixed; boundary="' . $mixed . '"';
+        foreach ($files as [$name, $type, $data]) {
+            $name = preg_replace('/[^A-Za-z0-9._-]/', '_', (string) $name);
+            $body .= "--$mixed\r\nContent-Type: $type; name=\"$name\"\r\nContent-Transfer-Encoding: base64\r\n"
+                . "Content-Disposition: attachment; filename=\"$name\"\r\n\r\n" . chunk_split(base64_encode((string) $data), 76, "\r\n");
+        }
+        $body .= "--$mixed--\r\n";
     }
 
     $transport = (string) cfg('MAIL_TRANSPORT', 'log');

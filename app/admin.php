@@ -75,7 +75,8 @@ function badge(string $value): string
 {
     $labels = [
         'pending' => 'Pending', 'confirmed' => 'Confirmed', 'completed' => 'Completed', 'cancelled' => 'Cancelled',
-        'unpaid' => 'Not paid', 'invoice_sent' => 'Invoice sent', 'paid' => 'Paid', 'refunded' => 'Refunded', 'failed' => 'Payment failed',
+        'unpaid' => 'Unpaid', 'overdue' => 'Overdue', 'paid' => 'Paid', 'refunded' => 'Refunded', 'failed' => 'Payment failed',
+        'open' => 'Due', 'void' => 'Replaced',
         'new' => 'New', 'replied' => 'Replied', 'archived' => 'Archived',
     ];
     return '<span class="badge badge-' . h($value) . '">' . h($labels[$value] ?? $value) . '</span>';
@@ -85,10 +86,12 @@ function admin_head(string $title, string $nav = ''): void
 {
     $me = admin();
     $items = [
-        'index' => 'Dashboard', 'bookings' => 'Bookings', 'inquiries' => 'Inquiries', 'services' => 'Services and prices',
+        'index' => 'Dashboard', 'bookings' => 'Bookings', 'invoices' => 'Invoices', 'inquiries' => 'Inquiries', 'services' => 'Services and prices',
         'areas' => 'Areas and travel', 'hours' => 'Hours', 'settings' => 'Settings',
     ];
+    if ($me) sync_overdue();
     $newInq = $me ? (int) row("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'")['n'] : 0;
+    $late = $me ? (int) row("SELECT COUNT(*) AS n FROM bookings WHERE payment_status = 'overdue' AND status <> 'cancelled'")['n'] : 0;
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' | Admin</title>'
         . '<link rel="icon" href="img/favicon.png"><link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script></head><body>';
@@ -97,7 +100,8 @@ function admin_head(string $title, string $nav = ''): void
             . '<button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav" data-menu>Menu</button>'
             . '<nav id="nav" class="nav" aria-label="Admin"><ul>';
         foreach ($items as $key => $label) {
-            $count = $key === 'inquiries' && $newInq ? ' <span class="count">' . $newInq . '</span>' : '';
+            $count = $key === 'inquiries' && $newInq ? ' <span class="count">' . $newInq . '</span>'
+                : ($key === 'invoices' && $late ? ' <span class="count" title="Overdue">' . $late . '</span>' : '');
             echo '<li><a href="' . $key . '.php"' . ($nav === $key ? ' aria-current="page"' : '') . '>' . h($label) . $count . '</a></li>';
         }
         echo '</ul><ul class="nav-end"><li><a href="' . h(site_url('index.html')) . '" target="_blank" rel="noopener">View site</a></li>'
