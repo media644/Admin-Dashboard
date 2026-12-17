@@ -1,8 +1,8 @@
 <?php
-/* Stripe tells us here when a payment or invoice changes. Add this address in Stripe,
-   Developers, Webhooks, with the events: checkout.session.completed,
-   checkout.session.async_payment_succeeded, checkout.session.expired, invoice.paid,
-   invoice.payment_failed, invoice.voided, charge.refunded. Put its signing secret in
+/* Stripe tells us here when a card payment finishes or is refunded. Add this address in
+   Stripe, Developers, Webhooks, with the events: checkout.session.completed,
+   checkout.session.async_payment_succeeded, checkout.session.async_payment_failed,
+   checkout.session.expired and charge.refunded. Put its signing secret in
    STRIPE_WEBHOOK_SECRET. */
 require __DIR__ . '/../app/api.php';
 
@@ -18,7 +18,7 @@ $obj = $event['data']['object'] ?? [];
 $ref = $obj['metadata']['booking_ref'] ?? ($obj['client_reference_id'] ?? null);
 $b = $ref ? row('SELECT * FROM bookings WHERE ref = ?', [$ref]) : null;
 if (!$b && !empty($obj['id'])) {
-    $b = row('SELECT * FROM bookings WHERE stripe_session_id = ? OR stripe_invoice_id = ?', [$obj['id'], $obj['id']]);
+    $b = row('SELECT * FROM bookings WHERE stripe_session_id = ?', [$obj['id']]);
 }
 if (!$b && ($event['type'] === 'charge.refunded') && !empty($obj['payment_intent'])) {
     // Refunds carry the payment, not the booking: look the booking up through Checkout.
@@ -34,30 +34,33 @@ if ($b) {
     switch ($event['type']) {
         case 'checkout.session.completed':
         case 'checkout.session.async_payment_succeeded':
-            if (($obj['payment_status'] ?? '') === 'paid') mark_paid($b, 'card, Stripe Checkout');
+            if (($obj['payment_status'] ?? '') === 'paid') {
+                mark_paid($b, 'card, Stripe', (string) ($obj['payment_intent'] ?? $obj['id']), isset($obj['amount_total']) ? (int) $obj['amount_total'] : null);
+            }
+            break;
+        case 'checkout.session.async_payment_failed':
+            if ($b['payment_status'] !== 'paid') {
+                update('bookings', $id, ['payment_status' => 'failed', 'updated_at' => now_utc()]);
+                log_event($id, 'payment_failed', 'A bank payment through Stripe failed.');
+            }
             break;
         case 'checkout.session.expired':
-            if ($b['payment_status'] !== 'paid' && $b['status'] === 'pending' && $b['stripe_session_id'] === $obj['id']) {
-                update('bookings', $id, ['status' => 'cancelled', 'hold_until' => null, 'updated_at' => now_utc()]);
+            if ($b['payment_status'] !== 'paid' && $b['status'] === 'pending' && $b['payment_method'] === 'card' && $b['stripe_session_id'] === $obj['id']) {
+                update('bookings', $id, ['status' => 'cancelled', 'payment_status' => 'unpaid', 'hold_until' => null, 'updated_at' => now_utc()]);
                 log_event($id, 'released', 'Card payment wasn\'t finished in time, so the booking was cancelled and the time released.');
             }
             break;
-        case 'invoice.paid':
-            update('bookings', $id, ['invoice_url' => $obj['hosted_invoice_url'] ?? $b['invoice_url'], 'invoice_pdf' => $obj['invoice_pdf'] ?? $b['invoice_pdf']]);
-            mark_paid(booking_by_id($id), 'Stripe invoice');
-            break;
-        case 'invoice.payment_failed':
-            update('bookings', $id, ['payment_status' => 'failed', 'updated_at' => now_utc()]);
-            log_event($id, 'payment_failed', 'An invoice payment attempt failed.');
-            break;
-        case 'invoice.voided':
-            if ($b['payment_status'] !== 'paid') update('bookings', $id, ['payment_status' => 'unpaid', 'updated_at' => now_utc()]);
-            log_event($id, 'invoice_voided', 'The Stripe invoice was voided.');
-            break;
         case 'charge.refunded':
-            $full = ($obj['amount_refunded'] ?? 0) >= ($obj['amount'] ?? PHP_INT_MAX);
-            if ($full) update('bookings', $id, ['payment_status' => 'refunded', 'updated_at' => now_utc()]);
-            log_event($id, 'refund', ($full ? 'Refunded in full: ' : 'Partly refunded: ') . money((int) ($obj['amount_refunded'] ?? 0), true) . '.');
+            // amount_refunded is the running total for this charge: save only what's new
+            $key = 'refund:' . ($obj['id'] ?? '');
+            $total = (int) ($obj['amount_refunded'] ?? 0);
+            $before = -(int) (row('SELECT SUM(amount_cents) AS s FROM payments WHERE booking_id = ? AND reference LIKE ?', [$id, $key . '%'])['s'] ?? 0);
+            if ($total > $before) {
+                record_payment($b, -($total - $before), 'refund, Stripe', $key . ':' . $total);
+                $full = $total >= (int) ($obj['amount'] ?? PHP_INT_MAX);
+                if ($full) update('bookings', $id, ['payment_status' => 'refunded', 'updated_at' => now_utc()]);
+                log_event($id, 'refund', ($full ? 'Refunded in full: ' : 'Partly refunded: ') . money($total - $before, true) . '.');
+            }
             break;
     }
 }
