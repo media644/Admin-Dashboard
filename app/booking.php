@@ -562,6 +562,7 @@ function booking_public(array $b): array
             'paid' => money((int) $inv['paid_cents'], true),
             'balance' => money(invoice_balance($inv), true),
             'owed' => invoice_balance($inv) > 0,
+            'sent' => !empty($inv['sent_at']),
             'pdf' => invoice_pdf_link($b),
         ] : null,
         // an open invoice can be paid online by card
