@@ -1,6 +1,7 @@
 <?php
 /* Stripe tells us here when a card payment finishes or is refunded. Add this address in
-   Stripe, Developers, Webhooks, with the events: checkout.session.completed,
+   Stripe, Developers, Webhooks, with the events: payment_intent.succeeded,
+   payment_intent.payment_failed, checkout.session.completed,
    checkout.session.async_payment_succeeded, checkout.session.async_payment_failed,
    checkout.session.expired and charge.refunded. Put its signing secret in
    STRIPE_WEBHOOK_SECRET. */
@@ -21,7 +22,11 @@ if (!$b && !empty($obj['id'])) {
     $b = row('SELECT * FROM bookings WHERE stripe_session_id = ?', [$obj['id']]);
 }
 if (!$b && ($event['type'] === 'charge.refunded') && !empty($obj['payment_intent'])) {
-    // Refunds carry the payment, not the booking: look the booking up through Checkout.
+    // Refunds carry the payment, not the booking: a payment made on the booking page is
+    // saved on the booking; one made on Stripe Checkout is found through its session.
+    $b = row('SELECT * FROM bookings WHERE stripe_session_id = ?', [$obj['payment_intent']]);
+}
+if (!$b && ($event['type'] === 'charge.refunded') && !empty($obj['payment_intent'])) {
     try {
         $s = stripe('GET', 'checkout/sessions', ['payment_intent' => $obj['payment_intent'], 'limit' => 1]);
         $r = $s['data'][0]['client_reference_id'] ?? null;
@@ -32,6 +37,17 @@ if (!$b && ($event['type'] === 'charge.refunded') && !empty($obj['payment_intent
 if ($b) {
     $id = (int) $b['id'];
     switch ($event['type']) {
+        case 'payment_intent.succeeded':
+            // Paid with the card fields on the booking page (Checkout payments carry the same
+            // payment id, so a payment is never counted twice).
+            mark_paid($b, 'card, Stripe', (string) $obj['id'], isset($obj['amount_received']) ? (int) $obj['amount_received'] : null);
+            break;
+        case 'payment_intent.payment_failed':
+            if ($b['payment_status'] !== 'paid') {
+                $why = (string) ($obj['last_payment_error']['message'] ?? '');
+                log_event($id, 'payment_failed', 'A card payment didn\'t go through' . ($why !== '' ? ': ' . $why : '.'));
+            }
+            break;
         case 'checkout.session.completed':
         case 'checkout.session.async_payment_succeeded':
             if (($obj['payment_status'] ?? '') === 'paid') {
