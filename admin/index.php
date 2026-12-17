@@ -7,12 +7,13 @@ $n = fn(string $sql, array $a = []) => (int) row($sql, $a)['n'];
 $stats = [
     ['Upcoming shoots', $n("SELECT COUNT(*) AS n FROM bookings WHERE day >= ? AND status = 'confirmed'", [$today]), 'bookings.php?when=upcoming&status=confirmed'],
     ['Need your attention', $n("SELECT COUNT(*) AS n FROM bookings WHERE status = 'pending' AND (total_cents IS NULL OR payment_method <> 'card')"), 'bookings.php?status=pending'],
-    ['Waiting for payment', $n("SELECT COUNT(*) AS n FROM bookings WHERE status IN ('pending','confirmed','completed') AND payment_status IN ('unpaid','invoice_sent','failed') AND payment_method = 'invoice'"), 'bookings.php?pay=open'],
+    ['Waiting for payment', $n("SELECT COUNT(*) AS n FROM bookings WHERE status IN ('pending','confirmed','completed') AND payment_status IN ('unpaid','pending','overdue','failed') AND payment_method = 'invoice'"), 'bookings.php?pay=open'],
+    ['Overdue invoices', $n("SELECT COUNT(*) AS n FROM invoices WHERE status = 'open' AND due_on < ?", [$today]), 'invoices.php?show=overdue'],
     ['New inquiries', $n("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'"), 'inquiries.php'],
 ];
 $upcoming = rows("SELECT * FROM bookings WHERE day >= ? AND status IN ('pending','confirmed') ORDER BY day, start_time LIMIT 12", [$today]);
 $recent = rows('SELECT * FROM bookings ORDER BY id DESC LIMIT 8');
-$paid30 = (int) (row("SELECT SUM(total_cents) AS s FROM bookings WHERE payment_status = 'paid' AND paid_at >= ?", [gmdate('Y-m-d H:i:s', time() - 30 * 86400)])['s'] ?? 0);
+$paid30 = (int) (row('SELECT SUM(amount_cents) AS s FROM payments WHERE created_at >= ?', [gmdate('Y-m-d H:i:s', time() - 30 * 86400)])['s'] ?? 0);
 
 admin_head('Dashboard', 'index');
 ?>
@@ -24,7 +25,7 @@ admin_head('Dashboard', 'index');
   <div class="card notice">
     <h2>Finish setting up</h2>
     <ul>
-      <?php if (!stripe_on()): ?><li>Online card payment is off until the Stripe key is added. Customers can still book and pay by invoice (you send it).</li><?php endif; ?>
+      <?php if (!stripe_on()): ?><li>Online card payment is off until the Stripe key is added. Customers can still book: their invoice is made and emailed by itself, and you record payments on the booking.</li><?php endif; ?>
       <?php if ((string) cfg('MAIL_TRANSPORT', 'log') === 'log'): ?><li>Emails are only being saved on the server, not sent. Add the email settings to send them.</li><?php endif; ?>
     </ul>
     <a class="text-link" href="settings.php">Open settings</a>

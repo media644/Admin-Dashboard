@@ -16,6 +16,10 @@ if (is_post()) {
             save_setting('allow_card', empty($_POST['allow_card']) ? '0' : '1');
             save_setting('allow_invoice', empty($_POST['allow_invoice']) ? '0' : '1');
             save_setting('invoice_days', (string) max(1, min(90, (int) ($_POST['invoice_days'] ?? 7))));
+            $prefix = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($_POST['invoice_prefix'] ?? '')));
+            save_setting('invoice_prefix', substr($prefix, 0, 8) ?: 'INV');
+            save_setting('pay_instructions', clean($_POST['pay_instructions'] ?? '', 800));
+            save_setting('invoice_address', clean($_POST['invoice_address'] ?? '', 300));
             if (empty($_POST['allow_card']) && empty($_POST['allow_invoice'])) flash('Both payment options are off, so customers will be offered an invoice.', 'info');
             flash('Settings saved.');
         } elseif ($action === 'test_email') {
@@ -66,7 +70,7 @@ admin_head('Settings', 'settings');
     </dd></div>
     <div><dt>Stripe updates</dt><dd>
       <?= cfg('STRIPE_WEBHOOK_SECRET', '') ? 'Webhook signing secret is set.' : 'Not set up yet.' ?>
-      In Stripe, add a webhook endpoint at <code><?= h($webhook) ?></code> for the events checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, invoice.paid, invoice.payment_failed, invoice.voided and charge.refunded, then put its signing secret in STRIPE_WEBHOOK_SECRET.
+      In Stripe, add a webhook endpoint at <code><?= h($webhook) ?></code> for the events checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired and charge.refunded, then put its signing secret in STRIPE_WEBHOOK_SECRET.
     </dd></div>
     <div><dt>Email</dt><dd>
       <?= $transport === 'smtp' ? 'Sending through ' . h((string) cfg('SMTP_HOST', '')) . '.' : ($transport === 'mail' ? 'Sending with the server\'s mail.' : 'Not sending: emails are saved on the server only.') ?>
@@ -87,6 +91,9 @@ admin_head('Settings', 'settings');
     <div class="span-all"><?= input('area_text', setting('area_text'), 'Service area note', ['type' => 'textarea', 'rows' => '2']) ?></div>
     <?= input('agreement_url', setting('agreement_url'), 'Media Services Agreement link', ['hint' => 'Customers agree to it before booking.']) ?>
     <?= input('invoice_days', setting('invoice_days', '7'), 'Invoices are due after (days)', ['type' => 'number', 'min' => '1', 'max' => '90']) ?>
+    <?= input('invoice_prefix', setting('invoice_prefix', 'INV'), 'Invoice numbers start with', ['maxlength' => '8', 'hint' => 'For example INV makes INV-2026-0001. Numbers count up by themselves.']) ?>
+    <div class="span-all"><?= input('pay_instructions', setting('pay_instructions'), 'How customers can pay an invoice', ['type' => 'textarea', 'rows' => '3', 'hint' => 'Shown on invoices and in invoice emails, for example who to make a check out to. Card payment online is added by itself when Stripe is on. Leave it empty if there is nothing to add.']) ?></div>
+    <div class="span-all"><?= input('invoice_address', setting('invoice_address'), 'Business address on invoices (optional)', ['type' => 'textarea', 'rows' => '2']) ?></div>
     <div class="span-all checks">
       <?= checkbox('allow_card', setting('allow_card') === '1', 'Customers can pay by card when they book (needs Stripe)') ?>
       <?= checkbox('allow_invoice', setting('allow_invoice') === '1', 'Customers can choose to pay by invoice') ?>

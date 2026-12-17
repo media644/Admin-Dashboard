@@ -10,8 +10,8 @@ $where = [];
 $args = [];
 $today = now_local()->format('Y-m-d');
 if (in_array($status, ['pending', 'confirmed', 'completed', 'cancelled'], true)) { $where[] = 'status = ?'; $args[] = $status; }
-if ($pay === 'open') { $where[] = "payment_status IN ('unpaid','invoice_sent','failed') AND status <> 'cancelled'"; }
-elseif (in_array($pay, ['unpaid', 'invoice_sent', 'paid', 'refunded', 'failed'], true)) { $where[] = 'payment_status = ?'; $args[] = $pay; }
+if ($pay === 'open') { $where[] = "payment_status IN ('unpaid','pending','overdue','failed') AND status <> 'cancelled'"; }
+elseif (isset(PAY_LABELS[$pay])) { $where[] = 'payment_status = ?'; $args[] = $pay; }
 if ($when === 'upcoming') { $where[] = 'day >= ?'; $args[] = $today; }
 if ($when === 'past') { $where[] = 'day < ?'; $args[] = $today; }
 if ($search !== '') {
@@ -28,7 +28,7 @@ admin_head('Bookings', 'bookings');
   <?= input('q', $search, 'Search', ['type' => 'search', 'placeholder' => 'Name, email, phone, address or booking number']) ?>
   <?= select('when', $when, 'When', ['' => 'Any time', 'upcoming' => 'Upcoming', 'past' => 'Past']) ?>
   <?= select('status', $status, 'Status', ['' => 'Any status', 'pending' => 'Pending', 'confirmed' => 'Confirmed', 'completed' => 'Completed', 'cancelled' => 'Cancelled']) ?>
-  <?= select('pay', $pay, 'Payment', ['' => 'Any payment', 'open' => 'Not paid yet', 'invoice_sent' => 'Invoice sent', 'paid' => 'Paid', 'refunded' => 'Refunded', 'failed' => 'Payment failed']) ?>
+  <?= select('pay', $pay, 'Payment', ['' => 'Any payment', 'open' => 'Not paid yet'] + PAY_LABELS) ?>
   <div class="filter-actions"><button class="btn" type="submit">Show</button><a class="text-link" href="bookings.php">Clear</a></div>
 </form>
 <section class="card">

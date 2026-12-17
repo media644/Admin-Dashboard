@@ -1,5 +1,5 @@
 <?php
-/* One booking: change its status, time or price, send the invoice, record a payment. */
+/* One booking: change its status, time or price, send the invoice, record payments. */
 require __DIR__ . '/../app/admin.php';
 $me = require_admin();
 
@@ -16,7 +16,7 @@ if (is_post()) {
             $status = (string) ($_POST['status'] ?? $b['status']);
             $pay = (string) ($_POST['payment_status'] ?? $b['payment_status']);
             if (!in_array($status, ['pending', 'confirmed', 'completed', 'cancelled'], true)) throw new InvalidArgumentException('Pick a status.');
-            if (!in_array($pay, ['unpaid', 'invoice_sent', 'paid', 'refunded', 'failed'], true)) throw new InvalidArgumentException('Pick a payment status.');
+            if (!isset(PAY_LABELS[$pay])) throw new InvalidArgumentException('Pick a payment status.');
             $day = (string) ($_POST['day'] ?? '');
             $time = substr((string) ($_POST['start_time'] ?? ''), 0, 5);
             $duration = max(15, min(1440, (int) ($_POST['duration_minutes'] ?? $b['duration_minutes'])));
@@ -31,7 +31,7 @@ if (is_post()) {
             }
             $data = [
                 'status' => $status,
-                'payment_status' => $pay,
+                'payment_status' => $pay === 'paid' && $b['payment_status'] !== 'paid' ? $b['payment_status'] : $pay,
                 'day' => $day,
                 'start_time' => $time,
                 'duration_minutes' => $duration,
@@ -39,11 +39,13 @@ if (is_post()) {
                 'hold_until' => $status === 'pending' ? $b['hold_until'] : null,
                 'updated_at' => now_utc(),
             ];
-            if ($pay === 'paid' && $b['payment_status'] !== 'paid') $data['paid_at'] = now_utc();
             update('bookings', $id, $data);
+            // "Paid" chosen here records a payment for whatever is still owed
+            if ($pay === 'paid' && $b['payment_status'] !== 'paid') mark_paid(booking_by_id($id), 'marked paid in admin', '', null, false, $who);
+            if ($status === 'cancelled' && $b['status'] !== 'cancelled') void_invoice(booking_by_id($id), 'the booking was cancelled');
             $changes = [];
             if ($status !== $b['status']) $changes[] = 'status to ' . $status;
-            if ($pay !== $b['payment_status']) $changes[] = 'payment to ' . str_replace('_', ' ', $pay);
+            if ($pay !== $b['payment_status']) $changes[] = 'payment to ' . strtolower(pay_label($pay));
             if ($moved) $changes[] = 'time to ' . short_date($day) . ' ' . nice_time($time);
             if ($changes) log_event($id, 'admin', $who . ' changed ' . implode(', ', $changes) . '.');
             $note = clean($_POST['email_note'] ?? '', 2000);
@@ -76,21 +78,42 @@ if (is_post()) {
                 'updated_at' => now_utc(),
             ]);
             log_event($id, 'admin', $who . ' set the price' . ($unknown ? ' (some amounts still to confirm).' : ' to ' . money($sub + $travel) . '.'));
-            flash($b['stripe_invoice_id'] && $b['payment_status'] !== 'paid'
-                ? 'Price saved. The Stripe invoice already sent still shows the old amount: void it in Stripe, then send a new one here.'
+            $inv = current_invoice($b);
+            $new_total = $unknown ? null : $sub + $travel;
+            flash($inv && $inv['status'] !== 'void' && $new_total !== (int) $inv['total_cents']
+                ? 'Price saved. Invoice ' . $inv['number'] . ' still shows ' . money((int) $inv['total_cents'], true) . ': send a new invoice to replace it.'
                 : 'Price saved.');
         } elseif ($action === 'invoice') {
-            if (!stripe_on()) throw new InvalidArgumentException('Add the Stripe key in the settings to send invoices from here.');
-            if ($b['total_cents'] === null) throw new InvalidArgumentException('Set every amount in the price first.');
-            if ($b['payment_status'] === 'paid') throw new InvalidArgumentException('This booking is already paid.');
-            $nb = issue_invoice($b);
-            if ($nb['status'] === 'pending') update('bookings', $id, ['status' => 'confirmed', 'updated_at' => now_utc()]);
-            log_event($id, 'admin', $who . ' sent the Stripe invoice.');
-            flash('Invoice sent through Stripe to ' . $b['email'] . '.');
-        } elseif ($action === 'paid') {
-            $how = clean($_POST['how'] ?? '', 80) ?: 'recorded in admin';
-            mark_paid($b, $how . ', by ' . $who);
-            flash('Marked as paid. The customer was emailed a receipt.');
+            [$nb, $inv, $sent] = issue_invoice($b, $who);
+            flash($inv['status'] === 'paid'
+                ? 'Invoice ' . $inv['number'] . ' made. It\'s already paid in full, so it wasn\'t emailed.'
+                : ($sent ? 'Invoice ' . $inv['number'] . ' made and emailed to ' . $b['email'] . '.' : 'Invoice ' . $inv['number'] . ' made, but the email didn\'t send. Check the email settings, then use "Email it again".'),
+                $sent || $inv['status'] === 'paid' ? 'ok' : 'error');
+        } elseif ($action === 'resend' || $action === 'remind') {
+            $inv = current_invoice($b);
+            if (!$inv) throw new InvalidArgumentException('There is no invoice to send yet.');
+            $ok = send_invoice_email($b, $inv, $action === 'remind' ? 'reminder' : 'again');
+            if ($ok) log_event($id, 'admin', $who . ($action === 'remind' ? ' sent a payment reminder.' : ' emailed the invoice again.'));
+            flash($ok ? ($action === 'remind' ? 'Reminder emailed to ' : 'Invoice emailed again to ') . $b['email'] . '.' : 'The email didn\'t send. Check the email settings.', $ok ? 'ok' : 'error');
+        } elseif ($action === 'due') {
+            $inv = current_invoice($b);
+            $due = (string) ($_POST['due_on'] ?? '');
+            if (!$inv || $inv['status'] !== 'open') throw new InvalidArgumentException('Only an unpaid invoice has a due date to change.');
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $due) || $due < $inv['issued_on']) throw new InvalidArgumentException('Pick a due date on or after the day the invoice was made.');
+            update('invoices', (int) $inv['id'], ['due_on' => $due, 'updated_at' => now_utc()]);
+            log_event($id, 'admin', $who . ' moved the due date of ' . $inv['number'] . ' to ' . short_day($due) . '.');
+            flash('Due date changed.');
+        } elseif ($action === 'payment') {
+            $amount = parse_money((string) ($_POST['amount'] ?? ''));
+            if ($amount === null || $amount <= 0) throw new InvalidArgumentException('Enter the amount received, like 350 or 350.50.');
+            $method = (string) ($_POST['method'] ?? '');
+            if (!isset(PAY_METHODS[$method])) throw new InvalidArgumentException('Pick how it was paid.');
+            $ref = clean($_POST['reference'] ?? '', 120);
+            if ($ref !== '' && row('SELECT id FROM payments WHERE booking_id = ? AND reference = ?', [$id, $ref])) throw new InvalidArgumentException('A payment with that reference is already recorded.');
+            $nb = mark_paid($b, $method, $ref, $amount, !empty($_POST['receipt']), $who);
+            flash($nb['payment_status'] === 'paid'
+                ? 'Payment recorded. The booking is paid in full' . (!empty($_POST['receipt']) ? ' and the customer was emailed a receipt.' : '.')
+                : 'Payment recorded. Part of the invoice is still owed.');
         } elseif ($action === 'note') {
             $note = clean($_POST['note'] ?? '', 1000);
             if ($note !== '') log_event($id, 'note', $who . ': ' . $note);
@@ -105,9 +128,14 @@ if (is_post()) {
     redirect($self);
 }
 
+sync_overdue();
+$b = booking_by_id($id);
 $items = json_decode((string) $b['items'], true) ?: [];
+$inv = current_invoice($b);
+$all_invoices = rows('SELECT * FROM invoices WHERE booking_id = ? ORDER BY id DESC', [$id]);
+$payments = payments_of($id);
 $events = rows('SELECT * FROM events WHERE booking_id = ? ORDER BY id DESC', [$id]);
-$address = trim($b['street'] . ($b['unit'] ? ', ' . $b['unit'] : '') . ', ' . $b['city'] . ', ' . $b['state'] . ' ' . $b['zip'], ', ');
+$address = booking_address($b);
 $maps = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($address);
 
 admin_head($b['ref'], 'bookings');
@@ -141,7 +169,7 @@ admin_head($b['ref'], 'bookings');
 </div>
 
 <section class="card">
-  <h2>Price and payment</h2>
+  <h2>Price</h2>
   <form method="post" class="price-form">
     <?= csrf_field() ?><input type="hidden" name="action" value="price">
     <div class="table-wrap"><table class="lines">
@@ -162,23 +190,75 @@ admin_head($b['ref'], 'bookings');
     <button class="btn btn-line" type="submit">Save price</button>
   </form>
 
-  <div class="pay-actions">
-    <?php if ($b['invoice_url']): ?>
-      <p>Stripe invoice: <a class="text-link" href="<?= h($b['invoice_url']) ?>" target="_blank" rel="noopener">open</a><?= $b['invoice_pdf'] ? ', <a class="text-link" href="' . h($b['invoice_pdf']) . '" target="_blank" rel="noopener">PDF</a>' : '' ?></p>
+</section>
+
+<section class="card" id="invoice">
+  <div class="card-head"><h2>Invoice and payments</h2><span><?= badge($b['payment_status']) ?></span></div>
+  <?php if ($inv): ?>
+    <?php $state = invoice_state($inv); $owed = invoice_balance($inv); ?>
+    <dl class="facts">
+      <div><dt>Invoice</dt><dd><strong><?= h($inv['number']) ?></strong> <?= badge($state) ?></dd></div>
+      <div><dt>Issued</dt><dd><?= h(short_day($inv['issued_on'])) ?><?= $inv['sent_at'] ? ', emailed ' . h(local_stamp($inv['sent_at'])) : ', not emailed yet' ?></dd></div>
+      <div><dt>Due</dt><dd><?= $inv['status'] === 'paid' ? 'Paid ' . h(local_day_of($inv['paid_at'])) : h(short_day($inv['due_on'])) ?><?= $inv['reminded_at'] ? '<br><span class="muted">Reminder sent ' . h(local_stamp($inv['reminded_at'])) . '</span>' : '' ?></dd></div>
+      <div><dt>Total</dt><dd><?= h(money((int) $inv['total_cents'], true)) ?></dd></div>
+      <div><dt>Paid</dt><dd><?= h(money((int) $inv['paid_cents'], true)) ?></dd></div>
+      <div><dt>Amount due</dt><dd><strong><?= h(money($owed, true)) ?></strong></dd></div>
+    </dl>
+    <?php if ($b['total_cents'] !== null && (int) $b['total_cents'] !== (int) $inv['total_cents']): ?>
+      <p class="flash flash-info">The price is now <?= h(money((int) $b['total_cents'], true)) ?> but this invoice shows <?= h(money((int) $inv['total_cents'], true)) ?>. Send a new invoice to replace it.</p>
     <?php endif; ?>
-    <?php if ($b['payment_status'] !== 'paid'): ?>
-      <form method="post">
-        <?= csrf_field() ?><input type="hidden" name="action" value="invoice">
-        <button class="btn" type="submit" <?= stripe_on() && $b['total_cents'] !== null ? '' : 'disabled' ?> data-confirm="Send a Stripe invoice for <?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'])) ?> to <?= h($b['email']) ?>?"><?= $b['stripe_invoice_id'] ? 'Send a new invoice' : 'Send invoice through Stripe' ?></button>
-        <?php if (!stripe_on()): ?><p class="hint">Needs the Stripe key in the settings. Until then, invoice the customer the way you do today.</p><?php elseif ($b['total_cents'] === null): ?><p class="hint">Set every amount first.</p><?php endif; ?>
-      </form>
+    <div class="btn-row">
+      <a class="btn btn-line" href="invoice.php?id=<?= (int) $inv['id'] ?>" target="_blank" rel="noopener">Open PDF</a>
+      <a class="btn btn-line" href="invoice.php?id=<?= (int) $inv['id'] ?>&amp;download=1">Download PDF</a>
+      <?php if ($owed > 0): ?>
+        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="resend"><button class="btn btn-line" type="submit" data-confirm="Email invoice <?= h($inv['number']) ?> to <?= h($b['email']) ?> again?">Email it again</button></form>
+        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="remind"><button class="btn btn-line" type="submit" data-confirm="Email a payment reminder to <?= h($b['email']) ?>?">Send a reminder</button></form>
+      <?php endif; ?>
+      <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="invoice"><button class="btn btn-line" type="submit" <?= $b['total_cents'] === null ? 'disabled' : '' ?> data-confirm="Replace <?= h($inv['number']) ?> with a new invoice for <?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'], true)) ?> and email it to <?= h($b['email']) ?>?">Send a new invoice</button></form>
+    </div>
+    <?php if ($inv['status'] === 'open'): ?>
       <form method="post" class="inline-form">
-        <?= csrf_field() ?><input type="hidden" name="action" value="paid">
-        <?= select('how', 'check', 'Paid another way', ['check' => 'Check', 'cash' => 'Cash', 'bank transfer' => 'Bank transfer', 'card in person' => 'Card in person', 'other' => 'Other']) ?>
-        <button class="btn btn-line" type="submit" data-confirm="Mark this booking as paid and email the customer a receipt?">Mark as paid</button>
+        <?= csrf_field() ?><input type="hidden" name="action" value="due">
+        <?= input('due_on', $inv['due_on'], 'Due date', ['type' => 'date', 'min' => $inv['issued_on'], 'required' => true]) ?>
+        <button class="btn btn-line" type="submit">Change due date</button>
       </form>
     <?php endif; ?>
-  </div>
+  <?php else: ?>
+    <p><?= $b['total_cents'] === null ? 'No invoice yet. Set every amount in the price above, then make the invoice.' : 'No invoice yet.' ?></p>
+    <form method="post">
+      <?= csrf_field() ?><input type="hidden" name="action" value="invoice">
+      <button class="btn" type="submit" <?= $b['total_cents'] === null || (int) $b['total_cents'] <= 0 ? 'disabled' : '' ?> data-confirm="Make an invoice for <?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'], true)) ?> and email it to <?= h($b['email']) ?>?">Make and email the invoice</button>
+    </form>
+  <?php endif; ?>
+
+  <?php if ($b['payment_status'] !== 'paid' || ($inv && invoice_balance($inv) > 0)): ?>
+    <h3>Record a payment</h3>
+    <form method="post" class="inline-form">
+      <?= csrf_field() ?><input type="hidden" name="action" value="payment">
+      <?= input('amount', money_input($inv ? invoice_balance($inv) : ($b['total_cents'] === null ? null : (int) $b['total_cents'])), 'Amount (USD)', ['inputmode' => 'decimal', 'required' => true]) ?>
+      <?= select('method', 'check', 'Paid by', PAY_METHODS) ?>
+      <?= input('reference', '', 'Reference (optional)', ['placeholder' => 'Check number or note']) ?>
+      <button class="btn" type="submit" data-confirm="Record this payment?">Record payment</button>
+      <div class="checks"><?= checkbox('receipt', true, 'Email the customer a receipt') ?></div>
+    </form>
+    <?php if (stripe_on()): ?><p class="hint">Card payments made online are recorded here by themselves.</p><?php endif; ?>
+  <?php endif; ?>
+
+  <h3>Payment history</h3>
+  <?php if (!$payments): ?><p class="muted">No payments yet.</p><?php else: ?>
+  <div class="table-wrap"><table class="lines">
+    <thead><tr><th>Date</th><th>How</th><th>Reference</th><th>By</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+    <?php foreach ($payments as $p): ?>
+      <tr><td><?= h(local_stamp($p['created_at'])) ?></td><td><?= h(ucfirst((string) $p['method'])) ?></td><td><?= h((string) $p['reference']) ?></td><td><?= h((string) ($p['created_by'] ?? '')) ?></td>
+        <td class="num"><?= (int) $p['amount_cents'] < 0 ? 'Refund ' : '' ?><?= h(money(abs((int) $p['amount_cents']), true)) ?></td></tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table></div>
+  <?php endif; ?>
+  <?php $older = array_values(array_filter($all_invoices, fn($x) => $x['status'] === 'void')); if ($older): ?>
+    <p class="muted">Earlier invoices: <?php foreach ($older as $i => $o): ?><?= $i ? ', ' : '' ?><a class="text-link" href="invoice.php?id=<?= (int) $o['id'] ?>" target="_blank" rel="noopener"><?= h($o['number']) ?></a><?php endforeach; ?> (replaced)</p>
+  <?php endif; ?>
 </section>
 
 <section class="card">
@@ -186,7 +266,7 @@ admin_head($b['ref'], 'bookings');
   <form method="post" class="grid-form">
     <?= csrf_field() ?><input type="hidden" name="action" value="save">
     <?= select('status', $b['status'], 'Booking status', ['pending' => 'Pending', 'confirmed' => 'Confirmed', 'completed' => 'Completed', 'cancelled' => 'Cancelled']) ?>
-    <?= select('payment_status', $b['payment_status'], 'Payment status', ['unpaid' => 'Not paid', 'invoice_sent' => 'Invoice sent', 'paid' => 'Paid', 'refunded' => 'Refunded', 'failed' => 'Payment failed']) ?>
+    <?= select('payment_status', $b['payment_status'], 'Payment status', PAY_LABELS) ?>
     <?= input('day', $b['day'], 'Date', ['type' => 'date', 'required' => true]) ?>
     <?= input('start_time', $b['start_time'], 'Start time', ['type' => 'time', 'step' => '900', 'required' => true]) ?>
     <?= input('duration_minutes', $b['duration_minutes'], 'Length in minutes', ['type' => 'number', 'min' => '15', 'max' => '1440', 'step' => '15']) ?>
