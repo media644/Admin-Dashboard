@@ -68,9 +68,14 @@ admin_head('Settings', 'settings');
       <?php if (!stripe_on()): ?>Off. Add the company's Stripe secret key as STRIPE_SECRET_KEY to turn them on.
       <?php else: ?>Stripe connected, <strong><?= stripe_test_mode() ? 'test mode' : 'live mode' ?></strong>.<?php endif; ?>
     </dd></div>
+    <div><dt>Card form on the booking page</dt><dd>
+      <?php if (stripe_publishable_key() !== ''): ?>On: customers type their card into Stripe's fields on the booking page.
+      <?php elseif (stripe_on() && cfg('STRIPE_PUBLISHABLE_KEY', '')): ?>The publishable key doesn't match the secret key's mode (test or live). Until it does, card payers go to Stripe's own page.
+      <?php else: ?>Add the publishable key (pk_...) from the same Stripe page as STRIPE_PUBLISHABLE_KEY to show the card fields on the booking page. Without it, card payers go to Stripe's own page.<?php endif; ?>
+    </dd></div>
     <div><dt>Stripe updates</dt><dd>
       <?= cfg('STRIPE_WEBHOOK_SECRET', '') ? 'Webhook signing secret is set.' : 'Not set up yet.' ?>
-      In Stripe, add a webhook endpoint at <code><?= h($webhook) ?></code> for the events checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired and charge.refunded, then put its signing secret in STRIPE_WEBHOOK_SECRET.
+      In Stripe, add a webhook endpoint at <code><?= h($webhook) ?></code> for the events payment_intent.succeeded, payment_intent.payment_failed, checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired and charge.refunded, then put its signing secret in STRIPE_WEBHOOK_SECRET.
     </dd></div>
     <div><dt>Email</dt><dd>
       <?= $transport === 'smtp' ? 'Sending through ' . h((string) cfg('SMTP_HOST', '')) . '.' : ($transport === 'mail' ? 'Sending with the server\'s mail.' : 'Not sending: emails are saved on the server only.') ?>
