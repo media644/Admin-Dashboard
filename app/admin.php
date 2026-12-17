@@ -87,11 +87,12 @@ function admin_head(string $title, string $nav = ''): void
     $me = admin();
     $items = [
         'index' => 'Dashboard', 'bookings' => 'Bookings', 'invoices' => 'Invoices', 'inquiries' => 'Inquiries', 'services' => 'Services and prices',
-        'areas' => 'Areas and travel', 'hours' => 'Hours', 'settings' => 'Settings',
+        'areas' => 'Areas and travel', 'hours' => 'Hours', 'notifications' => 'Notifications', 'settings' => 'Settings',
     ];
     if ($me) { sync_overdue(); release_stale_card_holds(); }
     $newInq = $me ? (int) row("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'")['n'] : 0;
     $late = $me ? (int) row("SELECT COUNT(*) AS n FROM bookings WHERE payment_status = 'overdue' AND status <> 'cancelled'")['n'] : 0;
+    $failedMail = $me ? (int) row("SELECT COUNT(*) AS n FROM email_log WHERE status = 'failed'")['n'] : 0;
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' | Admin</title>'
         . '<link rel="icon" href="img/favicon.png"><link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script></head><body>';
@@ -101,7 +102,8 @@ function admin_head(string $title, string $nav = ''): void
             . '<nav id="nav" class="nav" aria-label="Admin"><ul>';
         foreach ($items as $key => $label) {
             $count = $key === 'inquiries' && $newInq ? ' <span class="count">' . $newInq . '</span>'
-                : ($key === 'invoices' && $late ? ' <span class="count" title="Overdue">' . $late . '</span>' : '');
+                : ($key === 'invoices' && $late ? ' <span class="count" title="Overdue">' . $late . '</span>'
+                : ($key === 'notifications' && $failedMail ? ' <span class="count" title="Emails that failed">' . $failedMail . '</span>' : ''));
             echo '<li><a href="' . $key . '.php"' . ($nav === $key ? ' aria-current="page"' : '') . '>' . h($label) . $count . '</a></li>';
         }
         echo '</ul><ul class="nav-end"><li><a href="' . h(site_url('index.html')) . '" target="_blank" rel="noopener">View site</a></li>'
@@ -109,6 +111,7 @@ function admin_head(string $title, string $nav = ''): void
     }
     echo '<main class="main">';
     if (stripe_on() && stripe_test_mode() && $me) echo '<p class="banner">Stripe is in test mode: payments here are not real.</p>';
+    if ($me && $nav !== 'notifications' && !mail_status()['ready']) echo '<p class="banner">Emails aren\'t being sent yet, so you and your customers won\'t get them. <a href="notifications.php">See what\'s needed</a></p>';
     foreach (take_flashes() as [$kind, $msg]) echo '<p class="flash flash-' . h($kind) . '" role="status">' . h($msg) . '</p>';
 }
 

@@ -191,11 +191,18 @@ function sync_overdue(): void
     if ($done) return;
     $done = true;
     $today = now_local()->format('Y-m-d');
-    $late = rows("SELECT b.id, i.number FROM bookings b JOIN invoices i ON i.booking_id = b.id AND i.status = 'open'
+    $late = rows("SELECT b.id, i.id AS invoice_id, i.number, i.due_on FROM bookings b JOIN invoices i ON i.booking_id = b.id AND i.status = 'open'
                    WHERE b.payment_status IN ('unpaid', 'pending') AND b.status <> 'cancelled' AND i.due_on < ?", [$today]);
     foreach ($late as $r) {
         q("UPDATE bookings SET payment_status = 'overdue' WHERE id = ?", [(int) $r['id']]);
         log_event((int) $r['id'], 'overdue', 'Invoice ' . $r['number'] . ' is past its due date.');
+        $b = booking_by_id((int) $r['id']);
+        $inv = invoice_by_id((int) $r['invoice_id']);
+        if ($b && $inv) {
+            notify_booking_alert('invoice_overdue', 'overdue:' . (int) $inv['id'] . ':' . $inv['due_on'], $b, 'Invoice overdue: ' . $inv['number'] . ', ' . $b['name'] . ', ' . money(invoice_balance($inv), true),
+                'Invoice ' . $inv['number'] . ' is overdue', ['It was due on ' . h(short_day($inv['due_on'])) . ' and ' . h(money(invoice_balance($inv), true)) . ' is still owed. You can send a reminder from the booking.'],
+                ['Invoice' => $inv['number'] . ', due ' . short_day($inv['due_on']), 'Still owed' => money(invoice_balance($inv), true)]);
+        }
     }
     $back = rows("SELECT b.id FROM bookings b WHERE b.payment_status = 'overdue'
                    AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.booking_id = b.id AND i.status = 'open' AND i.due_on < ?)", [$today]);
@@ -248,7 +255,7 @@ function send_invoice_email(array $b, array $inv, string $kind = 'new'): bool
     $rows = invoice_rows($inv) + ['Shoot' => $b['service_name'] . ', ' . short_day($b['day']) . ' at ' . nice_time($b['start_time'])];
     $after = ['Questions about this invoice? Reply to this email or call ' . h(setting('phone')) . '.'];
     $ok = send_mail($b['email'], $title, email_text($title, $paras, $rows, $button, $after), email_html($title, $paras, $rows, $button, $after),
-        setting('email'), [invoice_attachment($inv, $b)]);
+        setting('email'), [invoice_attachment($inv, $b)], ['kind' => 'customer', 'type' => 'invoice_' . $kind, 'booking_id' => (int) $b['id'], 'files_ref' => ['invoice' => (int) $inv['id']]]);
     if ($ok) update('invoices', (int) $inv['id'], [$kind === 'reminder' ? 'reminded_at' : 'sent_at' => now_utc()]);
     log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Emailed ' : 'Could not email ') . ($kind === 'reminder' ? 'a reminder for ' : 'invoice ') . $inv['number'] . ' to ' . $b['email'] . '.');
     return $ok;

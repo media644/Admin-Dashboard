@@ -136,6 +136,13 @@ function setting(string $key, $default = '')
     return array_key_exists($key, $all) ? $all[$key] : $default;
 }
 
+/* A setting as saved right now (setting() keeps what it read at the start of the request). */
+function setting_now(string $key, string $default = ''): string
+{
+    $r = row('SELECT v FROM settings WHERE k = ?', [$key]);
+    return $r ? (string) $r['v'] : $default;
+}
+
 function save_setting(string $key, string $value): void
 {
     if (row('SELECT k FROM settings WHERE k = ?', [$key])) q('UPDATE settings SET v = ? WHERE k = ?', [$value, $key]);
@@ -361,8 +368,8 @@ function clean(?string $s, int $max = 500): string
 
 function valid_email(string $e): bool { return (bool) filter_var($e, FILTER_VALIDATE_EMAIL); }
 
-function log_event(?int $booking_id, string $type, string $message): void
+function log_event(?int $booking_id, string $type, string $message): int
 {
-    insert('events', ['booking_id' => $booking_id, 'type' => $type, 'message' => mb_substr($message, 0, 1000), 'created_at' => now_utc()]);
+    return insert('events', ['booking_id' => $booking_id, 'type' => $type, 'message' => mb_substr($message, 0, 1000), 'created_at' => now_utc()]);
 }
 

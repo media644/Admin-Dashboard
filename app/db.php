@@ -5,7 +5,7 @@
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 3; // 2: sessions table, 3: invoices and payments
+const SCHEMA_VERSION = 4; // 2: sessions table, 3: invoices and payments, 4: email log
 
 function migrate(PDO $pdo): void
 {
@@ -58,6 +58,32 @@ function migrate(PDO $pdo): void
             created_at VARCHAR(19) NOT NULL
         )",
     ];
+    /* Every email the system sends (alerts to the business and emails to customers), so
+       the admin can see what was delivered, what failed, and send a failed one again.
+       dedupe_key stops one event from being emailed twice. */
+    $email_log = "email_log (
+            id $pk,
+            kind VARCHAR(12) NOT NULL,
+            type VARCHAR(40) NOT NULL,
+            dedupe_key VARCHAR(190) NULL UNIQUE,
+            booking_id INT NULL,
+            recipient VARCHAR(500) NOT NULL,
+            subject VARCHAR(300) NOT NULL,
+            body_text TEXT NOT NULL,
+            body_html TEXT,
+            reply_to VARCHAR(190),
+            files VARCHAR(300),
+            status VARCHAR(10) NOT NULL,
+            attempts INT NOT NULL DEFAULT 0,
+            error VARCHAR(500),
+            created_at VARCHAR(19) NOT NULL,
+            sent_at VARCHAR(19),
+            updated_at VARCHAR(19) NOT NULL
+        )";
+    $email_log_indexes = [
+        'CREATE INDEX email_log_status ON email_log (status, id)',
+        'CREATE INDEX email_log_booking ON email_log (booking_id)',
+    ];
     $money_indexes = [
         'CREATE INDEX invoices_booking ON invoices (booking_id)',
         'CREATE INDEX invoices_status ON invoices (status, due_on)',
@@ -75,6 +101,10 @@ function migrate(PDO $pdo): void
                 foreach ($money as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
                 foreach ($money_indexes as $sql) $pdo->exec($sql);
                 $pdo->exec("UPDATE bookings SET payment_status = 'pending' WHERE payment_status = 'invoice_sent'");
+            }
+            if ($v < 4) {
+                $pdo->exec('CREATE TABLE ' . $email_log . $end);
+                foreach ($email_log_indexes as $sql) $pdo->exec($sql);
             }
             $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
             if ($pdo->inTransaction()) $pdo->commit();
@@ -228,9 +258,9 @@ function migrate(PDO $pdo): void
 
     $pdo->beginTransaction();
     try {
-        foreach (array_merge($tables, $money) as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
+        foreach (array_merge($tables, $money, [$email_log]) as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
         $pdo->exec($sessions);
-        foreach ($money_indexes as $sql) $pdo->exec($sql);
+        foreach (array_merge($money_indexes, $email_log_indexes) as $sql) $pdo->exec($sql);
         $pdo->exec('CREATE INDEX bookings_day ON bookings (day)');
         $pdo->exec('CREATE INDEX bookings_status ON bookings (status, payment_status)');
         $pdo->exec('CREATE INDEX events_booking ON events (booking_id)');

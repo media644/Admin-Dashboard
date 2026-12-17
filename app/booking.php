@@ -7,6 +7,7 @@ defined('CDI') || exit;
 require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/stripe.php';
 require_once __DIR__ . '/invoices.php';
+require_once __DIR__ . '/notify.php';
 
 const ACTIVE_STATUSES = ['pending', 'confirmed'];
 
@@ -500,6 +501,7 @@ function mark_paid(array $b, string $how, string $reference = '', ?int $amount =
     if ($inv && $inv['status'] !== 'paid') {
         log_event($id, 'payment', 'Received ' . money($amount, true) . ' (' . $how . '). Still owed on ' . $inv['number'] . ': ' . money(invoice_balance($inv), true) . '.');
         if ($email) send_paid_receipt(booking_by_id($id), $inv, $p);
+        notify_payment(booking_by_id($id), $inv, $p, $by);
         return booking_by_id($id);
     }
 
@@ -510,12 +512,18 @@ function mark_paid(array $b, string $how, string $reference = '', ?int $amount =
     if ($b['status'] === 'cancelled') {
         // Paid after the time was released: the business sorts it out with the customer.
         log_event($id, 'attention', 'Payment arrived for a cancelled booking. Contact the customer.');
+        notify_booking_alert('payment_problem', 'paid_cancelled:' . (int) $p['id'], $b, 'Payment for a cancelled booking: ' . money($amount, true) . ', ' . $b['ref'],
+            'Money arrived for a cancelled booking', ['Booking ' . h($b['ref']) . ' was already cancelled when ' . h(money($amount, true)) . ' was paid. Contact the customer to rebook or refund.'],
+            ['Amount' => money($amount, true) . ', ' . $p['method']]);
         return $b;
     }
-    if ($email) {
-        if ($was_waiting) notify_booking($b, $inv);
-        else send_paid_receipt($b, $inv, $p);
+    if ($was_waiting && $email) {
+        // a card booking just paid: the confirmation, and the business's new booking alert
+        notify_booking($b, $inv);
+        return $b;
     }
+    if ($email) send_paid_receipt($b, $inv, $p);
+    notify_payment($b, $inv, $p, $by);
     return $b;
 }
 
@@ -569,7 +577,15 @@ function release_stale_card_holds(): void
         }
         update('bookings', (int) $b['id'], ['status' => 'cancelled', 'payment_status' => 'unpaid', 'hold_until' => null, 'updated_at' => now_utc()]);
         log_event((int) $b['id'], 'released', 'Card payment wasn\'t finished in time, so the booking was cancelled and the time released.');
+        notify_cancelled_unpaid($b, 'The customer started paying by card but didn\'t finish, so the booking was cancelled and its time released.');
     }
+}
+
+/* A booking the website cancelled because it was never paid. */
+function notify_cancelled_unpaid(array $b, string $why): void
+{
+    notify_booking_alert('booking_cancelled', 'cancelled:' . (int) $b['id'], $b, 'Booking cancelled, not paid: ' . $b['ref'] . ', ' . $b['name'],
+        'Booking cancelled on the website', [h($why)]);
 }
 
 /* ---------- what the customer sees ---------- */
@@ -679,21 +695,25 @@ function notify_booking(array $b, ?array $inv = null): void
     $rows = booking_rows($b);
     if ($inv) $rows['Invoice'] = $inv['number'] . ($owed ? ', due ' . short_day($inv['due_on']) : ', paid');
     $files = $inv ? [invoice_attachment($inv, $b)] : [];
-    $ok = send_mail($b['email'], $title . ' (' . $b['ref'] . ')', email_text($title, $intro, $rows, $button, $after), email_html($title, $intro, $rows, $button, $after), setting('email'), $files);
+    $ok = send_mail($b['email'], $title . ' (' . $b['ref'] . ')', email_text($title, $intro, $rows, $button, $after), email_html($title, $intro, $rows, $button, $after), setting('email'), $files,
+        ['kind' => 'customer', 'type' => 'confirmation', 'key' => 'customer:confirmation:' . (int) $b['id'], 'booking_id' => (int) $b['id'], 'files_ref' => $inv ? ['invoice' => (int) $inv['id']] : null]);
     if ($ok && $inv && $owed) update('invoices', (int) $inv['id'], ['sent_at' => now_utc()]);
     log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Confirmation' . ($inv ? ' and invoice ' . $inv['number'] : '') . ' emailed to ' : 'Could not email the confirmation to ') . $b['email'] . '.');
 
-    $to = (string) setting('notify_email', setting('email'));
-    $btitle = ($quote ? 'Booking request, price to confirm: ' : 'New booking: ') . $b['service_name'] . ', ' . nice_date($b['day']);
-    $bintro = [$quote ? 'A customer booked online. Part of the price needs confirming: set it on the booking, then send the invoice.' : 'A customer booked online.'];
-    $brows = booking_rows($b, true);
-    if ($inv) $brows['Invoice'] = $inv['number'] . ', ' . strtolower(invoice_state_label($inv));
-    $bbutton = ['Open in admin', app_url('admin/booking.php?id=' . $b['id'])];
-    $ok = send_mail($to, $btitle, email_text($btitle, $bintro, $brows, $bbutton), email_html($btitle, $bintro, $brows, $bbutton), $b['email']);
-    if (!$ok) log_event((int) $b['id'], 'email_failed', 'Could not email the booking notice to ' . $to . '.');
+    // the business's alert
+    $how = $quote ? 'price to confirm' : ($b['payment_status'] === 'paid' ? 'paid by card' : 'invoice requested');
+    $bsubject = 'New booking, ' . $how . ': ' . $b['service_name'] . ', ' . short_day($b['day']) . ' (' . $b['ref'] . ')';
+    $bintro = [h($b['name']) . ' booked ' . h($b['service_name']) . ' for ' . h(nice_date($b['day'])) . ' at ' . h(nice_time($b['start_time'])) . '. '
+        . ($quote ? 'Part of the price needs confirming: set it on the booking, then send the invoice.'
+            : ($b['payment_status'] === 'paid' ? 'They paid by card.' : 'They chose to pay by invoice' . ($inv ? ', and invoice ' . h($inv['number']) . ' was emailed to them.' : '.')))];
+    $state = $inv ? invoice_state($inv) : '';
+    $extra = $inv ? ['Invoice' => $inv['number'] . ', ' . ($owed && $state === 'open' ? 'due ' . short_day($inv['due_on'])
+        : strtolower(invoice_state_label($inv)) . ($owed ? ', was due ' . short_day($inv['due_on']) : ''))] : [];
+    notify_booking_alert('booking_new', 'booking_new:' . (int) $b['id'], $b, $bsubject, 'New booking from ' . $b['name'], $bintro, $extra);
 }
 
-/* The customer's receipt for a payment (in full or in part), and a notice to the business. */
+/* The customer's receipt for a payment (in full or in part). The business's alert is
+   notify_payment(). */
 function send_paid_receipt(array $b, ?array $inv, ?array $p = null): void
 {
     $full = !$inv || $inv['status'] === 'paid';
@@ -704,12 +724,9 @@ function send_paid_receipt(array $b, ?array $inv, ?array $p = null): void
     $rows = ($inv ? invoice_rows($inv) : []) + ['Payment' => money($amount, true) . ($p ? ', ' . $p['method'] : '')] + booking_rows($b);
     $button = !$full ? ['View and pay invoice', booking_link($b)] : null;
     $files = $inv ? [invoice_attachment($inv, $b)] : [];
-    $ok = send_mail($b['email'], $title . ' (' . $b['ref'] . ')', email_text($title, $intro, $rows, $button), email_html($title, $intro, $rows, $button), setting('email'), $files);
+    $ok = send_mail($b['email'], $title . ' (' . $b['ref'] . ')', email_text($title, $intro, $rows, $button), email_html($title, $intro, $rows, $button), setting('email'), $files,
+        ['kind' => 'customer', 'type' => 'receipt', 'key' => $p ? 'customer:receipt:' . (int) $p['id'] : null, 'booking_id' => (int) $b['id'], 'files_ref' => $inv ? ['invoice' => (int) $inv['id']] : null]);
     log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Payment receipt emailed to ' : 'Could not email the receipt to ') . $b['email'] . '.');
-    $btitle = ($full ? 'Paid: ' : 'Part payment: ') . $b['ref'] . ', ' . $b['name'];
-    $bintro = ['Booking ' . $b['ref'] . ($full ? ' is now paid in full.' : ' received a payment; ' . money($inv ? invoice_balance($inv) : 0, true) . ' is still owed.')];
-    $bbutton = ['Open in admin', app_url('admin/booking.php?id=' . $b['id'])];
-    send_mail((string) setting('notify_email', setting('email')), $btitle, email_text($btitle, $bintro, $rows, $bbutton), email_html($btitle, $bintro, $rows, $bbutton), $b['email']);
 }
 
 /* Emails the customer about a change made in the admin. */
@@ -730,7 +747,8 @@ function send_status_email(array $b, string $kind, string $note = ''): bool
     $owed = $inv && invoice_balance($inv) > 0;
     $button = $kind === 'cancelled' ? null : ($owed ? ['View and pay invoice', booking_link($b)] : ($kind === 'completed' ? null : ['View your booking', booking_link($b)]));
     $rows = $kind === 'completed' ? [] : booking_rows($b);
-    $ok = send_mail($b['email'], $title . ' (' . $b['ref'] . ')', email_text($title, $paras, $rows, $button), email_html($title, $paras, $rows, $button), setting('email'));
+    $ok = send_mail($b['email'], $title . ' (' . $b['ref'] . ')', email_text($title, $paras, $rows, $button), email_html($title, $paras, $rows, $button), setting('email'), [],
+        ['kind' => 'customer', 'type' => 'status_' . $kind, 'booking_id' => (int) $b['id']]);
     log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Emailed the customer: ' : 'Could not email the customer: ') . strtolower($title) . '.');
     return $ok;
 }
