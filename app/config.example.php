@@ -34,6 +34,9 @@ return [
     // client approves live payments. Leave empty to turn online payment off; customers
     // can still book and choose an invoice.
     'STRIPE_SECRET_KEY' => '',
+    // The publishable key (pk_test_... or pk_live_..., same mode as the secret key): shows
+    // Stripe's card fields on the booking page. Without it, card payers go to Stripe Checkout.
+    'STRIPE_PUBLISHABLE_KEY' => '',
     // From Stripe, Developers, Webhooks, the endpoint for /api/stripe-webhook.php.
     'STRIPE_WEBHOOK_SECRET' => '',
 

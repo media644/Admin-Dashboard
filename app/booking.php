@@ -115,6 +115,8 @@ function catalog(): array
             'invoice' => setting('allow_invoice') === '1' || !(setting('allow_card') === '1' && stripe_on()),
             'invoice_days' => (int) setting('invoice_days', '7'),
             'test_mode' => stripe_on() && stripe_test_mode(),
+            // lets the booking page show Stripe's card fields (public by design)
+            'publishable_key' => setting('allow_card') === '1' ? stripe_publishable_key() : '',
         ],
         'agreement' => setting('agreement_url'),
         'hours' => hours_list(),
@@ -428,10 +430,16 @@ function booking_by_ref(string $ref, string $token): ?array
     return $b && hash_equals($b['token'], $token) ? $b : null;
 }
 
-/* After a booking is saved: card bookings go to Stripe Checkout; invoice bookings get
-   their invoice and the emails. Returns where to send the customer next. */
-function after_booking(array $b): array
+/* After a booking is saved: card bookings get a Stripe payment (with $in_page, one the
+   booking page pays with Stripe's card fields; otherwise a Stripe Checkout page); invoice
+   bookings get their invoice and the emails. Returns where to send the customer next. */
+function after_booking(array $b, bool $in_page = false): array
 {
+    if ($b['payment_method'] === 'card' && $in_page) {
+        $intent = stripe_intent_for($b);
+        update('bookings', (int) $b['id'], ['stripe_session_id' => $intent['id'], 'payment_status' => 'pending', 'updated_at' => now_utc()]);
+        return ['redirect' => null, 'client_secret' => $intent['client_secret'], 'amount' => (int) $intent['amount']];
+    }
     if ($b['payment_method'] === 'card') {
         $session = stripe_checkout_for($b);
         update('bookings', (int) $b['id'], ['stripe_session_id' => $session['id'], 'payment_status' => 'pending', 'updated_at' => now_utc()]);
@@ -511,12 +519,20 @@ function mark_paid(array $b, string $how, string $reference = '', ?int $amount =
     return $b;
 }
 
-/* Coming back from Stripe Checkout: asks Stripe whether it was paid. */
+/* After paying (with the card fields on the booking page, pi_..., or on Stripe
+   Checkout, cs_...): asks Stripe whether it was paid. */
 function check_checkout(array $b, string $session_id): array
 {
     if ($session_id === '' || $session_id !== $b['stripe_session_id']) return $b;
     if ($b['payment_status'] === 'paid') return $b;
     try {
+        if (str_starts_with($session_id, 'pi_')) {
+            $pi = stripe('GET', 'payment_intents/' . rawurlencode($session_id));
+            if (($pi['status'] ?? '') === 'succeeded' && ($pi['metadata']['booking_ref'] ?? '') === $b['ref']) {
+                return mark_paid($b, 'card, Stripe', (string) $pi['id'], isset($pi['amount_received']) ? (int) $pi['amount_received'] : null);
+            }
+            return $b;
+        }
         $s = stripe('GET', 'checkout/sessions/' . rawurlencode($session_id));
         if (($s['payment_status'] ?? '') === 'paid' && ($s['client_reference_id'] ?? '') === $b['ref']) {
             return mark_paid($b, 'card, Stripe', (string) ($s['payment_intent'] ?? $s['id']), isset($s['amount_total']) ? (int) $s['amount_total'] : null);
@@ -525,6 +541,35 @@ function check_checkout(array $b, string $session_id): array
         error_log('Checkout check failed: ' . $e->getMessage());
     }
     return $b;
+}
+
+/* Card payments started on the booking page and never finished: once the time is no
+   longer held, the payment is stopped and the booking cancelled (or recorded, if Stripe
+   says it was paid after all). Runs once per request, a few bookings at a time. */
+function release_stale_card_holds(): void
+{
+    static $done = false;
+    if ($done || !stripe_on()) return;
+    $done = true;
+    $stale = rows("SELECT * FROM bookings WHERE status = 'pending' AND payment_method = 'card' AND payment_status <> 'paid'
+                   AND hold_until IS NOT NULL AND hold_until < ? AND stripe_session_id LIKE 'pi_%' ORDER BY id LIMIT 5",
+                  [gmdate('Y-m-d H:i:s', time() - 5 * 60)]);
+    foreach ($stale as $b) {
+        try {
+            $pi = stripe('GET', 'payment_intents/' . rawurlencode($b['stripe_session_id']));
+            if (($pi['status'] ?? '') === 'succeeded') {
+                mark_paid($b, 'card, Stripe', (string) $pi['id'], isset($pi['amount_received']) ? (int) $pi['amount_received'] : null);
+                continue;
+            }
+            if (($pi['status'] ?? '') === 'processing') continue;
+            stripe_cancel_intent($b['stripe_session_id']);
+        } catch (Throwable $e) {
+            error_log('Stale card hold check failed for ' . $b['ref'] . ': ' . $e->getMessage());
+            continue;
+        }
+        update('bookings', (int) $b['id'], ['status' => 'cancelled', 'payment_status' => 'unpaid', 'hold_until' => null, 'updated_at' => now_utc()]);
+        log_event((int) $b['id'], 'released', 'Card payment wasn\'t finished in time, so the booking was cancelled and the time released.');
+    }
 }
 
 /* ---------- what the customer sees ---------- */

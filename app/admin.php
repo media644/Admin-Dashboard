@@ -89,7 +89,7 @@ function admin_head(string $title, string $nav = ''): void
         'index' => 'Dashboard', 'bookings' => 'Bookings', 'invoices' => 'Invoices', 'inquiries' => 'Inquiries', 'services' => 'Services and prices',
         'areas' => 'Areas and travel', 'hours' => 'Hours', 'settings' => 'Settings',
     ];
-    if ($me) sync_overdue();
+    if ($me) { sync_overdue(); release_stale_card_holds(); }
     $newInq = $me ? (int) row("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'")['n'] : 0;
     $late = $me ? (int) row("SELECT COUNT(*) AS n FROM bookings WHERE payment_status = 'overdue' AND status <> 'cancelled'")['n'] : 0;
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'

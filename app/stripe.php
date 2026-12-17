@@ -1,10 +1,12 @@
 <?php
 /* Stripe, through its REST API (https://docs.stripe.com/api), the same calls the
-   official libraries make. Cards are entered on Stripe's own page (Checkout), so card
-   numbers never touch this server.
+   official libraries make. Cards are typed into Stripe's own fields (the Payment Element
+   on the booking page, or Stripe's Checkout page), so card numbers never touch this
+   server.
 
    The secret key comes from STRIPE_SECRET_KEY (environment or app/config.php). With no
-   key, online payment is simply off. */
+   key, online payment is simply off. STRIPE_PUBLISHABLE_KEY (pk_...) lets the booking
+   page show the card fields; without it, card payers go to Stripe's Checkout page. */
 defined('CDI') || exit;
 
 const STRIPE_API = 'https://api.stripe.com/v1/';
@@ -18,6 +20,41 @@ function stripe_on(): bool
 function stripe_test_mode(): bool
 {
     return str_contains((string) cfg('STRIPE_SECRET_KEY', ''), '_test_');
+}
+
+/* The publishable key for Stripe's card fields on the booking page. Used only when it
+   is from the same mode (test or live) as the secret key. */
+function stripe_publishable_key(): string
+{
+    $pk = (string) cfg('STRIPE_PUBLISHABLE_KEY', '');
+    if (!stripe_on() || !str_starts_with($pk, 'pk_')) return '';
+    return str_contains($pk, '_test_') === stripe_test_mode() ? $pk : '';
+}
+
+/* A card payment for a new booking, paid with Stripe's card fields on the booking page. */
+function stripe_intent_for(array $b): array
+{
+    return stripe('POST', 'payment_intents', [
+        'amount' => (int) $b['total_cents'],
+        'currency' => 'usd',
+        'payment_method_types' => ['card'],
+        'description' => 'Booking ' . $b['ref'] . ', ' . $b['service_name'],
+        'metadata' => ['booking_ref' => $b['ref']],
+    ], 'intent-' . $b['ref']);
+}
+
+/* Stops a card payment that is no longer wanted, so it can't be paid later. */
+function stripe_cancel_intent(?string $id): void
+{
+    if (!$id || !str_starts_with($id, 'pi_') || !stripe_on()) return;
+    try {
+        $pi = stripe('GET', 'payment_intents/' . rawurlencode($id));
+        if (in_array($pi['status'] ?? '', ['requires_payment_method', 'requires_confirmation', 'requires_action'], true)) {
+            stripe('POST', 'payment_intents/' . rawurlencode($id) . '/cancel');
+        }
+    } catch (Throwable $e) {
+        error_log('Could not cancel ' . $id . ': ' . $e->getMessage());
+    }
 }
 
 /* One API call. Returns the decoded object, or throws with Stripe's message. */
