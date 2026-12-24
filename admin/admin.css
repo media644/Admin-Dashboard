@@ -245,3 +245,19 @@ table.log td.to { white-space: nowrap; }
 .nowrap { white-space: nowrap; }
 .log-error { display: inline-block; max-width: 260px; margin-top: 4px; color: var(--red); font-size: 0.82rem; overflow-wrap: anywhere; }
 .banner a { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+
+/* website text and documents */
+.tabs { margin: 0 0 16px; }
+.tabs ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tabs a { display: block; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-weight: 600; text-decoration: none; }
+.tabs a:hover { border-color: #000; }
+.tabs a[aria-current="page"] { border-color: #000; background: #000; color: #fff; }
+.content-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 24px; margin-bottom: 14px; }
+.content-tools .field { flex: 0 1 340px; }
+.content-tools .text-link { margin-bottom: 26px; }
+.content-form details > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; }
+.content-form details[open] > summary { margin-bottom: 16px; }
+.content-form summary h2 { margin: 0; }
+.content-form [hidden] { display: none; }
+.sticky-save { position: sticky; bottom: 0; z-index: 2; margin: 0; padding: 12px 0; background: var(--bg); }
+input[type="file"] { padding: 8px; }

@@ -103,7 +103,7 @@ admin_head('Settings', 'settings');
     <?= input('phone', setting('phone'), 'Phone') ?>
     <?= input('email', setting('email'), 'Email customers reply to', ['type' => 'email', 'required' => true]) ?>
     <div class="span-all"><?= input('area_text', setting('area_text'), 'Service area note', ['type' => 'textarea', 'rows' => '2']) ?></div>
-    <?= input('agreement_url', setting('agreement_url'), 'Media Services Agreement link', ['hint' => 'Customers agree to it before booking.']) ?>
+    <?= input('agreement_url', setting('agreement_url'), 'Media Services Agreement link', ['hint' => 'Customers agree to it before booking. A file added under Documents is used instead of this link.']) ?>
     <?= input('invoice_days', setting('invoice_days', '7'), 'Invoices are due after (days)', ['type' => 'number', 'min' => '1', 'max' => '90']) ?>
     <?= input('invoice_prefix', setting('invoice_prefix', 'INV'), 'Invoice numbers start with', ['maxlength' => '8', 'hint' => 'For example INV makes INV-2026-0001. Numbers count up by themselves.']) ?>
     <div class="span-all"><?= input('pay_instructions', setting('pay_instructions'), 'How customers can pay an invoice', ['type' => 'textarea', 'rows' => '3', 'hint' => 'Shown on invoices and in invoice emails, for example who to make a check out to. Card payment online is added by itself when Stripe is on. Leave it empty if there is nothing to add.']) ?></div>
