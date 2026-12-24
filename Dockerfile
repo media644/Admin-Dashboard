@@ -3,7 +3,8 @@
 FROM dunglas/frankenphp:1-php8.4-alpine
 
 RUN install-php-extensions pdo_pgsql pdo_mysql \
- && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+ && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+ && printf 'upload_max_filesize=5M\npost_max_size=6M\n' > "$PHP_INI_DIR/conf.d/uploads.ini"
 
 WORKDIR /app
 COPY Caddyfile /etc/caddy/Caddyfile

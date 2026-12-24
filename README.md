@@ -15,18 +15,20 @@ The website's pages (HTML, CSS, JavaScript) are in the separate repo `media644/C
   - `pay.php`: pay an invoice online by card, pay again by card, or switch to an invoice
   - `invoice.php`: the customer's invoice as a PDF (from the link on their booking page and in emails)
   - `contact.php`: the contact form
+  - `content.php`: website text changed in the admin, and the Resources page's documents
+  - `document.php`: opens or downloads one of those documents
   - `stripe-webhook.php`: Stripe tells the site about payments here
 - `admin/`: the admin dashboard.
 - `storage/`: saved test emails, and the database file when SQLite is used for testing. Blocked from visitors.
 
 It runs in two ways:
 
-- **On Vercel**, as its own project, from the `Dockerfile` (PHP 8.4 with the FrankenPHP web server), with Vercel's Postgres (Neon) as the database. The website stays a separate Vercel project and its pages call this one at its address (the `cdi-api` tag in `order.html`, `pricing.html` and `contact.html`). See "Deploy on Vercel" below.
+- **On Vercel**, as its own project, from the `Dockerfile` (PHP 8.4 with the FrankenPHP web server), with Vercel's Postgres (Neon) as the database. The website stays a separate Vercel project and its pages call this one at its address (the `cdi-api` tag on every page). See "Deploy on Vercel" below.
 - **On ordinary PHP hosting** (PHP 8.1 or newer with MySQL, such as Hostinger or hosting.com), in the same web folder as the website. See "Hosting and setup" below.
 
 ## How booking works
 
-Booking runs on the site itself. Aryeo stays for what happens after the shoot: the customer portal and photo delivery (the order page links to the portal login).
+Booking runs on the site itself. The website no longer links to the Aryeo customer portal.
 
 - **Booking steps** (`order.html`): service, package (with property size and add ons where they apply), date and time, details and shoot address, review. The customer agrees to the Media Services Agreement and chooses how to pay.
 - **Open times** come from the hours in the admin (Monday to Saturday, 9:00 AM to 5:00 PM to start with), each package's shoot length, the gap between shoots, the notice needed (24 hours) and how far ahead people can book (90 days). Days off can be blocked. Two people can never book overlapping times. Times are Eastern Time.
@@ -43,6 +45,8 @@ Booking runs on the site itself. Aryeo stays for what happens after the shoot: t
 - **Bookings:** search and filter; open one to change the date and time (it warns about clashes), change the price lines and travel fee, make or replace the invoice, email it again or send a reminder, change its due date, download its PDF, record a payment (cash, check and so on), see the payment history, cancel (an unpaid invoice is cancelled with it) or complete it, email the customer and keep notes.
 - **Invoices:** every invoice with what is waiting to be paid, what is overdue and what came in this month, filters, PDFs and the latest payments.
 - **Services and prices:** every service, package, price, property size price and add on. Changes show on the booking form and the pricing page straight away. A package can be hidden without deleting it.
+- **Website text:** the words on every page of the website, in plain boxes, page by page, with a search. Clearing a box brings back the original wording. Links are typed as `[words](address)`. Only changed text is stored (table `site_text`). The boxes come from `app/content-fields.json`, which the website's `tools/content-fields.py` writes: run it after changing text in the website's code, and commit both.
+- **Documents:** the files on the Resources page. Replace a file, add a document, change its name, description or order, or hide it. A document without a file isn't listed on the website. PDF or Word (.docx), up to 4 MB (Vercel's limit for one request). Files are kept in the database (table `documents`), because files saved on Vercel's servers don't last. Once a media services agreement is uploaded here, the booking page and emails link to it instead of the address in Settings.
 - **Areas and travel:** area names, ZIP codes and fees.
 - **Hours:** opening hours for each day, time slot length, gap between shoots, notice and days off.
 - **Inquiries:** contact form messages.
@@ -74,7 +78,7 @@ The booking system needs **PHP 8.1 or newer with MySQL** and HTTPS. Ordinary hos
    - `MAIL_TRANSPORT`: `smtp` with the `SMTP_*` settings once the email app password is ready (until then `log`, and emails aren't sent)
    - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET` when Stripe is ready (webhook address: this project's `/api/stripe-webhook.php`)
 4. **First admin login:** open `/admin/` on this project's address, enter the setup key or code and create the login. Setup closes for good once an admin exists.
-5. **Website:** the `cdi-api` tag in the website's `order.html`, `pricing.html` and `contact.html` holds this project's address.
+5. **Website:** the `cdi-api` tag on every page of the website holds this project's address.
 
 Sessions are stored in the database, so a login works on every server instance. Nothing is written to the container's disk except saved test emails, which don't last.
 
