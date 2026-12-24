@@ -23,7 +23,7 @@ const NOTIFY_TYPES = [
         'admin_reschedule' => ['Booking rescheduled', 'A booking\'s date, time or length changes.', 'Rescheduled'],
         'admin_invoice' => ['Invoice created, sent or updated', 'An invoice is made, emailed again or reminded, its due date moves, or the booking\'s price changes.', 'Invoice'],
         'admin_payment' => ['Payment recorded or changed', 'A payment is marked received, or a payment status is changed by hand (including failed or refunded).', 'Payment'],
-        'admin_catalog' => ['Services, prices, areas or hours changed', 'A service, package, add on, travel area, opening hours or a blocked day is added, changed or removed.', 'Services and hours'],
+        'admin_catalog' => ['Services, prices, hours, website text or documents changed', 'A service, package, add on, travel area, opening hours or a blocked day is added, changed or removed.', 'Services and hours'],
         'admin_account' => ['Logins and settings changed', 'An admin login is added or removed, a password changes, or business, payment or notification settings are saved.', 'Admin update'],
     ],
 ];

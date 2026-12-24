@@ -87,7 +87,7 @@ function admin_head(string $title, string $nav = ''): void
     $me = admin();
     $items = [
         'index' => 'Dashboard', 'bookings' => 'Bookings', 'invoices' => 'Invoices', 'inquiries' => 'Inquiries', 'services' => 'Services and prices',
-        'areas' => 'Areas and travel', 'hours' => 'Hours', 'notifications' => 'Notifications', 'settings' => 'Settings',
+        'areas' => 'Areas and travel', 'hours' => 'Hours', 'content' => 'Website text', 'documents' => 'Documents', 'notifications' => 'Notifications', 'settings' => 'Settings',
     ];
     if ($me) { sync_overdue(); release_stale_card_holds(); }
     $newInq = $me ? (int) row("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'")['n'] : 0;
@@ -123,7 +123,8 @@ function admin_foot(): void
 /* <input> helper for the common case */
 function input(string $name, $value, string $label, array $attrs = []): string
 {
-    $id = 'f-' . preg_replace('/[^a-z0-9]+/i', '-', $name);
+    $id = $attrs['id'] ?? 'f-' . preg_replace('/[^a-z0-9]+/i', '-', $name); // give an id when a name repeats on the page
+    unset($attrs['id']);
     $type = $attrs['type'] ?? 'text';
     unset($attrs['type']);
     $hint = $attrs['hint'] ?? '';

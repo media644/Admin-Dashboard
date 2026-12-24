@@ -1,18 +1,20 @@
 <?php
-/* First contents of the database: the services, packages, prices and add ons that were
-   on the website when the booking system was built, plus default settings. After the
-   first run, everything here is edited in the admin, not in this file. */
+/* First contents of the database: the services, packages, prices and add ons from the
+   client's price sheet, plus default settings. After the first run, everything here is
+   edited in the admin; catalog_sync() brings an existing database up to a new price
+   sheet once (see SCHEMA_VERSION in db.php). */
 defined('CDI') || exit;
 
-function seed(PDO $pdo): void
+/* The price sheet (December 2026). Money is in cents. */
+function catalog_data(): array
 {
-    $data = json_decode(<<<'JSON'
+    return json_decode(<<<'JSON'
 {
  "services": [
   {
    "slug": "residential",
    "name": "Residential real estate",
-   "description": "Interiors, exteriors, aerials and twilight shots that help listings stand out.",
+   "description": "Photos, aerials, twilight shots, virtual tours and floor plans that help listings stand out.",
    "image": "assets/photos/2026/11/CDI02313_twilight_f06bf0a8",
    "duration": 120,
    "sort": 1
@@ -79,12 +81,12 @@ function seed(PDO $pdo): void
    "slug": "real-estate",
    "service": "residential",
    "title": "Real Estate Media",
-   "intro": "Complete listing packages, priced by the size of the property.",
+   "intro": "Complete listing packages, priced by the size of the property. Homes over 7,500 SQ FT get a custom quote.",
    "sizes": [
     "Up to 2,000 SQ FT",
     "2,001 to 3,500 SQ FT",
     "3,501 to 5,000 SQ FT",
-    "Over 5,000 SQ FT"
+    "5,001 to 7,500 SQ FT"
    ],
    "cols": 2,
    "sort": 1,
@@ -102,7 +104,8 @@ function seed(PDO $pdo): void
      "bullets": [
       "Unlimited HDR Photos",
       "Drone Photos",
-      "Zillow Virtual Tour & Floor Plan",
+      "Zillow Virtual Tour",
+      "Floor Plan",
       "1 Virtual Twilight Photo"
      ],
      "duration": null,
@@ -116,13 +119,14 @@ function seed(PDO $pdo): void
      "tiers": [
       60000,
       75000,
-      85000,
+      90000,
       110000
      ],
      "bullets": [
       "Unlimited HDR Photos",
       "Drone Photos",
-      "Zillow Virtual Tour & Floor Plan",
+      "Zillow Virtual Tour",
+      "Floor Plan",
       "2 Virtual Twilight Photos",
       "1 4K Listing Video (Horizontal or Vertical)",
       "1 AI Generated Video Using Best HDR Photos"
@@ -155,8 +159,29 @@ function seed(PDO $pdo): void
      "sort": 3
     },
     {
+     "name": "Virtual Staging",
+     "note": "Per photo",
+     "price": 3000,
+     "tiers": null,
+     "sort": 4
+    },
+    {
+     "name": "Object Removal, small",
+     "note": "Per object",
+     "price": 2000,
+     "tiers": null,
+     "sort": 5
+    },
+    {
+     "name": "Object Removal, large",
+     "note": "Per object",
+     "price": 3000,
+     "tiers": null,
+     "sort": 6
+    },
+    {
      "name": "4K Listing Video",
-     "note": null,
+     "note": "Added to an Essentials package. Horizontal or vertical.",
      "price": 20000,
      "tiers": [
       20000,
@@ -164,17 +189,17 @@ function seed(PDO $pdo): void
       40000,
       60000
      ],
-     "sort": 4
+     "sort": 7
     }
    ],
-   "note_title": null,
-   "note_text": null
+   "note_title": "Over 7,500 SQ FT",
+   "note_text": "Contact for custom quote."
   },
   {
    "slug": "sports",
    "service": "sports",
    "title": "Sports Media Coverage",
-   "intro": "Highlight reels and media packages for athletes and teams.",
+   "intro": "Coverage of 1 game, up to 3 hours. Highlight videos up to 2 minutes.",
    "sizes": [],
    "cols": 2,
    "sort": 2,
@@ -185,8 +210,8 @@ function seed(PDO $pdo): void
      "price": 30000,
      "tiers": null,
      "bullets": [
-      "1 day shoot",
-      "Up to 90 second final video"
+      "1 game, up to 3 hours",
+      "Highlight video up to 2 minutes"
      ],
      "duration": null,
      "dark": 0,
@@ -198,8 +223,8 @@ function seed(PDO $pdo): void
      "price": 60000,
      "tiers": null,
      "bullets": [
-      "1 day shoot",
-      "Up to 2 minute final video",
+      "1 game, up to 3 hours",
+      "Highlight video up to 2 minutes",
       "Up to 10 edited photos"
      ],
      "duration": null,
@@ -212,8 +237,8 @@ function seed(PDO $pdo): void
      "price": 50000,
      "tiers": null,
      "bullets": [
-      "1 day shoot",
-      "Up to 2 minute final video"
+      "1 game, up to 3 hours",
+      "Highlight video up to 2 minutes"
      ],
      "duration": null,
      "dark": 0,
@@ -225,8 +250,8 @@ function seed(PDO $pdo): void
      "price": 90000,
      "tiers": null,
      "bullets": [
-      "1 day shoot",
-      "Up to 2 minute final video",
+      "1 game, up to 3 hours",
+      "Highlight video up to 2 minutes",
       "Up to 40 edited photos"
      ],
      "duration": null,
@@ -242,9 +267,9 @@ function seed(PDO $pdo): void
    "slug": "headshots",
    "service": "headshots",
    "title": "Professional Headshots",
-   "intro": "Edited headshots for individuals and groups.",
+   "intro": "Edited headshots for LinkedIn, websites, bios and marketing.",
    "sizes": [],
-   "cols": 3,
+   "cols": 2,
    "sort": 3,
    "packages": [
     {
@@ -253,7 +278,7 @@ function seed(PDO $pdo): void
      "price": 25000,
      "tiers": null,
      "bullets": [
-      "Up to 3 edited photos"
+      "3 edited photos"
      ],
      "duration": null,
      "dark": 0,
@@ -273,6 +298,19 @@ function seed(PDO $pdo): void
      "sort": 2
     },
     {
+     "title": "Medium Group Session",
+     "full_name": "Medium Group Session",
+     "price": 140000,
+     "tiers": null,
+     "bullets": [
+      "Up to 20 people",
+      "40 edited photos"
+     ],
+     "duration": null,
+     "dark": 0,
+     "sort": 3
+    },
+    {
      "title": "Large Group Session",
      "full_name": "Large Group Session",
      "price": 250000,
@@ -283,7 +321,7 @@ function seed(PDO $pdo): void
      ],
      "duration": null,
      "dark": 1,
-     "sort": 3
+     "sort": 4
     }
    ],
    "addons": [],
@@ -294,9 +332,9 @@ function seed(PDO $pdo): void
    "slug": "commercial",
    "service": "commercial",
    "title": "Commercial Real Estate",
-   "intro": "Photography packages, priced by the size of the space. Video options available.",
+   "intro": "Interior and exterior ground photos for listings, leasing and marketing, delivered in an online gallery. Video available on request.",
    "sizes": [],
-   "cols": 3,
+   "cols": 2,
    "sort": 4,
    "packages": [
     {
@@ -305,8 +343,8 @@ function seed(PDO $pdo): void
      "price": 50000,
      "tiers": null,
      "bullets": [
-      "Photo only",
-      "Up to 3,000 SQ FT"
+      "Up to 3,000 SQ FT",
+      "50 photos"
      ],
      "duration": null,
      "dark": 0,
@@ -318,28 +356,49 @@ function seed(PDO $pdo): void
      "price": 75000,
      "tiers": null,
      "bullets": [
-      "Photo only",
-      "3,001 to 5,000 SQ FT"
+      "3,001 to 5,000 SQ FT",
+      "60 photos"
      ],
      "duration": null,
      "dark": 0,
      "sort": 2
     },
     {
+     "title": "Medium Large Space",
+     "full_name": "Medium Large Space, 5,001 to 7,500 SQ FT",
+     "price": 110000,
+     "tiers": null,
+     "bullets": [
+      "5,001 to 7,500 SQ FT",
+      "75 photos"
+     ],
+     "duration": null,
+     "dark": 0,
+     "sort": 3
+    },
+    {
      "title": "Large Space",
-     "full_name": "Large Space, 5,001 to 10,000 SQ FT",
+     "full_name": "Large Space, 7,501 to 10,000 SQ FT",
      "price": 150000,
      "tiers": null,
      "bullets": [
-      "Photo only",
-      "5,001 to 10,000 SQ FT"
+      "7,501 to 10,000 SQ FT",
+      "100 photos"
      ],
      "duration": null,
      "dark": 1,
-     "sort": 3
+     "sort": 4
     }
    ],
-   "addons": [],
+   "addons": [
+    {
+     "name": "Exterior Drone Photos",
+     "note": null,
+     "price": 20000,
+     "tiers": null,
+     "sort": 1
+    }
+   ],
    "note_title": "Above 10,000 SQ FT",
    "note_text": "Contact for custom quote."
   },
@@ -347,7 +406,7 @@ function seed(PDO $pdo): void
    "slug": "business",
    "service": "business",
    "title": "Business Promotional Content",
-   "intro": "Edited photos and videos from a single visit. Includes drone if airspace allows.",
+   "intro": "Photos and video of your business for your website, social media and ads. Includes aerial video.",
    "sizes": [],
    "cols": 2,
    "sort": 5,
@@ -358,6 +417,7 @@ function seed(PDO $pdo): void
      "price": 120000,
      "tiers": null,
      "bullets": [
+      "Up to 4 hours",
       "Up to 25 edited photos",
       "3 edited videos, up to 1 minute each"
      ],
@@ -371,6 +431,7 @@ function seed(PDO $pdo): void
      "price": 200000,
      "tiers": null,
      "bullets": [
+      "4 to 8 hours",
       "Up to 40 edited photos",
       "6 edited videos, up to 1 minute each"
      ],
@@ -387,7 +448,7 @@ function seed(PDO $pdo): void
    "slug": "construction",
    "service": "construction",
    "title": "Construction Site Progress Media",
-   "intro": "A visual record of your project across 12 site visits.",
+   "intro": "12 site visits timed to each visible phase of construction, start to finish. Includes aerial media.",
    "sizes": [],
    "cols": 2,
    "sort": 6,
@@ -479,7 +540,7 @@ function seed(PDO $pdo): void
    "slug": "event-videography",
    "service": "events",
    "title": "Event Videography",
-   "intro": "Video only. Includes drone if airspace allows.\nAll packages include up to a 3 minute final edited video.",
+   "intro": "Video only, with aerial footage.\nAll packages include up to a 3 minute final edited video set to music.",
    "sizes": [],
    "cols": 2,
    "sort": 8,
@@ -517,7 +578,7 @@ function seed(PDO $pdo): void
    "slug": "event-photo-video",
    "service": "events",
    "title": "Event Photo & Video Coverage",
-   "intro": "Photo and video together. Includes drone if airspace allows.",
+   "intro": "Photo and video together, with aerial footage and a 3 minute edited video set to music.",
    "sizes": [],
    "cols": 2,
    "sort": 9,
@@ -528,7 +589,8 @@ function seed(PDO $pdo): void
      "price": 150000,
      "tiers": null,
      "bullets": [
-      "Photo and video coverage",
+      "Up to 75 edited photos",
+      "3 minute edited video",
       "Drone if airspace allows"
      ],
      "duration": 240,
@@ -541,7 +603,8 @@ function seed(PDO $pdo): void
      "price": 250000,
      "tiers": null,
      "bullets": [
-      "Photo and video coverage",
+      "Up to 150 edited photos",
+      "3 minute edited video",
       "Drone if airspace allows"
      ],
      "duration": 480,
@@ -557,24 +620,49 @@ function seed(PDO $pdo): void
    "slug": "food",
    "service": "food",
    "title": "Food Photography",
-   "intro": "Appetizing photos for menus, delivery apps, websites and social posts, shot on location at your restaurant.",
+   "intro": "Edited, high resolution dish photos for menus, websites, delivery apps and social media, shot on location at your restaurant.",
    "sizes": [],
-   "cols": 2,
+   "cols": 3,
    "sort": 10,
    "packages": [
     {
-     "title": "Food Photography",
-     "full_name": "Food Photography",
-     "price": null,
+     "title": "10 Menu Items",
+     "full_name": "Food Photography, 10 menu items",
+     "price": 40000,
      "tiers": null,
      "bullets": [
-      "Plated and overhead dish photography",
-      "Full menu shoots",
-      "Images sized for menus, delivery apps and social media"
+      "10 dishes photographed",
+      "Edited, high resolution photos"
      ],
      "duration": null,
      "dark": 0,
      "sort": 1
+    },
+    {
+     "title": "20 Menu Items",
+     "full_name": "Food Photography, 20 menu items",
+     "price": 60000,
+     "tiers": null,
+     "bullets": [
+      "20 dishes photographed",
+      "Edited, high resolution photos"
+     ],
+     "duration": null,
+     "dark": 0,
+     "sort": 2
+    },
+    {
+     "title": "40 Menu Items",
+     "full_name": "Food Photography, 40 menu items",
+     "price": 100000,
+     "tiers": null,
+     "bullets": [
+      "40 dishes photographed",
+      "Edited, high resolution photos"
+     ],
+     "duration": null,
+     "dark": 1,
+     "sort": 3
     }
    ],
    "addons": [],
@@ -584,6 +672,11 @@ function seed(PDO $pdo): void
  ]
 }
 JSON, true);
+}
+
+function seed(PDO $pdo): void
+{
+    $data = catalog_data();
 
     $ins = function (string $table, array $row) use ($pdo): int {
         $cols = array_keys($row);
@@ -648,4 +741,88 @@ JSON, true);
     ];
     $st = $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)');
     foreach ($defaults as $k => $v) $st->execute([$k, $v]);
+}
+
+/* The Resources page's documents. The two with a file_url came with the website; the
+   others wait for the client's files (added on the admin's Documents page). */
+function seed_documents(PDO $pdo): void
+{
+    $st = $pdo->prepare('INSERT INTO documents (slug, title, description, file_url, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+    foreach ([
+        ['media-services-agreement', 'Media services agreement', "Sets out the scope of work so we're both clear on what's included. It protects you and us in the unlikely event of a dispute.", 'assets/docs/Media-Services-Agreement.pdf'],
+        ['residential-pre-shoot-checklist', 'Residential pre shoot checklist', 'A handy checklist to help homeowners get their home ready for a real estate shoot.', 'assets/docs/Residential-Pre-Shoot-Checklist.pdf'],
+        ['creative-process', 'Creative process', 'How we work with you, from the first idea to the finished media.', null],
+        ['privacy-policy', 'Privacy policy', 'How we handle the information you share with us.', null],
+        ['terms-of-service', 'Terms of service', 'The terms for using our website and booking our services.', null],
+    ] as $i => $d) $st->execute([...$d, $i + 1, gmdate('Y-m-d H:i:s')]);
+}
+
+/* Brings the prices already in a database up to the price sheet above. Categories are
+   matched by slug, packages by title and add ons by name within their category. New
+   ones are added; ones no longer on the sheet are hidden, not deleted, so past bookings
+   keep their links. Settings, services and areas are left as they are. */
+function catalog_sync(PDO $pdo): void
+{
+    $data = catalog_data();
+    $one = function (string $sql, array $args) use ($pdo) {
+        $st = $pdo->prepare($sql);
+        $st->execute($args);
+        return $st->fetchColumn();
+    };
+    $run = function (string $sql, array $args) use ($pdo): void {
+        $pdo->prepare($sql)->execute($args);
+    };
+    $upsert = function (string $table, string $match, int $cid, string $key, array $row) use ($one, $run, $pdo): int {
+        $id = $one('SELECT id FROM ' . $table . ' WHERE category_id = ? AND ' . $match . ' = ? ORDER BY active DESC, id LIMIT 1', [$cid, $key]);
+        $row['active'] = 1;
+        if ($id === false) {
+            $row = ['category_id' => $cid, $match => $key] + $row;
+            $cols = array_keys($row);
+            $run('INSERT INTO ' . $table . ' (' . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')', array_values($row));
+            return (int) $pdo->lastInsertId();
+        }
+        $run('UPDATE ' . $table . ' SET ' . implode(', ', array_map(fn ($c) => $c . ' = ?', array_keys($row))) . ' WHERE id = ?', [...array_values($row), (int) $id]);
+        return (int) $id;
+    };
+    $hideRest = function (string $table, int $cid, array $keep) use ($run): void {
+        $sql = 'UPDATE ' . $table . ' SET active = 0 WHERE category_id = ?';
+        if ($keep) $sql .= ' AND id NOT IN (' . implode(', ', array_fill(0, count($keep), '?')) . ')';
+        $run($sql, [$cid, ...$keep]);
+    };
+
+    foreach ($data['categories'] as $c) {
+        $sid = $one('SELECT id FROM services WHERE slug = ?', [$c['service']]);
+        if ($sid === false) continue;
+        $cat = [
+            'title' => $c['title'], 'intro' => $c['intro'], 'sizes' => implode("\n", $c['sizes']), 'cols' => $c['cols'],
+            'note_title' => $c['note_title'], 'note_text' => $c['note_text'],
+        ];
+        $cid = $one('SELECT id FROM categories WHERE slug = ?', [$c['slug']]);
+        if ($cid === false) {
+            $row = ['slug' => $c['slug'], 'service_id' => (int) $sid, 'sort' => $c['sort'], 'active' => 1] + $cat;
+            $cols = array_keys($row);
+            $run('INSERT INTO categories (' . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')', array_values($row));
+            $cid = (int) $pdo->lastInsertId();
+        } else {
+            $cid = (int) $cid;
+            $run('UPDATE categories SET ' . implode(', ', array_map(fn ($k) => $k . ' = ?', array_keys($cat))) . ' WHERE id = ?', [...array_values($cat), $cid]);
+        }
+
+        $keep = [];
+        foreach ($c['packages'] as $p) {
+            $keep[] = $upsert('packages', 'title', $cid, $p['title'], [
+                'full_name' => $p['full_name'], 'price_cents' => $p['price'], 'tiers' => $p['tiers'] ? implode(',', $p['tiers']) : null,
+                'bullets' => implode("\n", $p['bullets']), 'duration_minutes' => $p['duration'], 'dark' => $p['dark'], 'sort' => $p['sort'],
+            ]);
+        }
+        $hideRest('packages', $cid, $keep);
+
+        $keep = [];
+        foreach ($c['addons'] as $a) {
+            $keep[] = $upsert('addons', 'name', $cid, $a['name'], [
+                'note' => $a['note'], 'price_cents' => $a['price'], 'tiers' => $a['tiers'] ? implode(',', $a['tiers']) : null, 'sort' => $a['sort'],
+            ]);
+        }
+        $hideRest('addons', $cid, $keep);
+    }
 }

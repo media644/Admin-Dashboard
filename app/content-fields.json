@@ -1,0 +1,1855 @@
+[
+ {
+  "page": "index",
+  "title": "Home",
+  "groups": [
+   {
+    "title": "Top of the page",
+    "fields": [
+     {
+      "key": "index.hero.label1",
+      "kind": "Label",
+      "text": "From ground to sky"
+     },
+     {
+      "key": "index.hero.label2",
+      "kind": "Label",
+      "text": "with standards high"
+     },
+     {
+      "key": "index.hero.text1",
+      "kind": "Text",
+      "text": "Drone, photo and video for real estate, businesses, events and more. Retired disabled veteran owned and operated."
+     }
+    ]
+   },
+   {
+    "title": "Much more than a drone company",
+    "fields": [
+     {
+      "key": "index.who.label1",
+      "kind": "Label",
+      "text": "Who we are"
+     },
+     {
+      "key": "index.who.heading1",
+      "kind": "Heading",
+      "text": "Much more than a drone company"
+     },
+     {
+      "key": "index.who.text1",
+      "kind": "Text",
+      "text": "One veteran owned team for aerials, real estate, events, sports, food and headshots, with the same attention to detail on every shoot."
+     },
+     {
+      "key": "index.who.label2",
+      "kind": "Label",
+      "text": "Countries photographed"
+     },
+     {
+      "key": "index.who.text2",
+      "kind": "Text",
+      "text": "Our founder documented his Navy career across 26 countries before going professional."
+     },
+     {
+      "key": "index.who.label3",
+      "kind": "Label",
+      "text": "Services, one company"
+     },
+     {
+      "key": "index.who.text3",
+      "kind": "Text",
+      "text": "From listing photos to Friday night lights to a new website, all ordered from one page."
+     },
+     {
+      "key": "index.who.label4",
+      "kind": "Label",
+      "text": "Founded"
+     },
+     {
+      "key": "index.who.text4",
+      "kind": "Text",
+      "text": "Started by Fadi after retiring from the U.S. Navy, to capture exceptional imagery professionally."
+     },
+     {
+      "key": "index.who.label5",
+      "kind": "Label",
+      "text": "Ways to get started"
+     },
+     {
+      "key": "index.who.text5",
+      "kind": "Text",
+      "text": "Order online on our order page, or email us to book a discovery call."
+     }
+    ]
+   },
+   {
+    "title": "We don't just show up with a camera.",
+    "fields": [
+     {
+      "key": "index.statement.heading1",
+      "kind": "Heading",
+      "text": "We don't just show up with a camera."
+     },
+     {
+      "key": "index.statement.text1",
+      "kind": "Text",
+      "text": "We come to you with"
+     },
+     {
+      "key": "index.statement.label1",
+      "kind": "List item",
+      "text": "A strategy,"
+     },
+     {
+      "key": "index.statement.label2",
+      "kind": "List item",
+      "text": "clear goals,"
+     },
+     {
+      "key": "index.statement.label3",
+      "kind": "List item",
+      "text": "real numbers,"
+     },
+     {
+      "key": "index.statement.label4",
+      "kind": "List item",
+      "text": "monthly performance reports."
+     },
+     {
+      "key": "index.statement.text2",
+      "kind": "Text",
+      "text": "If your content isn't generating leads, something needs to change. Your media professional shouldn't just create content; they should help your business grow."
+     },
+     {
+      "key": "index.statement.text3",
+      "kind": "Text",
+      "text": "We turn your content into customers."
+     }
+    ]
+   },
+   {
+    "title": "One company for every project",
+    "fields": [
+     {
+      "key": "index.services.label1",
+      "kind": "Label",
+      "text": "What we create"
+     },
+     {
+      "key": "index.services.heading1",
+      "kind": "Heading",
+      "text": "One company for every project"
+     },
+     {
+      "key": "index.services.text1",
+      "kind": "Text",
+      "text": "Already know what you need? Order online in a few minutes. Want to talk it through first? We'll set up a discovery call."
+     }
+    ]
+   },
+   {
+    "title": "Residential real estate",
+    "fields": [
+     {
+      "key": "index.stack-residential.heading1",
+      "kind": "Heading",
+      "text": "Residential real estate"
+     },
+     {
+      "key": "index.stack-residential.text1",
+      "kind": "Text",
+      "text": "Photos, aerials, virtual tours and floor plans that show a home at its best and give buyers a sense of the neighborhood around it. Built for agents, brokers, builders and homeowners."
+     },
+     {
+      "key": "index.stack-residential.item1",
+      "kind": "List item",
+      "text": "Interior and exterior photography"
+     },
+     {
+      "key": "index.stack-residential.item2",
+      "kind": "List item",
+      "text": "Drone aerials of the property and surrounding area"
+     },
+     {
+      "key": "index.stack-residential.item3",
+      "kind": "List item",
+      "text": "Twilight exteriors"
+     },
+     {
+      "key": "index.stack-residential.item4",
+      "kind": "List item",
+      "text": "Virtual tours"
+     },
+     {
+      "key": "index.stack-residential.item5",
+      "kind": "List item",
+      "text": "Floor plans"
+     }
+    ]
+   },
+   {
+    "title": "Commercial real estate",
+    "fields": [
+     {
+      "key": "index.stack-commercial.heading1",
+      "kind": "Heading",
+      "text": "Commercial real estate"
+     },
+     {
+      "key": "index.stack-commercial.text1",
+      "kind": "Text",
+      "text": "Show tenants, buyers and customers what a property offers, from the street, from the air and inside the finished space."
+     },
+     {
+      "key": "index.stack-commercial.item1",
+      "kind": "List item",
+      "text": "Exterior and street level photography"
+     },
+     {
+      "key": "index.stack-commercial.item2",
+      "kind": "List item",
+      "text": "Aerial views of the site, parking and access"
+     },
+     {
+      "key": "index.stack-commercial.item3",
+      "kind": "List item",
+      "text": "Interior photography of finished spaces"
+     }
+    ]
+   },
+   {
+    "title": "Construction progress",
+    "fields": [
+     {
+      "key": "index.stack-construction.heading1",
+      "kind": "Heading",
+      "text": "Construction progress"
+     },
+     {
+      "key": "index.stack-construction.text1",
+      "kind": "Text",
+      "text": "Regular aerial photos from matching angles give owners, lenders and stakeholders a clear record of progress without a site visit."
+     },
+     {
+      "key": "index.stack-construction.item1",
+      "kind": "List item",
+      "text": "Baseline aerials on day one"
+     },
+     {
+      "key": "index.stack-construction.item2",
+      "kind": "List item",
+      "text": "Recurring progress flights on a schedule that suits the build"
+     },
+     {
+      "key": "index.stack-construction.item3",
+      "kind": "List item",
+      "text": "Matching angles for side by side comparison"
+     }
+    ]
+   },
+   {
+    "title": "Events",
+    "fields": [
+     {
+      "key": "index.stack-events.heading1",
+      "kind": "Heading",
+      "text": "Events"
+     },
+     {
+      "key": "index.stack-events.text1",
+      "kind": "Text",
+      "text": "Candid moments, crowds, vendors and the view from above, so organizers and sponsors have the photos they need afterwards."
+     },
+     {
+      "key": "index.stack-events.item1",
+      "kind": "List item",
+      "text": "Candid and posed event photography"
+     },
+     {
+      "key": "index.stack-events.item2",
+      "kind": "List item",
+      "text": "Aerial overviews of the venue and crowd"
+     },
+     {
+      "key": "index.stack-events.item3",
+      "kind": "List item",
+      "text": "Sponsor, vendor and signage coverage"
+     }
+    ]
+   },
+   {
+    "title": "Sports",
+    "fields": [
+     {
+      "key": "index.stack-sports.heading1",
+      "kind": "Heading",
+      "text": "Sports"
+     },
+     {
+      "key": "index.stack-sports.text1",
+      "kind": "Text",
+      "text": "Fast, sharp action photography from youth flag football to Friday night lights."
+     },
+     {
+      "key": "index.stack-sports.item1",
+      "kind": "List item",
+      "text": "Action photography from the sideline"
+     },
+     {
+      "key": "index.stack-sports.item2",
+      "kind": "List item",
+      "text": "Team and player photos"
+     },
+     {
+      "key": "index.stack-sports.item3",
+      "kind": "List item",
+      "text": "Aerial views of fields and facilities"
+     }
+    ]
+   },
+   {
+    "title": "Business promo",
+    "fields": [
+     {
+      "key": "index.stack-business.heading1",
+      "kind": "Heading",
+      "text": "Business promo"
+     },
+     {
+      "key": "index.stack-business.text1",
+      "kind": "Text",
+      "text": "Fresh imagery for your website, listings and social media that shows what it's like to walk through your door."
+     },
+     {
+      "key": "index.stack-business.item1",
+      "kind": "List item",
+      "text": "Storefront and interior photography"
+     },
+     {
+      "key": "index.stack-business.item2",
+      "kind": "List item",
+      "text": "Team and behind the scenes shots"
+     },
+     {
+      "key": "index.stack-business.item3",
+      "kind": "List item",
+      "text": "Content for your website and social media"
+     }
+    ]
+   },
+   {
+    "title": "Food photography",
+    "fields": [
+     {
+      "key": "index.stack-food.heading1",
+      "kind": "Heading",
+      "text": "Food photography"
+     },
+     {
+      "key": "index.stack-food.text1",
+      "kind": "Text",
+      "text": "Appetizing photos for menus, delivery apps, websites and social posts, shot on location at your restaurant."
+     },
+     {
+      "key": "index.stack-food.item1",
+      "kind": "List item",
+      "text": "Plated and overhead dish photography"
+     },
+     {
+      "key": "index.stack-food.item2",
+      "kind": "List item",
+      "text": "Full menu shoots"
+     },
+     {
+      "key": "index.stack-food.item3",
+      "kind": "List item",
+      "text": "Images sized for menus, delivery apps and social media"
+     }
+    ]
+   },
+   {
+    "title": "Professional headshots",
+    "fields": [
+     {
+      "key": "index.stack-headshots.heading1",
+      "kind": "Heading",
+      "text": "Professional headshots"
+     },
+     {
+      "key": "index.stack-headshots.text1",
+      "kind": "Text",
+      "text": "Polished portraits that look consistent across your whole team, ready for LinkedIn, your website and marketing."
+     },
+     {
+      "key": "index.stack-headshots.item1",
+      "kind": "List item",
+      "text": "Individual headshots"
+     },
+     {
+      "key": "index.stack-headshots.item2",
+      "kind": "List item",
+      "text": "Team sessions with a consistent look"
+     },
+     {
+      "key": "index.stack-headshots.item3",
+      "kind": "List item",
+      "text": "Vertical and horizontal crops"
+     }
+    ]
+   },
+   {
+    "title": "Web development",
+    "fields": [
+     {
+      "key": "index.stack-web-development.heading1",
+      "kind": "Heading",
+      "text": "Web development"
+     },
+     {
+      "key": "index.stack-web-development.text1",
+      "kind": "Text",
+      "text": "Fast, custom websites that turn visitors into customers, from a five page site to a full web app with accounts, payments and booking."
+     },
+     {
+      "key": "index.stack-web-development.item1",
+      "kind": "List item",
+      "text": "Custom responsive design"
+     },
+     {
+      "key": "index.stack-web-development.item2",
+      "kind": "List item",
+      "text": "A CMS to edit text and photos yourself"
+     },
+     {
+      "key": "index.stack-web-development.item3",
+      "kind": "List item",
+      "text": "Online stores and web apps"
+     }
+    ]
+   },
+   {
+    "title": "Virtual tours and floor plans",
+    "fields": [
+     {
+      "key": "index.walkthrough.heading1",
+      "kind": "Heading",
+      "text": "Virtual tours and floor plans"
+     },
+     {
+      "key": "index.walkthrough.text1",
+      "kind": "Text",
+      "text": "Let buyers walk the home before they visit. A Zillow virtual tour takes them from room to room, and the floor plan shows how it all connects."
+     },
+     {
+      "key": "index.walkthrough.text2",
+      "kind": "Text",
+      "text": "Pick a room on this sample plan. The photos come from several homes we've shot."
+     },
+     {
+      "key": "index.walkthrough.text3",
+      "kind": "Text",
+      "text": "Both are included in our Essentials and Premium real estate packages."
+     }
+    ]
+   },
+   {
+    "title": "Recent work",
+    "fields": [
+     {
+      "key": "index.work.heading1",
+      "kind": "Heading",
+      "text": "Recent work"
+     }
+    ]
+   },
+   {
+    "title": "Why one company beats three",
+    "fields": [
+     {
+      "key": "index.vs.heading1",
+      "kind": "Heading",
+      "text": "Why one company beats three"
+     },
+     {
+      "key": "index.vs.text1",
+      "kind": "Text",
+      "text": "Most projects need more than one kind of shot. We cover all of them, so you only have one team to brief."
+     },
+     {
+      "key": "index.vs.heading2",
+      "kind": "Heading",
+      "text": "Hiring separately"
+     },
+     {
+      "key": "index.vs.label1",
+      "kind": "List item",
+      "text": "A drone pilot, a photographer and a media professional to coordinate"
+     },
+     {
+      "key": "index.vs.label2",
+      "kind": "List item",
+      "text": "A different booking process and invoice for each"
+     },
+     {
+      "key": "index.vs.label3",
+      "kind": "List item",
+      "text": "Mismatched editing styles across your listings and posts"
+     },
+     {
+      "key": "index.vs.label4",
+      "kind": "List item",
+      "text": "More schedules to line up for every shoot"
+     },
+     {
+      "key": "index.vs.label5",
+      "kind": "List item",
+      "text": "Drone, photo and video from one company"
+     },
+     {
+      "key": "index.vs.label6",
+      "kind": "List item",
+      "text": "One online order form for every service"
+     },
+     {
+      "key": "index.vs.label7",
+      "kind": "List item",
+      "text": "A consistent look across everything we shoot"
+     },
+     {
+      "key": "index.vs.label8",
+      "kind": "List item",
+      "text": "Retired disabled veteran owned and operated"
+     }
+    ]
+   },
+   {
+    "title": "How ordering works",
+    "fields": [
+     {
+      "key": "index.how.heading1",
+      "kind": "Heading",
+      "text": "How ordering works"
+     },
+     {
+      "key": "index.how.heading2",
+      "kind": "Heading",
+      "text": "Order online"
+     },
+     {
+      "key": "index.how.text1",
+      "kind": "Text",
+      "text": "Pick a service on our order page, enter the property or event address and choose what you need."
+     },
+     {
+      "key": "index.how.heading3",
+      "kind": "Heading",
+      "text": "Schedule your shoot"
+     },
+     {
+      "key": "index.how.text2",
+      "kind": "Text",
+      "text": "Choose a date and time in the same order form. We confirm the details and arrive ready to work."
+     },
+     {
+      "key": "index.how.heading4",
+      "kind": "Heading",
+      "text": "Get your media"
+     },
+     {
+      "key": "index.how.text3",
+      "kind": "Text",
+      "text": "We email you when your edited media is ready to download and share."
+     }
+    ]
+   },
+   {
+    "title": "Questions, answered",
+    "fields": [
+     {
+      "key": "index.faq.heading1",
+      "kind": "Heading",
+      "text": "Questions, answered"
+     },
+     {
+      "key": "index.faq.text1",
+      "kind": "Text",
+      "text": "The things clients ask us most. Don't see yours? Get in touch."
+     },
+     {
+      "key": "index.faq.heading2",
+      "kind": "Heading",
+      "text": "Still have questions?"
+     },
+     {
+      "key": "index.faq.text2",
+      "kind": "Text",
+      "text": "Email or call and we'll help you work out what you need."
+     },
+     {
+      "key": "index.faq.question1",
+      "kind": "Question",
+      "text": "How do I place an order?"
+     },
+     {
+      "key": "index.faq.text3",
+      "kind": "Text",
+      "text": "Go to our [order page](order.html), choose the type of shoot, add the address and your details, and pick a preferred date and time. We'll confirm the details with you before the shoot."
+     },
+     {
+      "key": "index.faq.question2",
+      "kind": "Question",
+      "text": "Where can I see your prices?"
+     },
+     {
+      "key": "index.faq.text4",
+      "kind": "Text",
+      "text": "Our packages and prices are on the [pricing page](pricing.html). For anything custom, [contact us](contact.html) for a quote."
+     },
+     {
+      "key": "index.faq.question3",
+      "kind": "Question",
+      "text": "Can we talk before I order?"
+     },
+     {
+      "key": "index.faq.text5",
+      "kind": "Text",
+      "text": "Yes. Email [media@completedroneimagery.com](mailto:media@completedroneimagery.com) with the details of your project and we'll set up a discovery call."
+     },
+     {
+      "key": "index.faq.question4",
+      "kind": "Question",
+      "text": "What kinds of shoots do you cover?"
+     },
+     {
+      "key": "index.faq.text6",
+      "kind": "Text",
+      "text": "Residential and commercial real estate, construction progress, events, sports, business promos, food photography and professional headshots. We also design and build websites."
+     },
+     {
+      "key": "index.faq.question5",
+      "kind": "Question",
+      "text": "Do you offer virtual tours and floor plans?"
+     },
+     {
+      "key": "index.faq.text7",
+      "kind": "Text",
+      "text": "Yes. A Zillow virtual tour and a floor plan are included in both our Essentials and Premium real estate packages. See them on the [pricing page](pricing.html#real-estate)."
+     },
+     {
+      "key": "index.faq.question6",
+      "kind": "Question",
+      "text": "How should I get my home ready for a shoot?"
+     },
+     {
+      "key": "index.faq.text8",
+      "kind": "Text",
+      "text": "Download our [residential pre shoot checklist](resources.html). It walks homeowners through getting each room camera ready."
+     },
+     {
+      "key": "index.faq.question7",
+      "kind": "Question",
+      "text": "Who runs Complete Drone Imagery?"
+     },
+     {
+      "key": "index.faq.text9",
+      "kind": "Text",
+      "text": "The company was founded in 2024 by Fadi, a retired Navy veteran. We're retired disabled veteran owned and operated. [Read our story](about.html)."
+     }
+    ]
+   },
+   {
+    "title": "Ready for takeoff?",
+    "fields": [
+     {
+      "key": "index.takeoff.heading1",
+      "kind": "Heading",
+      "text": "Ready for takeoff?"
+     },
+     {
+      "key": "index.takeoff.text1",
+      "kind": "Text",
+      "text": "Choose your services and book a time online, or email us to plan your project together."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "page": "services",
+  "title": "Services",
+  "groups": [
+   {
+    "title": "What we offer",
+    "fields": [
+     {
+      "key": "services.page.heading1",
+      "kind": "Main heading",
+      "text": "What we offer"
+     },
+     {
+      "key": "services.page.text1",
+      "kind": "Text",
+      "text": "Premium visual content for residential and commercial real estate, construction progress, events, sports, food, professional headshots and business promos, plus web development."
+     }
+    ]
+   },
+   {
+    "title": "Residential real estate",
+    "fields": [
+     {
+      "key": "services.residential.heading1",
+      "kind": "Heading",
+      "text": "Residential real estate"
+     },
+     {
+      "key": "services.residential.text1",
+      "kind": "Text",
+      "text": "Photos, aerials, virtual tours and floor plans that show a home at its best and give buyers a sense of the neighborhood around it."
+     },
+     {
+      "key": "services.residential.heading2",
+      "kind": "Heading",
+      "text": "What we shoot"
+     },
+     {
+      "key": "services.residential.label1",
+      "kind": "List item",
+      "text": "Interior and exterior photography"
+     },
+     {
+      "key": "services.residential.label2",
+      "kind": "List item",
+      "text": "Drone aerials of the property and surrounding area"
+     },
+     {
+      "key": "services.residential.label3",
+      "kind": "List item",
+      "text": "Twilight exteriors"
+     },
+     {
+      "key": "services.residential.label4",
+      "kind": "List item",
+      "text": "Zillow virtual tours"
+     },
+     {
+      "key": "services.residential.label5",
+      "kind": "List item",
+      "text": "Floor plans"
+     },
+     {
+      "key": "services.residential.label6",
+      "kind": "List item",
+      "text": "Detail shots of finishes and features"
+     },
+     {
+      "key": "services.residential.heading3",
+      "kind": "Heading",
+      "text": "Packages"
+     },
+     {
+      "key": "services.residential.text2",
+      "kind": "Text",
+      "text": "Prices in US dollars. Shoots outside Northeast Florida include a travel fee."
+     },
+     {
+      "key": "services.residential.heading4",
+      "kind": "Heading",
+      "text": "Virtual tour and floor plan included"
+     },
+     {
+      "key": "services.residential.text3",
+      "kind": "Text",
+      "text": "Every Essentials and Premium package comes with a Zillow virtual tour and a floor plan, so buyers can walk the home and see its layout online."
+     },
+     {
+      "key": "services.residential.heading5",
+      "kind": "Heading",
+      "text": "Good to know"
+     },
+     {
+      "key": "services.residential.item1",
+      "kind": "List item",
+      "text": "Packages are priced by the size of the home."
+     },
+     {
+      "key": "services.residential.item2",
+      "kind": "List item",
+      "text": "Add ons include amenity photos, virtual staging, object removal, AI generated video and 4K listing video."
+     },
+     {
+      "key": "services.residential.item3",
+      "kind": "List item",
+      "text": "Agent on camera can be added to any 4K listing video."
+     }
+    ]
+   },
+   {
+    "title": "Commercial real estate",
+    "fields": [
+     {
+      "key": "services.commercial.heading1",
+      "kind": "Heading",
+      "text": "Commercial real estate"
+     },
+     {
+      "key": "services.commercial.text1",
+      "kind": "Text",
+      "text": "Show tenants, buyers and customers what a property offers, from the street, from the air and inside the finished space."
+     },
+     {
+      "key": "services.commercial.heading2",
+      "kind": "Heading",
+      "text": "What we shoot"
+     },
+     {
+      "key": "services.commercial.label1",
+      "kind": "List item",
+      "text": "Exterior and street level photography"
+     },
+     {
+      "key": "services.commercial.label2",
+      "kind": "List item",
+      "text": "Aerial views of the site, parking and access"
+     },
+     {
+      "key": "services.commercial.label3",
+      "kind": "List item",
+      "text": "Interior photography of finished spaces"
+     },
+     {
+      "key": "services.commercial.heading3",
+      "kind": "Heading",
+      "text": "Packages"
+     },
+     {
+      "key": "services.commercial.text2",
+      "kind": "Text",
+      "text": "Prices in US dollars. Shoots outside Northeast Florida include a travel fee."
+     },
+     {
+      "key": "services.commercial.heading4",
+      "kind": "Heading",
+      "text": "Good to know"
+     },
+     {
+      "key": "services.commercial.item1",
+      "kind": "List item",
+      "text": "Interior and exterior ground photos, delivered in an online gallery."
+     },
+     {
+      "key": "services.commercial.item2",
+      "kind": "List item",
+      "text": "Exterior drone photos can be added for $200."
+     },
+     {
+      "key": "services.commercial.item3",
+      "kind": "List item",
+      "text": "Video is available on request."
+     }
+    ]
+   },
+   {
+    "title": "Construction progress",
+    "fields": [
+     {
+      "key": "services.construction.heading1",
+      "kind": "Heading",
+      "text": "Construction progress"
+     },
+     {
+      "key": "services.construction.text1",
+      "kind": "Text",
+      "text": "Regular aerial photos from matching angles give owners, lenders and stakeholders a clear record of progress without a site visit."
+     },
+     {
+      "key": "services.construction.heading2",
+      "kind": "Heading",
+      "text": "What we shoot"
+     },
+     {
+      "key": "services.construction.label1",
+      "kind": "List item",
+      "text": "Baseline aerials on day one"
+     },
+     {
+      "key": "services.construction.label2",
+      "kind": "List item",
+      "text": "Recurring progress flights on a schedule that suits the build"
+     },
+     {
+      "key": "services.construction.label3",
+      "kind": "List item",
+      "text": "Matching angles for side by side comparison"
+     },
+     {
+      "key": "services.construction.heading3",
+      "kind": "Heading",
+      "text": "Packages"
+     },
+     {
+      "key": "services.construction.text2",
+      "kind": "Text",
+      "text": "Prices in US dollars. Shoots outside Northeast Florida include a travel fee."
+     },
+     {
+      "key": "services.construction.heading4",
+      "kind": "Heading",
+      "text": "Good to know"
+     },
+     {
+      "key": "services.construction.item1",
+      "kind": "List item",
+      "text": "12 site visits timed to each visible phase of construction, start to finish."
+     },
+     {
+      "key": "services.construction.item2",
+      "kind": "List item",
+      "text": "Matching angles on every visit, so each one compares side by side with the last."
+     },
+     {
+      "key": "services.construction.item3",
+      "kind": "List item",
+      "text": "Aerial media is included in both packages."
+     }
+    ]
+   },
+   {
+    "title": "Events",
+    "fields": [
+     {
+      "key": "services.events.heading1",
+      "kind": "Heading",
+      "text": "Events"
+     },
+     {
+      "key": "services.events.text1",
+      "kind": "Text",
+      "text": "Candid moments, crowds, vendors and the view from above, so organizers and sponsors have the photos they need afterwards."
+     },
+     {
+      "key": "services.events.heading2",
+      "kind": "Heading",
+      "text": "What we shoot"
+     },
+     {
+      "key": "services.events.label1",
+      "kind": "List item",
+      "text": "Candid and posed event photography"
+     },
+     {
+      "key": "services.events.label2",
+      "kind": "List item",
+      "text": "Aerial overviews of the venue and crowd"
+     },
+     {
+      "key": "services.events.label3",
+      "kind": "List item",
+      "text": "Sponsor, vendor and signage coverage"
+     },
+     {
+      "key": "services.events.heading3",
+      "kind": "Heading",
+      "text": "Packages"
+     },
+     {
+      "key": "services.events.text2",
+      "kind": "Text",
+      "text": "Prices in US dollars. Shoots outside Northeast Florida include a travel fee."
+     },
+     {
+      "key": "services.events.heading4",
+      "kind": "Heading",
+      "text": "Good to know"
+     },
+     {
+      "key": "services.events.item1",
+      "kind": "List item",
+      "text": "Drone coverage is included if the airspace allows it."
+     },
+     {
+      "key": "services.events.item2",
+      "kind": "List item",
+      "text": "Videos include aerial footage and are set to music."
+     },
+     {
+      "key": "services.events.item3",
+      "kind": "List item",
+      "text": "Packages run from 2 hours up to 8 hours."
+     }
+    ]
+   },
+   {
+    "title": "Sports",
+    "fields": [
+     {
+      "key": "services.sports.heading1",
+      "kind": "Heading",
+      "text": "Sports"
+     },
+     {
+      "key": "services.sports.text1",
+      "kind": "Text",
+      "text": "Fast, sharp action photography from youth flag football to Friday night lights."
+     },
+     {
+      "key": "services.sports.heading2",
+      "kind": "Heading",
+      "text": "What we shoot"
+     },
+     {
+      "key": "services.sports.label1",
+      "kind": "List item",
+      "text": "Action photography from the sideline"
+     },
+     {
+      "key": "services.sports.label2",
+      "kind": "List item",
+      "text": "Team and player photos"
+     },
+     {
+      "key": "services.sports.label3",
+      "kind": "List item",
+      "text": "Aerial views of fields and facilities"
+     },
+     {
+      "key": "services.sports.heading3",
+      "kind": "Heading",
+      "text": "Packages"
+     },
+     {
+      "key": "services.sports.text2",
+      "kind": "Text",
+      "text": "Prices in US dollars. Shoots outside Northeast Florida include a travel fee."
+     },
+     {
+      "key": "services.sports.heading4",
+      "kind": "Heading",
+      "text": "Good to know"
+     },
+     {
+      "key": "services.sports.item1",
+      "kind": "List item",
+      "text": "Each package covers 1 game, up to 3 hours."
+     },
+     {
+      "key": "services.sports.item2",
+      "kind": "List item",
+      "text": "Highlight videos run up to 2 minutes."
+     },
+     {
+      "key": "services.sports.item3",
+      "kind": "List item",
+      "text": "Custom media and retainer packages are available."
+     }
+    ]
+   },
+   {
+    "title": "Business promo",
+    "fields": [
+     {
+      "key": "services.business.heading1",
+      "kind": "Heading",
+      "text": "Business promo"
+     },
+     {
+      "key": "services.business.text1",
+      "kind": "Text",
+      "text": "Fresh imagery for your website, listings and social media that shows what it's like to walk through your door."
+     },
+     {
+      "key": "services.business.heading2",
+      "kind": "Heading",
+      "text": "What we shoot"
+     },
+     {
+      "key": "services.business.label1",
+      "kind": "List item",
+      "text": "Storefront and interior photography"
+     },
+     {
+      "key": "services.business.label2",
+      "kind": "List item",
+      "text": "Team and behind the scenes shots"
+     },
+     {
+      "key": "services.business.label3",
+      "kind": "List item",
+      "text": "Content for your website and social media"
+     },
+     {
+      "key": "services.business.heading3",
+      "kind": "Heading",
+      "text": "Packages"
+     },
+     {
+      "key": "services.business.text2",
+      "kind": "Text",
+      "text": "Prices in US dollars. Shoots outside Northeast Florida include a travel fee."
+     },
+     {
+      "key": "services.business.heading4",
+      "kind": "Heading",
+      "text": "Good to know"
+     },
+     {
+      "key": "services.business.item1",
+      "kind": "List item",
+      "text": "Photos and video for your website, social media and ads."
+     },
+     {
+      "key": "services.business.item2",
+      "kind": "List item",
+      "text": "Aerial video is included."
+     },
+     {
+      "key": "services.business.item3",
+      "kind": "List item",
+      "text": "Edited videos run up to 1 minute each."
+     }
+    ]
+   },
+   {
+    "title": "Food photography",
+    "fields": [
+     {
+      "key": "services.food.heading1",
+      "kind": "Heading",
+      "text": "Food photography"
+     },
+     {
+      "key": "services.food.text1",
+      "kind": "Text",
+      "text": "Appetizing photos for menus, delivery apps, websites and social posts, shot on location at your restaurant."
+     },
+     {
+      "key": "services.food.heading2",
+      "kind": "Heading",
+      "text": "What we shoot"
+     },
+     {
+      "key": "services.food.label1",
+      "kind": "List item",
+      "text": "Plated and overhead dish photography"
+     },
+     {
+      "key": "services.food.label2",
+      "kind": "List item",
+      "text": "Full menu shoots"
+     },
+     {
+      "key": "services.food.label3",
+      "kind": "List item",
+      "text": "Images sized for menus, delivery apps and social media"
+     },
+     {
+      "key": "services.food.heading3",
+      "kind": "Heading",
+      "text": "Packages"
+     },
+     {
+      "key": "services.food.text2",
+      "kind": "Text",
+      "text": "Prices in US dollars. Shoots outside Northeast Florida include a travel fee."
+     },
+     {
+      "key": "services.food.heading4",
+      "kind": "Heading",
+      "text": "Good to know"
+     },
+     {
+      "key": "services.food.item1",
+      "kind": "List item",
+      "text": "Shot on location at your restaurant."
+     },
+     {
+      "key": "services.food.item2",
+      "kind": "List item",
+      "text": "Every dish comes back edited and in high resolution."
+     },
+     {
+      "key": "services.food.item3",
+      "kind": "List item",
+      "text": "Sized for menus, websites, delivery apps and social media."
+     }
+    ]
+   },
+   {
+    "title": "Professional headshots",
+    "fields": [
+     {
+      "key": "services.headshots.heading1",
+      "kind": "Heading",
+      "text": "Professional headshots"
+     },
+     {
+      "key": "services.headshots.text1",
+      "kind": "Text",
+      "text": "Polished portraits that look consistent across your whole team, ready for LinkedIn, your website and marketing."
+     },
+     {
+      "key": "services.headshots.heading2",
+      "kind": "Heading",
+      "text": "What we shoot"
+     },
+     {
+      "key": "services.headshots.label1",
+      "kind": "List item",
+      "text": "Individual headshots"
+     },
+     {
+      "key": "services.headshots.label2",
+      "kind": "List item",
+      "text": "Team sessions with a consistent look"
+     },
+     {
+      "key": "services.headshots.label3",
+      "kind": "List item",
+      "text": "Vertical and horizontal crops"
+     },
+     {
+      "key": "services.headshots.heading3",
+      "kind": "Heading",
+      "text": "Packages"
+     },
+     {
+      "key": "services.headshots.text2",
+      "kind": "Text",
+      "text": "Prices in US dollars. Shoots outside Northeast Florida include a travel fee."
+     },
+     {
+      "key": "services.headshots.heading4",
+      "kind": "Heading",
+      "text": "Good to know"
+     },
+     {
+      "key": "services.headshots.item1",
+      "kind": "List item",
+      "text": "Ready for LinkedIn, websites, bios and marketing."
+     },
+     {
+      "key": "services.headshots.item2",
+      "kind": "List item",
+      "text": "Vertical and horizontal crops."
+     },
+     {
+      "key": "services.headshots.item3",
+      "kind": "List item",
+      "text": "Groups over 40 people get custom pricing."
+     }
+    ]
+   },
+   {
+    "title": "Web development",
+    "fields": [
+     {
+      "key": "services.web-development.heading1",
+      "kind": "Heading",
+      "text": "Web development"
+     },
+     {
+      "key": "services.web-development.text1",
+      "kind": "Text",
+      "text": "Fast, custom websites that turn visitors into customers, from a five page site to a full web app with accounts, payments and booking."
+     },
+     {
+      "key": "services.web-development.heading2",
+      "kind": "Heading",
+      "text": "What we build"
+     },
+     {
+      "key": "services.web-development.label1",
+      "kind": "List item",
+      "text": "Custom responsive design for phones, tablets and computers"
+     },
+     {
+      "key": "services.web-development.label2",
+      "kind": "List item",
+      "text": "A CMS so you can edit text and photos yourself"
+     },
+     {
+      "key": "services.web-development.label3",
+      "kind": "List item",
+      "text": "SEO, analytics and integrations for CRM, email, payments and booking"
+     },
+     {
+      "key": "services.web-development.label4",
+      "kind": "List item",
+      "text": "Online stores, web apps, animation and 3D"
+     },
+     {
+      "key": "services.web-development.heading3",
+      "kind": "Heading",
+      "text": "Packages"
+     },
+     {
+      "key": "services.web-development.heading4",
+      "kind": "Heading",
+      "text": "Good to know"
+     },
+     {
+      "key": "services.web-development.item1",
+      "kind": "List item",
+      "text": "Optional monthly maintenance once your site is live."
+     },
+     {
+      "key": "services.web-development.item2",
+      "kind": "List item",
+      "text": "Integrations for CRM, email marketing, payments and booking."
+     },
+     {
+      "key": "services.web-development.item3",
+      "kind": "List item",
+      "text": "A CMS so you can edit text and photos yourself."
+     }
+    ]
+   },
+   {
+    "title": "Pricing and ordering",
+    "fields": [
+     {
+      "key": "services.pricing.heading1",
+      "kind": "Heading",
+      "text": "Pricing and ordering"
+     },
+     {
+      "key": "services.pricing.text1",
+      "kind": "Text",
+      "text": "See what each package costs and what comes with it, then place your order online. Need to discuss a project first? Email [media@completedroneimagery.com](mailto:media@completedroneimagery.com) and we'll set up a discovery call."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "page": "pricing",
+  "title": "Pricing",
+  "groups": [
+   {
+    "title": "Pricing",
+    "fields": [
+     {
+      "key": "pricing.page.heading1",
+      "kind": "Main heading",
+      "text": "Pricing"
+     },
+     {
+      "key": "pricing.page.text1",
+      "kind": "Text",
+      "text": "What every package costs and what comes with it. Choose a service to see its prices. All prices are in US dollars, and shoots outside Northeast Florida include a travel fee."
+     }
+    ]
+   },
+   {
+    "title": "Need a custom quote?",
+    "fields": [
+     {
+      "key": "pricing.custom.heading1",
+      "kind": "Heading",
+      "text": "Need a custom quote?"
+     },
+     {
+      "key": "pricing.custom.text1",
+      "kind": "Text",
+      "text": "Every project is unique. Contact us to discuss your requirements and get a custom media package."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "page": "about",
+  "title": "About",
+  "groups": [
+   {
+    "title": "Our story",
+    "fields": [
+     {
+      "key": "about.page.heading1",
+      "kind": "Main heading",
+      "text": "Our story"
+     },
+     {
+      "key": "about.page.text1",
+      "kind": "Text",
+      "text": "Founded by a retired Navy veteran with a lifelong passion for visual storytelling."
+     }
+    ]
+   },
+   {
+    "title": "26 countries, one lens",
+    "fields": [
+     {
+      "key": "about.story.heading1",
+      "kind": "Heading",
+      "text": "26 countries, one lens"
+     },
+     {
+      "key": "about.story.text1",
+      "kind": "Text",
+      "text": "Driven by a lifelong passion for visual storytelling cultivated through extensive global travel, Complete Drone Imagery, LLC was founded by Fadi, a retired Navy veteran. His experiences across 26 countries gave him a deep appreciation for diverse cultures and perspectives, which he consistently documented through his lens."
+     },
+     {
+      "key": "about.story.text2",
+      "kind": "Text",
+      "text": "After transitioning from military service in 2024, Fadi established the company to pursue his dedication to capturing exceptional imagery professionally. Today Complete Drone Imagery offers a full range of services and works with clients across many industries."
+     },
+     {
+      "key": "about.story.text3",
+      "kind": "Text",
+      "text": "We're committed to our craft, and we take pride in producing and delivering high quality visual assets that exceed our clients' expectations."
+     },
+     {
+      "key": "about.story.heading2",
+      "kind": "Label",
+      "text": "Founded"
+     },
+     {
+      "key": "about.story.heading3",
+      "kind": "Label",
+      "text": "Founder"
+     },
+     {
+      "key": "about.story.heading4",
+      "kind": "Text",
+      "text": "Fadi, retired U.S. Navy"
+     },
+     {
+      "key": "about.story.heading5",
+      "kind": "Label",
+      "text": "Ownership"
+     },
+     {
+      "key": "about.story.heading6",
+      "kind": "Text",
+      "text": "Retired disabled veteran owned and operated"
+     },
+     {
+      "key": "about.story.heading7",
+      "kind": "Label",
+      "text": "Photographed in"
+     },
+     {
+      "key": "about.story.heading8",
+      "kind": "Text",
+      "text": "26 countries"
+     },
+     {
+      "key": "about.story.heading9",
+      "kind": "Label",
+      "text": "Based in"
+     },
+     {
+      "key": "about.story.heading10",
+      "kind": "Text",
+      "text": "Northeast Florida"
+     }
+    ]
+   },
+   {
+    "title": "From the Navy to your next shoot",
+    "fields": [
+     {
+      "key": "about.journey.heading1",
+      "kind": "Heading",
+      "text": "From the Navy to your next shoot"
+     },
+     {
+      "key": "about.journey.text1",
+      "kind": "Text",
+      "text": "The eye that documented 26 countries now works for homes, businesses, teams and events across Northeast Florida."
+     },
+     {
+      "key": "about.journey.label1",
+      "kind": "List item",
+      "text": "Navy"
+     },
+     {
+      "key": "about.journey.heading2",
+      "kind": "Heading",
+      "text": "26 countries through one lens"
+     },
+     {
+      "key": "about.journey.text2",
+      "kind": "Text",
+      "text": "Fadi's Navy career took him across 26 countries, and he documented them through his lens, with a deep appreciation for the cultures and perspectives he met."
+     },
+     {
+      "key": "about.journey.heading3",
+      "kind": "Heading",
+      "text": "Complete Drone Imagery begins"
+     },
+     {
+      "key": "about.journey.text3",
+      "kind": "Text",
+      "text": "After retiring from the U.S. Navy, Fadi founded Complete Drone Imagery, LLC to pursue capturing exceptional imagery professionally."
+     },
+     {
+      "key": "about.journey.label2",
+      "kind": "List item",
+      "text": "Today"
+     },
+     {
+      "key": "about.journey.heading4",
+      "kind": "Heading",
+      "text": "One team for every project"
+     },
+     {
+      "key": "about.journey.text4",
+      "kind": "Text",
+      "text": "A retired disabled veteran owned and operated company for drone, photo, video and web development, all ordered from one page."
+     }
+    ]
+   },
+   {
+    "title": "Our approach",
+    "fields": [
+     {
+      "key": "about.values.heading1",
+      "kind": "Heading",
+      "text": "Our approach"
+     },
+     {
+      "key": "about.values.text1",
+      "kind": "Text",
+      "text": "We believe great results start with great relationships. We're easy to work with, passionate about what we do, and committed to capturing and delivering high end media that both our clients and our team can be proud of."
+     },
+     {
+      "key": "about.values.text2",
+      "kind": "Text",
+      "text": "Building trust, maintaining open communication, and creating a positive working relationship are at the heart of everything we do."
+     },
+     {
+      "key": "about.values.text3",
+      "kind": "Text",
+      "text": "Your vision matters to us, and we make sure every project represents your business authentically and professionally."
+     },
+     {
+      "key": "about.values.heading2",
+      "kind": "Heading",
+      "text": "Respect and integrity"
+     },
+     {
+      "key": "about.values.text4",
+      "kind": "Text",
+      "text": "We believe in treating everyone with respect and integrity, from the first email to final delivery."
+     },
+     {
+      "key": "about.values.heading3",
+      "kind": "Heading",
+      "text": "Attention to detail"
+     },
+     {
+      "key": "about.values.text5",
+      "kind": "Text",
+      "text": "We pay close attention to the small things and go above and beyond so you get exactly what you need, every time."
+     },
+     {
+      "key": "about.values.heading4",
+      "kind": "Heading",
+      "text": "One company for all of it"
+     },
+     {
+      "key": "about.values.text6",
+      "kind": "Text",
+      "text": "Real estate, events, sports, food, headshots, brand content and websites from one team, so you don't have to juggle vendors."
+     }
+    ]
+   },
+   {
+    "title": "What we create",
+    "fields": [
+     {
+      "key": "about.what.heading1",
+      "kind": "Heading",
+      "text": "What we create"
+     }
+    ]
+   },
+   {
+    "title": "Working with us",
+    "fields": [
+     {
+      "key": "about.with.heading1",
+      "kind": "Heading",
+      "text": "Working with us"
+     },
+     {
+      "key": "about.with.text1",
+      "kind": "Text",
+      "text": "We don't just show up with a camera. We come to you with a strategy, clear goals, real numbers and monthly performance reports."
+     },
+     {
+      "key": "about.with.heading2",
+      "kind": "Heading",
+      "text": "Talk it through"
+     },
+     {
+      "key": "about.with.text2",
+      "kind": "Text",
+      "text": "Not sure what you need yet? [Email us](mailto:media@completedroneimagery.com) the details of your project and we'll set up a discovery call."
+     },
+     {
+      "key": "about.with.heading3",
+      "kind": "Heading",
+      "text": "Order online"
+     },
+     {
+      "key": "about.with.text3",
+      "kind": "Text",
+      "text": "Pick a service on our [order page](order.html), add the property or event address and choose what you need."
+     },
+     {
+      "key": "about.with.heading4",
+      "kind": "Heading",
+      "text": "Schedule your shoot"
+     },
+     {
+      "key": "about.with.text4",
+      "kind": "Text",
+      "text": "Choose a date and time in the same order form. We confirm the details with you and arrive ready to work."
+     },
+     {
+      "key": "about.with.heading5",
+      "kind": "Heading",
+      "text": "Get your media"
+     },
+     {
+      "key": "about.with.text5",
+      "kind": "Text",
+      "text": "We email you when your edited media is ready to download and share."
+     }
+    ]
+   },
+   {
+    "title": "Where and when we work",
+    "fields": [
+     {
+      "key": "about.where.heading1",
+      "kind": "Heading",
+      "text": "Where and when we work"
+     },
+     {
+      "key": "about.where.label1",
+      "kind": "List item",
+      "text": "Based in"
+     },
+     {
+      "key": "about.where.label2",
+      "kind": "Label",
+      "text": "Northeast Florida"
+     },
+     {
+      "key": "about.where.text1",
+      "kind": "Text",
+      "text": "Shoots here are priced as listed on our [pricing page](pricing.html)."
+     },
+     {
+      "key": "about.where.label3",
+      "kind": "List item",
+      "text": "Also serving"
+     },
+     {
+      "key": "about.where.label4",
+      "kind": "Label",
+      "text": "South Georgia and Palm Coast"
+     },
+     {
+      "key": "about.where.text2",
+      "kind": "Text",
+      "text": "And other locations farther out, for an added travel fee."
+     },
+     {
+      "key": "about.where.label5",
+      "kind": "List item",
+      "text": "Hours"
+     },
+     {
+      "key": "about.where.label6",
+      "kind": "Label",
+      "text": "Monday to Saturday"
+     },
+     {
+      "key": "about.where.text3",
+      "kind": "Text",
+      "text": "9:00 AM to 5:00 PM."
+     },
+     {
+      "key": "about.where.label7",
+      "kind": "List item",
+      "text": "Get in touch"
+     }
+    ]
+   },
+   {
+    "title": "Ready for takeoff?",
+    "fields": [
+     {
+      "key": "about.takeoff.heading1",
+      "kind": "Heading",
+      "text": "Ready for takeoff?"
+     },
+     {
+      "key": "about.takeoff.text1",
+      "kind": "Text",
+      "text": "Choose your services and book a time online, or email us to plan your project together."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "page": "order",
+  "title": "Order",
+  "groups": [
+   {
+    "title": "Place an order",
+    "fields": [
+     {
+      "key": "order.page.heading1",
+      "kind": "Main heading",
+      "text": "Place an order"
+     },
+     {
+      "key": "order.page.text1",
+      "kind": "Text",
+      "text": "Choose a service and package, pick an open date and time, then pay online or by invoice. It all happens on this page."
+     }
+    ]
+   },
+   {
+    "title": "Need a custom quote?",
+    "fields": [
+     {
+      "key": "order.need-a-custom-quote.heading1",
+      "kind": "Heading",
+      "text": "Need a custom quote?"
+     },
+     {
+      "key": "order.need-a-custom-quote.text1",
+      "kind": "Text",
+      "text": "Tell us about your project and we'll set up a discovery call to plan it together."
+     },
+     {
+      "key": "order.need-a-custom-quote.heading2",
+      "kind": "Heading",
+      "text": "Getting ready for your shoot?"
+     },
+     {
+      "key": "order.need-a-custom-quote.text2",
+      "kind": "Text",
+      "text": "Our client resources help you prepare the property and see what's included."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "page": "portfolio",
+  "title": "Portfolio",
+  "groups": [
+   {
+    "title": "Portfolio",
+    "fields": [
+     {
+      "key": "portfolio.page.heading1",
+      "kind": "Main heading",
+      "text": "Portfolio"
+     },
+     {
+      "key": "portfolio.page.text1",
+      "kind": "Text",
+      "text": "Recent work across every service. Choose a category to filter, then select any photo to see it full size."
+     }
+    ]
+   },
+   {
+    "title": "Ready for takeoff?",
+    "fields": [
+     {
+      "key": "portfolio.takeoff.heading1",
+      "kind": "Heading",
+      "text": "Ready for takeoff?"
+     },
+     {
+      "key": "portfolio.takeoff.text1",
+      "kind": "Text",
+      "text": "Choose your services and book a time online, or email us to plan your project together."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "page": "resources",
+  "title": "Resources",
+  "groups": [
+   {
+    "title": "Client resources",
+    "fields": [
+     {
+      "key": "resources.page.heading1",
+      "kind": "Main heading",
+      "text": "Client resources"
+     },
+     {
+      "key": "resources.page.text1",
+      "kind": "Text",
+      "text": "Documents to help you prepare for a shoot, understand what's included and share the details with your team."
+     }
+    ]
+   },
+   {
+    "title": "Ready to order?",
+    "fields": [
+     {
+      "key": "resources.ready-to-order.heading1",
+      "kind": "Heading",
+      "text": "Ready to order?"
+     },
+     {
+      "key": "resources.ready-to-order.text1",
+      "kind": "Text",
+      "text": "Choose your services and pick a time. Questions about a document? Email [media@completedroneimagery.com](mailto:media@completedroneimagery.com)."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "page": "contact",
+  "title": "Contact",
+  "groups": [
+   {
+    "title": "Get in touch",
+    "fields": [
+     {
+      "key": "contact.page.heading1",
+      "kind": "Main heading",
+      "text": "Get in touch"
+     },
+     {
+      "key": "contact.page.text1",
+      "kind": "Text",
+      "text": "Tell us about your project. If you already know what you need, you can [place an order online](order.html)."
+     }
+    ]
+   },
+   {
+    "title": "Top of the page",
+    "fields": [
+     {
+      "key": "contact.top-of-the-page.label1",
+      "kind": "Label",
+      "text": "Not sure which services fit?"
+     },
+     {
+      "key": "contact.top-of-the-page.text1",
+      "kind": "Text",
+      "text": "Follow our work"
+     }
+    ]
+   }
+  ]
+ }
+]

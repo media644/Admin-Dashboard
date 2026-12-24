@@ -3,6 +3,7 @@
    Every price is worked out here on the server from the database; what the browser
    sends is only the customer's choices. */
 defined('CDI') || exit;
+require_once __DIR__ . '/content.php';
 
 require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/stripe.php';
@@ -119,7 +120,7 @@ function catalog(): array
             // lets the booking page show Stripe's card fields (public by design)
             'publishable_key' => setting('allow_card') === '1' ? stripe_publishable_key() : '',
         ],
-        'agreement' => setting('agreement_url'),
+        'agreement' => agreement_link(),
         'hours' => hours_list(),
         'area_text' => setting('area_text'),
     ];

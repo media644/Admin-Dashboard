@@ -5,7 +5,7 @@
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 4; // 2: sessions table, 3: invoices and payments, 4: email log
+const SCHEMA_VERSION = 6; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents
 
 function migrate(PDO $pdo): void
 {
@@ -80,6 +80,31 @@ function migrate(PDO $pdo): void
             sent_at VARCHAR(19),
             updated_at VARCHAR(19) NOT NULL
         )";
+    /* Website text changed in the admin, and the Resources page's documents. The files are
+       kept here (base64), because files saved on Vercel's servers don't last. */
+    $long = $driver === 'mysql' ? 'LONGTEXT' : 'TEXT';
+    $content = [
+        'site_text (
+            k VARCHAR(80) NOT NULL PRIMARY KEY,
+            v TEXT NOT NULL,
+            updated_at VARCHAR(19) NOT NULL
+        )',
+        "documents (
+            id $pk,
+            slug VARCHAR(80) NOT NULL UNIQUE,
+            title VARCHAR(160) NOT NULL,
+            description VARCHAR(500),
+            file_url VARCHAR(255),
+            file_name VARCHAR(160),
+            mime VARCHAR(120),
+            size_bytes INT NOT NULL DEFAULT 0,
+            data $long,
+            version INT NOT NULL DEFAULT 0,
+            sort INT NOT NULL DEFAULT 0,
+            active INT NOT NULL DEFAULT 1,
+            updated_at VARCHAR(19) NOT NULL
+        )",
+    ];
     $email_log_indexes = [
         'CREATE INDEX email_log_status ON email_log (status, id)',
         'CREATE INDEX email_log_booking ON email_log (booking_id)',
@@ -105,6 +130,20 @@ function migrate(PDO $pdo): void
             if ($v < 4) {
                 $pdo->exec('CREATE TABLE ' . $email_log . $end);
                 foreach ($email_log_indexes as $sql) $pdo->exec($sql);
+            }
+            if ($v < 5) {
+                require_once __DIR__ . '/seed.php';
+                catalog_sync($pdo);
+            }
+            if ($v < 6) {
+                require_once __DIR__ . '/seed.php';
+                foreach ($content as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
+                seed_documents($pdo);
+                // the service's text now names virtual tours and floor plans, unless it was changed in the admin
+                $pdo->prepare("UPDATE services SET description = ? WHERE slug = 'residential' AND description = ?")->execute([
+                    'Photos, aerials, twilight shots, virtual tours and floor plans that help listings stand out.',
+                    'Interiors, exteriors, aerials and twilight shots that help listings stand out.',
+                ]);
             }
             $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
             if ($pdo->inTransaction()) $pdo->commit();
@@ -258,15 +297,16 @@ function migrate(PDO $pdo): void
 
     $pdo->beginTransaction();
     try {
-        foreach (array_merge($tables, $money, [$email_log]) as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
+        foreach (array_merge($tables, $money, [$email_log], $content) as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
         $pdo->exec($sessions);
         foreach (array_merge($money_indexes, $email_log_indexes) as $sql) $pdo->exec($sql);
         $pdo->exec('CREATE INDEX bookings_day ON bookings (day)');
         $pdo->exec('CREATE INDEX bookings_status ON bookings (status, payment_status)');
         $pdo->exec('CREATE INDEX events_booking ON events (booking_id)');
         $pdo->exec('CREATE INDEX hits_bucket ON hits (bucket, at)');
-        require __DIR__ . '/seed.php';
+        require_once __DIR__ . '/seed.php';
         seed($pdo);
+        seed_documents($pdo);
         $st = $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)');
         $st->execute(['schema_version', (string) SCHEMA_VERSION]);
         if ($pdo->inTransaction()) $pdo->commit();
