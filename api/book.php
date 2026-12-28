@@ -1,22 +1,36 @@
 <?php
-/* Creates a booking from the booking form (JSON). Card: returns a Stripe payment the page
-   pays with Stripe's card fields (in_page), or a Stripe Checkout page to go to. Invoice:
-   the confirmation. */
+/* Places an order from the booking form (JSON). Card and bank account: returns a Stripe
+   payment the page pays with Stripe's fields (in_page), or a Stripe page to go to.
+   PayPal: a PayPal page to go to. Transfer, pay later and invoice: finished.
+   The browser sends the total it showed (expect), so nobody pays an amount they haven't
+   seen, and a request_id, so an order sent twice is made once. */
 require __DIR__ . '/../app/api.php';
 
 need_post();
 $in = body_json();
 if (!empty($in['website'])) fail('Your booking could not be sent.', 400); // filled only by bots
-if (rate_limited('book', 8, 3600)) fail('Too many bookings from this connection. Please call or email us.', 429);
+if (rate_limited('book', 12, 3600)) fail('Too many bookings from this connection. Please call or email us.', 429);
 
-$b = create_booking($in);
-try {
-    $next = after_booking($b, !empty($in['in_page']) && stripe_publishable_key() !== '');
-} catch (Throwable $e) {
-    // Stripe couldn't start the payment: release the time and say so.
-    update('bookings', (int) $b['id'], ['status' => 'cancelled', 'hold_until' => null, 'updated_at' => now_utc()]);
-    log_event((int) $b['id'], 'payment_error', 'Could not start card payment: ' . $e->getMessage());
-    error_log('Checkout failed for ' . $b['ref'] . ': ' . $e->getMessage());
-    fail('Online payment isn\'t available right now. Choose to pay by invoice, or try again in a few minutes.', 502);
+$in_page = !empty($in['in_page']) && stripe_publishable_key() !== '';
+$b = booking_by_request((string) ($in['request_id'] ?? ''));
+if ($b && $b['status'] !== 'cancelled') {
+    $next = resume_booking($b);
+} else {
+    if ($b) unset($in['request_id']);
+    try {
+        $b = create_booking($in);
+    } catch (PriceChanged $e) {
+        fail($e->getMessage(), 409, ['code' => 'price_changed']);
+    }
+    try {
+        $next = after_booking($b, $in_page);
+    } catch (Throwable $e) {
+        // the payment couldn't start: release the time and say so
+        update('bookings', (int) $b['id'], ['status' => 'cancelled', 'payment_status' => 'failed', 'hold_until' => null, 'updated_at' => now_utc()]);
+        log_event((int) $b['id'], 'payment_error', 'Could not start the payment (' . pay_way_label($b['payment_method']) . '): ' . $e->getMessage());
+        crm_sync((int) $b['id']);
+        error_log('Payment failed to start for ' . $b['ref'] . ': ' . $e->getMessage());
+        fail(pay_way_label($b['payment_method']) . ' isn\'t available right now. Choose another way to pay, or try again in a few minutes.', 502);
+    }
 }
 json_out(['ok' => true, 'ref' => $b['ref'], 'token' => $b['token'], 'redirect' => $next['redirect'], 'client_secret' => $next['client_secret'] ?? null, 'amount' => $next['amount'] ?? null]);

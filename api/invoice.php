@@ -10,6 +10,8 @@ $n = strtoupper(clean($_GET['n'] ?? '', 30));
 $inv = $n !== '' ? row('SELECT * FROM invoices WHERE booking_id = ? AND number = ?', [(int) $b['id'], $n]) : current_invoice($b);
 if (!$inv) fail('There is no invoice for this booking yet.', 404);
 
+invoice_seen($inv);
+
 header('Content-Type: application/pdf');
 header('Content-Disposition: ' . (empty($_GET['download']) ? 'inline' : 'attachment') . '; filename="' . $inv['number'] . '.pdf"');
 header('Cache-Control: private, no-store');

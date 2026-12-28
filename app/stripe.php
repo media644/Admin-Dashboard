@@ -1,8 +1,9 @@
 <?php
 /* Stripe, through its REST API (https://docs.stripe.com/api), the same calls the
-   official libraries make. Cards are typed into Stripe's own fields (the Payment Element
-   on the booking page, or Stripe's Checkout page), so card numbers never touch this
-   server.
+   official libraries make. Cards and bank logins are typed into Stripe's own fields (the
+   Payment Element on the booking page, or Stripe's Checkout page), so card and account
+   numbers never touch this server. The bank may ask the customer to confirm a card
+   payment (3D Secure); Stripe's fields handle that too.
 
    The secret key comes from STRIPE_SECRET_KEY (environment or app/config.php). With no
    key, online payment is simply off. STRIPE_PUBLISHABLE_KEY (pk_...) lets the booking
@@ -31,23 +32,61 @@ function stripe_publishable_key(): string
     return str_contains($pk, '_test_') === stripe_test_mode() ? $pk : '';
 }
 
-/* A card payment for a new booking, paid with Stripe's card fields on the booking page. */
-function stripe_intent_for(array $b): array
+/* What the payment is for, as the customer's bank and Stripe show it. */
+function stripe_description(array $b): string
 {
-    return stripe('POST', 'payment_intents', [
-        'amount' => (int) $b['total_cents'],
-        'currency' => 'usd',
-        'payment_method_types' => ['card'],
-        'description' => 'Booking ' . $b['ref'] . ', ' . $b['service_name'],
-        'metadata' => ['booking_ref' => $b['ref']],
-    ], 'intent-' . $b['ref']);
+    return (is_deposit($b) && paid_so_far($b) <= 0 ? 'Deposit for booking ' : 'Booking ') . $b['ref'] . ', ' . $b['service_name'];
 }
 
-/* Stops a card payment that is no longer wanted, so it can't be paid later. */
-function stripe_cancel_intent(?string $id): void
+/* A bank account is confirmed at once by signing in to the bank (Financial Connections),
+   never with small deposits that take days. */
+const STRIPE_ACH_OPTIONS = ['us_bank_account' => ['verification_method' => 'instant']];
+
+/* A payment for a new booking (the total or the deposit), paid on the booking page with
+   Stripe's fields: a card, Apple Pay or Google Pay, or a US bank account. */
+function stripe_intent_for(array $b): array
 {
-    if (!$id || !str_starts_with($id, 'pi_') || !stripe_on()) return;
+    $ach = $b['payment_method'] === 'ach';
+    $amount = booking_due_now($b);
+    return stripe('POST', 'payment_intents', [
+        'amount' => $amount,
+        'currency' => 'usd',
+        'payment_method_types' => [$ach ? 'us_bank_account' : 'card'],
+        'description' => stripe_description($b),
+        'metadata' => ['booking_ref' => $b['ref'], 'part' => is_deposit($b) ? 'deposit' : 'full'],
+    ] + ($ach ? ['payment_method_options' => STRIPE_ACH_OPTIONS] : []), 'intent-' . $b['ref'] . '-' . $b['payment_method'] . '-' . $amount);
+}
+
+/* How a Stripe payment was made, in words for the payment history. */
+function stripe_how(array $pi): string
+{
+    $type = null;
+    $wallet = null;
     try {
+        $pm = $pi['payment_method'] ?? null;
+        if (is_string($pm) && $pm !== '') $pm = stripe('GET', 'payment_methods/' . rawurlencode($pm));
+        if (is_array($pm)) { $type = $pm['type'] ?? null; $wallet = $pm['card']['wallet']['type'] ?? null; }
+    } catch (Throwable $e) {
+        error_log('Payment method lookup failed: ' . $e->getMessage());
+    }
+    $type = $type ?? ($pi['payment_method_types'][0] ?? 'card');
+    if ($wallet === 'apple_pay') return 'Apple Pay, Stripe';
+    if ($wallet === 'google_pay') return 'Google Pay, Stripe';
+    return ['us_bank_account' => 'bank account (ACH), Stripe', 'customer_balance' => 'bank transfer, Stripe'][$type] ?? 'card, Stripe';
+}
+
+/* Stops a payment that is no longer wanted, so it can't be paid later: one on the booking
+   page (pi_...) or one on Stripe's own page (cs_...). */
+function stripe_cancel_payment(?string $id): void
+{
+    if (!$id || !stripe_on()) return;
+    try {
+        if (str_starts_with($id, 'cs_')) {
+            $s = stripe('GET', 'checkout/sessions/' . rawurlencode($id));
+            if (($s['status'] ?? '') === 'open') stripe('POST', 'checkout/sessions/' . rawurlencode($id) . '/expire');
+            return;
+        }
+        if (!str_starts_with($id, 'pi_')) return;
         $pi = stripe('GET', 'payment_intents/' . rawurlencode($id));
         if (in_array($pi['status'] ?? '', ['requires_payment_method', 'requires_confirmation', 'requires_action'], true)) {
             stripe('POST', 'payment_intents/' . rawurlencode($id) . '/cancel');
@@ -57,11 +96,55 @@ function stripe_cancel_intent(?string $id): void
     }
 }
 
+/* For tests on a developer's own computer only: a stand in for a payment service's API,
+   such as http://127.0.0.1:9000/. Any other address is ignored. */
+function local_test_api(string $key): ?string
+{
+    $url = (string) cfg($key, '');
+    return in_array(parse_url($url, PHP_URL_HOST), ['127.0.0.1', 'localhost'], true) ? $url : null;
+}
+
+/* Sends one request and reads a JSON reply: ['status' => 200, 'data' => [...]]. */
+function http_json(string $method, string $url, array $headers, ?string $body, string $who): array
+{
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_CUSTOMREQUEST => $method,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT => 40,
+        CURLOPT_SSL_VERIFYPEER => true,
+    ]);
+    if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+    $raw = curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $err = curl_error($ch);
+    unset($ch);
+    if ($raw === false) throw new RuntimeException('Could not reach ' . $who . ': ' . $err);
+    $data = $raw === '' ? [] : json_decode((string) $raw, true);
+    if (!is_array($data)) throw new RuntimeException($who . ' sent an unreadable reply (HTTP ' . $status . ')');
+    return ['status' => $status, 'data' => $data];
+}
+
+/* Downloads a file, or null when there is none (yet). */
+function http_file(string $url, array $headers, string $who): ?string
+{
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => $headers, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 40, CURLOPT_SSL_VERIFYPEER => true]);
+    $raw = curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $err = curl_error($ch);
+    unset($ch);
+    if ($raw === false) throw new RuntimeException('Could not reach ' . $who . ': ' . $err);
+    return $status === 200 && $raw !== '' ? (string) $raw : null;
+}
+
 /* One API call. Returns the decoded object, or throws with Stripe's message. */
 function stripe(string $method, string $path, array $params = [], ?string $idempotency_key = null): array
 {
     if (!stripe_on()) throw new RuntimeException('Stripe is not set up');
-    $url = STRIPE_API . ltrim($path, '/');
+    $url = (local_test_api('STRIPE_API_BASE') ?? STRIPE_API) . ltrim($path, '/');
     $body = http_build_query($params, '', '&', PHP_QUERY_RFC1738);
     if ($method === 'GET' && $body !== '') {
         $url .= '?' . $body;
@@ -74,24 +157,8 @@ function stripe(string $method, string $path, array $params = [], ?string $idemp
     ];
     if ($idempotency_key) $headers[] = 'Idempotency-Key: ' . $idempotency_key;
 
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_CUSTOMREQUEST => $method,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HTTPHEADER => $headers,
-        CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_TIMEOUT => 40,
-        CURLOPT_SSL_VERIFYPEER => true,
-    ]);
-    if ($method !== 'GET') curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
-    $raw = curl_exec($ch);
-    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $err = curl_error($ch);
-    curl_close($ch);
-
-    if ($raw === false) throw new RuntimeException('Could not reach Stripe: ' . $err);
-    $data = json_decode((string) $raw, true);
-    if (!is_array($data)) throw new RuntimeException('Stripe sent an unreadable reply (HTTP ' . $status . ')');
+    $r = http_json($method, $url, $headers, $method === 'GET' ? null : $body, 'Stripe');
+    [$status, $data] = [$r['status'], $r['data']];
     if ($status >= 400) throw new RuntimeException('Stripe: ' . ($data['error']['message'] ?? ('HTTP ' . $status)));
     return $data;
 }
@@ -127,37 +194,44 @@ function booking_lines(array $b): array
         if ($item['cents'] !== null && $item['cents'] > 0) $lines[] = [$item['label'], (int) $item['cents']];
     }
     if ((int) $b['travel_fee_cents'] > 0) $lines[] = ['Travel fee, ' . $b['area_name'], (int) $b['travel_fee_cents']];
+    if ((int) ($b['tax_cents'] ?? 0) > 0) $lines[] = ['Sales tax', (int) $b['tax_cents']];
     return $lines;
 }
 
-/* A Stripe Checkout page for a new card booking, or (with $inv) for what is still owed
-   on an invoice. Cards are typed on Stripe's page, never here. */
+/* Stripe's own payment page: the secure payment link for a new booking, or (with $inv)
+   for what is still owed on an invoice. It takes cards, wallets and, when that is on, a
+   US bank account. */
 function stripe_checkout_for(array $b, int $attempt = 1, ?array $inv = null): array
 {
     $back = site_url('order.html?booking=' . $b['ref'] . '&t=' . $b['token']);
+    $meta = ['booking_ref' => $b['ref']] + ($inv ? ['invoice_number' => $inv['number']] : []);
+    $due = booking_due_now($b);
+    if ($due <= 0) throw new RuntimeException('Nothing is due.');
+    $types = [];
+    if (setting_on('allow_card')) $types[] = 'card';
+    if (setting_on('allow_ach')) $types[] = 'us_bank_account';
     $params = [
         'mode' => 'payment',
         'customer_email' => $b['email'],
         'client_reference_id' => $b['ref'],
-        'metadata' => ['booking_ref' => $b['ref']] + ($inv ? ['invoice_number' => $inv['number']] : []),
-        'payment_intent_data' => [
-            'description' => ($inv ? 'Invoice ' . $inv['number'] . ', booking ' : 'Booking ') . $b['ref'] . ', ' . $b['service_name'],
-            'metadata' => ['booking_ref' => $b['ref']] + ($inv ? ['invoice_number' => $inv['number']] : []),
-        ],
+        'payment_method_types' => $types ?: ['card'],
+        'metadata' => $meta,
+        'payment_intent_data' => ['description' => ($inv ? 'Invoice ' . $inv['number'] . ', ' : '') . stripe_description($b), 'metadata' => $meta],
         'success_url' => $back . '&paid={CHECKOUT_SESSION_ID}',
         'cancel_url' => $back . '&cancelled=1',
-        'expires_at' => time() + 31 * 60,
+        'expires_at' => time() + ($inv ? 23 * 3600 : 31 * 60),
         'line_items' => [],
     ];
-    $lines = $inv
-        ? [['Invoice ' . $inv['number'] . ' for booking ' . $b['ref'] . ((int) $inv['paid_cents'] > 0 ? ', amount still due' : ''), invoice_balance($inv)]]
-        : booking_lines($b);
+    if (in_array('us_bank_account', $types, true)) $params['payment_method_options'] = STRIPE_ACH_OPTIONS;
+    $whole = !$inv && !is_deposit($b) && $due === (int) $b['total_cents'];
+    $lines = $whole ? booking_lines($b)
+        : [[$inv ? 'Invoice ' . $inv['number'] . ' for booking ' . $b['ref'] . ((int) $inv['paid_cents'] > 0 ? ', amount still due' : '')
+                 : deposit_percent() . '% deposit for booking ' . $b['ref'] . ', ' . $b['service_name'], $due]];
     foreach ($lines as $i => [$label, $cents]) {
         $params['line_items'][$i] = [
             'quantity' => 1,
             'price_data' => ['currency' => 'usd', 'unit_amount' => $cents, 'product_data' => ['name' => mb_substr($label, 0, 250)]],
         ];
     }
-    $key = $inv ? 'checkout-' . $inv['number'] . '-' . invoice_balance($inv) . '-' . $attempt : 'checkout-' . $b['ref'] . '-' . $attempt;
-    return stripe('POST', 'checkout/sessions', $params, $key);
+    return stripe('POST', 'checkout/sessions', $params, 'checkout-' . ($inv['number'] ?? $b['ref']) . '-' . $due . '-' . $attempt);
 }

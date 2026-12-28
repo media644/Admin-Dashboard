@@ -106,7 +106,7 @@ function insert(string $table, array $data): int
     $sql = 'INSERT INTO ' . $table . ' (' . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')';
     if (db_driver() === 'pgsql') {
         // Postgres has no "last id" for tables without a numbered id column
-        if (in_array($table, ['settings', 'stripe_events', 'sessions', 'hits'], true)) { q($sql, array_values($data)); return 0; }
+        if (in_array($table, ['settings', 'stripe_events', 'sessions', 'hits', 'email_templates'], true)) { q($sql, array_values($data)); return 0; }
         return (int) q($sql . ' RETURNING id', array_values($data))->fetchColumn();
     }
     q($sql, array_values($data));

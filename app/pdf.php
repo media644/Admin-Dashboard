@@ -29,6 +29,12 @@ final class Pdf
         $this->page = '';
     }
 
+    /* A piece of text as it's written inside a page's content. */
+    public static function escape(string $s): string
+    {
+        return str_replace(['\\', '(', ')', "\r", "\n"], ['\\\\', '\\(', '\\)', '', ' '], self::enc($s));
+    }
+
     /* Text as Windows-1252, the encoding of the PDF's built in fonts. */
     private static function enc(string $s): string
     {
@@ -54,7 +60,7 @@ final class Pdf
         if ($s === '') return;
         if ($align === 'right') $x -= $this->width($s, $size, $bold);
         elseif ($align === 'center') $x -= $this->width($s, $size, $bold) / 2;
-        $t = str_replace(['\\', '(', ')', "\r", "\n"], ['\\\\', '\\(', '\\)', '', ' '], self::enc($s));
+        $t = self::escape($s);
         $this->page .= sprintf("BT %s rg /%s %.2F Tf %.2F %.2F Td (%s) Tj ET\n",
             self::rgb($rgb), $bold ? 'F2' : 'F1', $size, $x, self::H - $y, $t);
     }

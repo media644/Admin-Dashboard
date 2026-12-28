@@ -1,75 +1,83 @@
 <?php
+/* Overview: what needs doing, what's new, the next shoots and the latest orders. */
 require __DIR__ . '/../app/admin.php';
 $me = require_admin();
 
 $today = now_local()->format('Y-m-d');
 $n = fn(string $sql, array $a = []) => (int) row($sql, $a)['n'];
+$owed = (int) (row("SELECT SUM(total_cents - paid_cents) AS s FROM invoices WHERE status = 'open'")['s'] ?? 0);
+$month = now_local()->modify('first day of this month')->setTime(0, 0)->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+$paid = (int) (row('SELECT SUM(amount_cents) AS s FROM payments WHERE created_at >= ?', [$month])['s'] ?? 0);
+$whole = fn(int $cents) => '$' . number_format((int) round($cents / 100)); // whole dollars fit the tiles
 $stats = [
-    ['Upcoming shoots', $n("SELECT COUNT(*) AS n FROM bookings WHERE day >= ? AND status = 'confirmed'", [$today]), 'bookings.php?when=upcoming&status=confirmed'],
-    ['Need your attention', $n("SELECT COUNT(*) AS n FROM bookings WHERE status = 'pending' AND (total_cents IS NULL OR payment_method <> 'card')"), 'bookings.php?status=pending'],
-    ['Waiting for payment', $n("SELECT COUNT(*) AS n FROM bookings WHERE status IN ('pending','confirmed','completed') AND payment_status IN ('unpaid','pending','overdue','failed') AND payment_method = 'invoice'"), 'bookings.php?pay=open'],
-    ['Overdue invoices', $n("SELECT COUNT(*) AS n FROM invoices WHERE status = 'open' AND due_on < ?", [$today]), 'invoices.php?show=overdue'],
-    ['New inquiries', $n("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'"), 'inquiries.php'],
+    ['Orders waiting for you', $n('SELECT COUNT(*) AS n FROM bookings WHERE ' . NEEDS_OWNER), 'orders.php?show=you'],
+    ['Upcoming shoots', $n("SELECT COUNT(*) AS n FROM bookings WHERE day >= ? AND status = 'confirmed'", [$today]), 'bookings.php'],
+    ['New messages', $n("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'"), 'inquiries.php'],
+    ['Agreements to sign', $n("SELECT COUNT(*) AS n FROM agreements a JOIN bookings b ON b.id = a.booking_id WHERE a.status IN ('sent', 'viewed', 'client_signed') AND b.status <> 'cancelled'"), 'orders.php?show=sign'],
+    ['Still owed on invoices', $whole($owed), 'invoices.php?show=owed'],
+    ['Received this month', $whole($paid), 'payments.php'],
 ];
-$upcoming = rows("SELECT * FROM bookings WHERE day >= ? AND status IN ('pending','confirmed') ORDER BY day, start_time LIMIT 12", [$today]);
+$upcoming = rows("SELECT * FROM bookings WHERE day >= ? AND status IN ('pending','confirmed') ORDER BY day, start_time LIMIT 6", [$today]);
 $recent = rows('SELECT * FROM bookings ORDER BY id DESC LIMIT 8');
-$paid30 = (int) (row('SELECT SUM(amount_cents) AS s FROM payments WHERE created_at >= ?', [gmdate('Y-m-d H:i:s', time() - 30 * 86400)])['s'] ?? 0);
+$news = rows('SELECT * FROM alerts WHERE read_at IS NULL ORDER BY id DESC LIMIT 6');
 
-admin_head('Dashboard', 'index');
+admin_head('Overview', 'index');
 ?>
 <div class="page-head">
   <h1>Hello<?= $me['name'] ? ', ' . h(first_name($me['name'])) : '' ?></h1>
-  <p class="muted"><?= h(now_local()->format('l, F j')) ?>. Paid in the last 30 days: <strong><?= money($paid30) ?></strong></p>
+  <p class="muted"><?= h(now_local()->format('l, F j')) ?></p>
 </div>
-<?php if (!stripe_on() || (string) cfg('MAIL_TRANSPORT', 'log') === 'log'): ?>
+<?php if (!stripe_on()): ?>
   <div class="card notice">
-    <h2>Finish setting up</h2>
-    <ul>
-      <?php if (!stripe_on()): ?><li>Online card payment is off until the Stripe key is added. Customers can still book: their invoice is made and emailed by itself, and you record payments on the booking.</li><?php endif; ?>
-      <?php if ((string) cfg('MAIL_TRANSPORT', 'log') === 'log'): ?><li>Emails are only being saved on the server, not sent. Add the email settings to send them.</li><?php endif; ?>
-    </ul>
+    <h2>Online payment is off</h2>
+    <p>Card and bank payments start working once the Stripe keys are added. Until then customers can still order: their invoice is made and emailed by itself, and you record payments on the order.</p>
     <a class="text-link" href="settings.php">Open settings</a>
   </div>
 <?php endif; ?>
 <ul class="stats">
   <?php foreach ($stats as [$label, $count, $href]): ?>
-    <li><a href="<?= h($href) ?>"><strong><?= $count ?></strong><span><?= h($label) ?></span></a></li>
+    <li><a href="<?= h($href) ?>"><strong><?= h((string) $count) ?></strong><span><?= h($label) ?></span></a></li>
   <?php endforeach; ?>
 </ul>
+<div class="split">
+  <section class="card">
+    <div class="card-head"><h2>Coming up</h2><a class="text-link" href="bookings.php">All bookings</a></div>
+    <?php if (!$upcoming): ?><p class="muted">No shoots booked yet.</p><?php else: ?>
+    <ul class="agenda">
+      <?php foreach ($upcoming as $b): $d = DateTimeImmutable::createFromFormat('!Y-m-d', $b['day']); ?>
+        <li><a href="booking.php?id=<?= (int) $b['id'] ?>">
+          <span class="agenda-day"><strong><?= h($d->format('j')) ?></strong><?= h($d->format('M')) ?></span>
+          <span class="agenda-what"><strong><?= h($b['service_name']) ?></strong><span class="muted"><?= h($d->format('l')) ?>, <?= h(nice_time($b['start_time'])) ?>. <?= h($b['name']) ?>, <?= h($b['city']) ?></span></span>
+          <span class="agenda-state"><?= badge($b['status'], $b['status'] === 'pending' ? 'Not confirmed' : null) ?> <?= badge($b['payment_status']) ?></span></a></li>
+      <?php endforeach; ?>
+    </ul>
+    <?php endif; ?>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>What's new</h2><a class="text-link" href="notifications.php">All notifications</a></div>
+    <?php if (!$news): ?><p class="muted">You're up to date.</p><?php else: ?>
+    <ul class="alerts">
+      <?php foreach ($news as $a): ?>
+        <li class="is-new"><a href="notifications.php?open=<?= (int) $a['id'] ?>"><strong><?= h($a['title']) ?></strong><time><?= h(local_stamp($a['created_at'])) ?></time></a></li>
+      <?php endforeach; ?>
+    </ul>
+    <?php endif; ?>
+  </section>
+</div>
 <section class="card">
-  <div class="card-head"><h2>Coming up</h2><a class="text-link" href="bookings.php?when=upcoming">All upcoming</a></div>
-  <?php if (!$upcoming): ?><p class="muted">No shoots booked yet.</p><?php else: ?>
+  <div class="card-head"><h2>Latest orders</h2><a class="text-link" href="orders.php">All orders</a></div>
+  <?php if (!$recent): ?><p class="muted">Orders from the website show up here.</p><?php else: ?>
   <div class="table-wrap"><table>
-    <thead><tr><th>When</th><th>Service</th><th>Customer</th><th>Where</th><th>Status</th><th>Payment</th></tr></thead>
-    <tbody>
-    <?php foreach ($upcoming as $b): ?>
-      <tr>
-        <td><a href="booking.php?id=<?= (int) $b['id'] ?>"><?= h(short_date($b['day'])) ?><br><span class="muted"><?= h(nice_time($b['start_time'])) ?></span></a></td>
-        <td><?= h($b['service_name']) ?><br><span class="muted"><?= h($b['package_name'] ?? '') ?></span></td>
-        <td><?= h($b['name']) ?><br><span class="muted"><?= h($b['phone']) ?></span></td>
-        <td><?= h($b['city']) ?><br><span class="muted"><?= h($b['area_name']) ?></span></td>
-        <td><?= badge($b['status']) ?></td>
-        <td><?= badge($b['payment_status']) ?></td>
-      </tr>
-    <?php endforeach; ?>
-    </tbody>
-  </table></div>
-  <?php endif; ?>
-</section>
-<section class="card">
-  <div class="card-head"><h2>Latest bookings</h2><a class="text-link" href="bookings.php">All bookings</a></div>
-  <?php if (!$recent): ?><p class="muted">Bookings from the website show up here.</p><?php else: ?>
-  <div class="table-wrap"><table>
-    <thead><tr><th>Booking</th><th>Booked</th><th>Customer</th><th>Shoot</th><th>Total</th><th>Status</th></tr></thead>
+    <thead><tr><th>Order</th><th>Ordered</th><th>Customer</th><th>Service</th><th class="num">Total</th><th>Status</th></tr></thead>
     <tbody>
     <?php foreach ($recent as $b): ?>
       <tr>
         <td><a href="booking.php?id=<?= (int) $b['id'] ?>"><?= h($b['ref']) ?></a></td>
         <td><?= h(local_stamp($b['created_at'])) ?></td>
         <td><?= h($b['name']) ?></td>
-        <td><?= h(short_date($b['day'])) ?></td>
-        <td><?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'])) ?></td>
-        <td><?= badge($b['status']) ?> <?= badge($b['payment_status']) ?></td>
+        <td><?= h($b['service_name']) ?></td>
+        <td class="num"><?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'])) ?></td>
+        <td><?= stage_badge($b) ?></td>
       </tr>
     <?php endforeach; ?>
     </tbody>

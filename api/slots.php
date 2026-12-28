@@ -15,7 +15,7 @@ if (!empty($_GET['package'])) {
 }
 
 $month = (string) ($_GET['month'] ?? '') ?: now_local()->format('Y-m');
-if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) fail('Pick a month.', 422);
+if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) fail('Choose a month.', 422);
 $thisMonth = now_local()->format('Y-m');
 $last = now_local()->modify('+' . max(1, (int) setting('window_days', '90')) . ' days')->format('Y-m');
 $days = ($month < $thisMonth || $month > $last) ? [] : open_month($month, max(30, $duration));

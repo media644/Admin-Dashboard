@@ -1,0 +1,20 @@
+# Runs what is due in the booking system every 5 minutes: booking reminders 24 hours and
+# 1 hour before a shoot, invoice reminders, agreements to sign, late invoices and
+# transfers, and failed emails again.
+# GitHub may start a run a few minutes late, and stops the schedule after 60 days without
+# a change in this repository (it can be turned on again under Actions).
+name: Booking reminders
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: reminders
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Run what is due
+        run: curl --fail --silent --show-error --max-time 60 --retry 2 https://complete-drone-imagery-admin.vercel.app/api/cron.php

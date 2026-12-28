@@ -71,53 +71,132 @@ function money_input(?int $cents): string
     return $cents % 100 ? number_format($cents / 100, 2, '.', '') : (string) intdiv($cents, 100);
 }
 
-function badge(string $value): string
+function badge(string $value, ?string $label = null): string
 {
     $labels = [
-        'pending' => 'Pending', 'confirmed' => 'Confirmed', 'completed' => 'Completed', 'cancelled' => 'Cancelled',
-        'unpaid' => 'Unpaid', 'overdue' => 'Overdue', 'paid' => 'Paid', 'refunded' => 'Refunded', 'failed' => 'Payment failed',
+        'confirmed' => 'Confirmed', 'completed' => 'Completed', 'cancelled' => 'Cancelled',
         'open' => 'Due', 'void' => 'Replaced',
-        'new' => 'New', 'replied' => 'Replied', 'archived' => 'Archived',
-    ];
-    return '<span class="badge badge-' . h($value) . '">' . h($labels[$value] ?? $value) . '</span>';
+    ] + PAY_LABELS + INQUIRY_STATUSES + RUN_STATUSES + INVOICE_STATUSES;
+    return '<span class="badge badge-' . h($value) . '">' . h($label ?? $labels[$value] ?? $value) . '</span>';
 }
 
+/* The order status, worked out now (the saved one follows within minutes). */
+function stage_badge(array $b): string
+{
+    $s = order_stage($b);
+    return badge('stage-' . $s, ORDER_STAGES[$s]);
+}
+
+/* What SignWell last said about an order's agreement. */
+function agreement_badge(array $b, ?array $a = null): string
+{
+    [$status, $label] = agreement_state($b, $a);
+    return badge('agreement-' . $status, $label);
+}
+
+/* Small line drawings for the menu. */
+function icon(string $name): string
+{
+    static $paths = [
+        'index' => '<path d="M4 11.5 12 5l8 6.5V20h-5.5v-5h-5v5H4z"/>',
+        'orders' => '<path d="M6 8h12l1 12H5zM9 8V6.5a3 3 0 0 1 6 0V8"/>',
+        'bookings' => '<path d="M5 6h14v14H5zM5 10.5h14M9 3.5V7m6-3.5V7"/>',
+        'inquiries' => '<path d="M4 6h16v11H11l-4 3.5V17H4z"/>',
+        'invoices' => '<path d="M7 4h7l4 4v12H7zM14 4v4h4M10 12.5h5M10 16h5"/>',
+        'payments' => '<path d="M4 7h16v11H4zM4 10.5h16M7.5 14.5H11"/>',
+        'documents' => '<path d="M4 7V5.5h5.5L11 7h9v12H4z"/>',
+        'automations' => '<path d="M13 3.5 5.5 13.5H11l-1 7 8-10.5h-5.5z"/>',
+        'notifications' => '<path d="M7 16.5v-6a5 5 0 0 1 10 0v6l1.5 1.5h-13zM10.5 20.5h3"/>',
+        'settings' => '<path d="M5 8h8m4 0h2M5 16h2m4 0h8"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>',
+        'services' => '<path d="M4 8h3.5L9 6h6l1.5 2H20v11H4z"/><circle cx="12" cy="13" r="3"/>',
+        'areas' => '<path d="M12 20.5c4-4.3 6-7.4 6-10a6 6 0 1 0-12 0c0 2.6 2 5.7 6 10z"/><circle cx="12" cy="10.5" r="2"/>',
+        'hours' => '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+        'content' => '<path d="M5 7V5h14v2M12 5v14m-3 0h6"/>',
+        'site' => '<path d="M10 6H5v13h13v-5M13 5h6v6m0-6-8 8"/>',
+        'logout' => '<path d="M13 5H5v14h8M10 12h10m-3.5-3.5L20 12l-3.5 3.5"/>',
+        'menu' => '<path d="M4 7h16M4 12h16M4 17h16"/>',
+        'close' => '<path d="m6 6 12 12M18 6 6 18"/>',
+    ];
+    return '<svg class="ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($paths[$name] ?? '') . '</svg>';
+}
+
+const ADMIN_MENU = [
+    '' => [
+        'index' => 'Overview', 'orders' => 'Orders', 'bookings' => 'Bookings', 'inquiries' => 'Contacts / Inquiries', 'invoices' => 'Invoices',
+        'payments' => 'Payments', 'documents' => 'Documents', 'automations' => 'Automations', 'notifications' => 'Notifications', 'settings' => 'Settings',
+    ],
+    'Website' => ['services' => 'Services and prices', 'areas' => 'Areas and travel', 'hours' => 'Hours', 'content' => 'Website text'],
+];
+
+/* Orders where the next step is the owner's: a price to confirm or a Net 30 answer. */
+const NEEDS_OWNER = "status IN ('pending', 'confirmed') AND (total_cents IS NULL OR terms_status = 'requested')";
+
+/* What waits for someone, shown next to the menu's items: [number, what it means]. */
+function menu_counts(): array
+{
+    $n = fn(string $sql) => (int) row($sql)['n'];
+    return [
+        'orders' => [$n('SELECT COUNT(*) AS n FROM bookings WHERE ' . NEEDS_OWNER), 'waiting for you'],
+        'inquiries' => [$n("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'"), 'new'],
+        'invoices' => [$n("SELECT COUNT(*) AS n FROM bookings WHERE payment_status = 'overdue' AND status <> 'cancelled'"), 'overdue'],
+        'payments' => [$n("SELECT COUNT(*) AS n FROM bookings WHERE payment_status IN ('failed', 'expired', 'disputed') AND status <> 'cancelled'"), 'to look at'],
+        'automations' => [$n("SELECT COUNT(*) AS n FROM automation_runs WHERE status = 'failed' AND updated_at >= '" . gmdate('Y-m-d H:i:s', time() - 14 * 86400) . "'"), 'failed'],
+        'notifications' => [alerts_unread(), 'unread'],
+    ];
+}
+
+/* Starts a page: the menu on the left, the page's content on the right. On phones the
+   menu slides in from the left. */
 function admin_head(string $title, string $nav = ''): void
 {
     $me = admin();
-    $items = [
-        'index' => 'Dashboard', 'bookings' => 'Bookings', 'invoices' => 'Invoices', 'inquiries' => 'Inquiries', 'services' => 'Services and prices',
-        'areas' => 'Areas and travel', 'hours' => 'Hours', 'content' => 'Website text', 'documents' => 'Documents', 'notifications' => 'Notifications', 'settings' => 'Settings',
-    ];
-    if ($me) { sync_overdue(); release_stale_card_holds(); }
-    $newInq = $me ? (int) row("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'")['n'] : 0;
-    $late = $me ? (int) row("SELECT COUNT(*) AS n FROM bookings WHERE payment_status = 'overdue' AND status <> 'cancelled'")['n'] : 0;
-    $failedMail = $me ? (int) row("SELECT COUNT(*) AS n FROM email_log WHERE status = 'failed'")['n'] : 0;
+    if ($me) { sync_overdue(); release_stale_holds(); run_due_jobs_later(); }
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' | Admin</title>'
-        . '<link rel="icon" href="img/favicon.png"><link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script></head><body>';
+        . '<link rel="icon" href="img/favicon.png"><link rel="stylesheet" href="admin.css?v=8"><script src="admin.js?v=8" defer></script></head><body' . ($me ? ' class="app"' : '') . '>';
     if ($me) {
-        echo '<header class="top"><a class="brand" href="index.php"><img src="img/favicon.png" alt="" width="32" height="32"><span>' . h(setting('business_name', 'Admin')) . '</span></a>'
-            . '<button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav" data-menu>Menu</button>'
-            . '<nav id="nav" class="nav" aria-label="Admin"><ul>';
-        foreach ($items as $key => $label) {
-            $count = $key === 'inquiries' && $newInq ? ' <span class="count">' . $newInq . '</span>'
-                : ($key === 'invoices' && $late ? ' <span class="count" title="Overdue">' . $late . '</span>'
-                : ($key === 'notifications' && $failedMail ? ' <span class="count" title="Emails that failed">' . $failedMail . '</span>' : ''));
-            echo '<li><a href="' . $key . '.php"' . ($nav === $key ? ' aria-current="page"' : '') . '>' . h($label) . $count . '</a></li>';
+        $counts = menu_counts();
+        $waiting = array_sum(array_column($counts, 0));
+        $brand = '<img src="img/favicon.png" alt="" width="34" height="34"><span>' . h(setting('business_name', 'Admin')) . '</span>';
+        echo '<a class="skip" href="#main">Skip to the page</a>'
+            . '<header class="bar"><button class="icon-btn" type="button" aria-expanded="false" aria-controls="side" data-menu>' . icon('menu') . '<span class="visually-hidden">Open the menu' . ($waiting ? ', ' . $waiting . ' things waiting' : '') . '</span>'
+            . ($waiting ? '<span class="dot" aria-hidden="true"></span>' : '') . '</button><a class="brand" href="index.php">' . $brand . '</a></header>'
+            . '<div class="scrim" data-menu-close></div>'
+            . '<aside class="side" id="side"><div class="side-head"><a class="brand" href="index.php">' . $brand . '</a>'
+            . '<button class="icon-btn side-close" type="button" data-menu-close>' . icon('close') . '<span class="visually-hidden">Close the menu</span></button></div><nav aria-label="Admin">';
+        foreach (ADMIN_MENU as $group => $items) {
+            if ($group !== '') echo '<p class="side-label" id="menu-' . strtolower($group) . '">' . h($group) . '</p>';
+            echo '<ul' . ($group !== '' ? ' aria-labelledby="menu-' . strtolower($group) . '"' : '') . '>';
+            foreach ($items as $key => $label) {
+                [$count, $means] = $counts[$key] ?? [0, ''];
+                echo '<li><a href="' . $key . '.php"' . ($nav === $key ? ' aria-current="page"' : '') . '>' . icon($key) . '<span>' . h($label) . '</span>'
+                    . ($count ? '<span class="count">' . $count . '<span class="visually-hidden"> ' . $means . '</span></span>' : '') . '</a></li>';
+            }
+            echo '</ul>';
         }
-        echo '</ul><ul class="nav-end"><li><a href="' . h(site_url('index.html')) . '" target="_blank" rel="noopener">View site</a></li>'
-            . '<li><form method="post" action="logout.php">' . csrf_field() . '<button type="submit" class="linkish">Log out</button></form></li></ul></nav></header>';
+        echo '</nav><ul class="side-end"><li><a href="' . h(site_url('index.html')) . '" target="_blank" rel="noopener">' . icon('site') . '<span>View site</span></a></li>'
+            . '<li><form method="post" action="logout.php">' . csrf_field() . '<button type="submit">' . icon('logout') . '<span>Log out</span></button></form></li></ul></aside>';
     }
-    echo '<main class="main">';
-    if (stripe_on() && stripe_test_mode() && $me) echo '<p class="banner">Stripe is in test mode: payments here are not real.</p>';
-    if ($me && $nav !== 'notifications' && !mail_status()['ready']) echo '<p class="banner">Emails aren\'t being sent yet, so you and your customers won\'t get them. <a href="notifications.php">See what\'s needed</a></p>';
-    foreach (take_flashes() as [$kind, $msg]) echo '<p class="flash flash-' . h($kind) . '" role="status">' . h($msg) . '</p>';
+    echo '<main class="main" id="main" tabindex="-1">';
+    if (((stripe_on() && stripe_test_mode()) || (paypal_on() && !paypal_live())) && $me) echo '<p class="banner">Online payments are in test mode: payments here are not real.</p>';
+    if ($me && $nav !== 'notifications' && !mail_status()['ready']) echo '<p class="banner">Emails aren\'t being sent yet, so you and your customers won\'t get them. <a href="notifications.php?view=email">See what\'s needed</a></p>';
+    foreach (take_flashes() as [$kind, $msg]) echo '<p class="flash flash-' . h($kind) . '" role="' . ($kind === 'error' ? 'alert' : 'status') . '">' . h($msg) . '</p>';
 }
 
 function admin_foot(): void
 {
     echo '</main></body></html>';
+}
+
+/* Links that filter a list: ['' => 'All', 'paid' => 'Paid'] kept in ?$key=. */
+function filter_tabs(string $page, string $key, string $now, array $options, array $keep = []): string
+{
+    $out = '<nav class="log-filter" aria-label="Show">';
+    foreach ($options as $k => $label) {
+        $query = http_build_query(array_filter([$key => $k] + $keep, fn($v) => $v !== ''));
+        $out .= '<a href="' . h($page . ($query !== '' ? '?' . $query : '')) . '"' . ((string) $k === $now ? ' aria-current="page"' : '') . '>' . h($label) . '</a>';
+    }
+    return $out . '</nav>';
 }
 
 /* <input> helper for the common case */
@@ -163,4 +242,48 @@ function local_stamp(?string $utc): string
     if (!$utc) return '';
     $d = new DateTimeImmutable($utc, new DateTimeZone('UTC'));
     return $d->setTimezone(business_tz())->format('M j, Y g:i A');
+}
+
+/* ---------- the automations' log ---------- */
+/* May the owner try this one again from the log? An agreement is sent again on its order,
+   where it's clear whether SignWell already has one. */
+function run_can_retry(array $r): bool
+{
+    return $r['status'] === 'failed' && $r['automation'] !== 'agreement_send' && ($r['email_id'] || run_handler($r['automation']) !== null);
+}
+
+/* Rows of automation_runs as a table. Each row also has mail_status, mail_kind and
+   recipient (email_log), and for $all the names of the order, contact and invoice. */
+function runs_table(array $list, bool $all, string $back = ''): string
+{
+    $mail = ['sent' => 'Sent', 'saved' => 'Saved, not sent', 'failed' => 'Failed', 'sending' => 'Sending'];
+    $out = '<div class="table-wrap"><table class="log runs"><thead><tr><th>When</th><th>Automation</th>' . ($all ? '<th>For</th>' : '') . '<th>Status</th><th>Email</th></tr></thead><tbody>';
+    foreach ($list as $r) {
+        $name = AUTOMATIONS[$r['automation']]['name'] ?? $r['automation'];
+        $planned = $r['status'] === 'pending';
+        $waits = str_starts_with((string) $r['detail'], 'Waiting.');
+        $out .= '<tr><td>' . h(local_stamp($planned && !$waits ? $r['due_at'] : ($r['finished_at'] ?: $r['created_at']))) . ($planned && !$waits ? '<br><span class="muted">planned</span>' : '') . '</td>'
+            . '<td><strong>' . h($name) . '</strong><br><span class="muted">' . h((string) $r['trigger_text']) . '</span></td>';
+        if ($all) {
+            $who = $r['booking_name'] ?: ($r['contact_name'] ?: '');
+            $out .= '<td>' . ($r['ref'] ? '<a class="ref-link" href="booking.php?id=' . (int) $r['booking_id'] . '">' . h($r['ref']) . '</a><br>' : '')
+                . ($r['contact_id'] ? '<a class="text-link" href="inquiries.php?contact=' . (int) $r['contact_id'] . '">' . h($who) . '</a>' : h($who))
+                . ($r['number'] ? '<br><span class="muted ref-link">' . h($r['number']) . '</span>' : '') . '</td>';
+        }
+        $out .= '<td>' . badge('run-' . $r['status'], RUN_STATUSES[$r['status']] ?? $r['status']);
+        if ($r['detail'] !== null && $r['automation'] !== 'payment_failed') $out .= '<br><span class="muted">' . h($r['detail']) . '</span>';
+        if ($r['error']) $out .= '<br><span class="log-error">' . h($r['error']) . '</span>';
+        if ((int) $r['attempts'] > 1) $out .= '<br><span class="muted">' . (int) $r['attempts'] . ' tries</span>';
+        if (run_can_retry($r)) {
+            $out .= '<form method="post" action="automations.php?view=log">' . csrf_field() . '<input type="hidden" name="action" value="retry"><input type="hidden" name="id" value="' . (int) $r['id'] . '">'
+                . '<input type="hidden" name="back" value="' . h($back) . '"><button class="linkish nowrap" type="submit">Try again</button></form>';
+        } elseif ($r['status'] === 'failed' && $r['automation'] === 'agreement_send' && $all && $r['booking_id']) {
+            $out .= '<br><a class="text-link" href="booking.php?id=' . (int) $r['booking_id'] . '#agreement">Send it again on the order</a>';
+        }
+        $out .= '</td><td>';
+        if ($r['mail_status']) $out .= h($mail[$r['mail_status']] ?? $r['mail_status']) . '<br><span class="muted">' . h($r['mail_kind'] === 'customer' ? (string) $r['recipient'] : 'to you') . '</span>';
+        elseif ($r['automation'] === 'agreement_send' && $r['status'] === 'successful') $out .= 'Sent by SignWell';
+        $out .= '</td></tr>';
+    }
+    return $out . '</tbody></table></div>';
 }

@@ -1,6 +1,8 @@
 <?php
-/* Alerts to the business: one email for each important thing that happens on the
-   website or in the dashboard. Every alert goes through notify_admin(), which
+/* Alerts to the business: one for each important thing that happens on the website or in
+   the dashboard. Each is kept on the dashboard's Notifications page and emailed. Every
+   alert goes through notify_admin(), which
+     - saves it for the dashboard first, even when its email is off or can't be sent
      - skips alert types switched off in Notification settings (admin/notifications.php)
      - sends to the addresses saved there (setting notify_email, comma separated)
      - never sends the same event twice (each alert has a key, kept in email_log)
@@ -11,11 +13,13 @@ defined('CDI') || exit;
 /* Alert types: key => [name in settings, what it covers, short label on the email]. */
 const NOTIFY_TYPES = [
     'website' => [
-        'booking_new' => ['New booking, order or invoice request', 'A customer books a shoot on the website: paid by card, paying by invoice, or with a price to confirm.', 'New booking'],
-        'payment_online' => ['Online payment received', 'A card payment made on the website goes through, in full or in part.', 'Payment received'],
-        'payment_problem' => ['Payment failed or refunded', 'A card or bank payment fails, a refund is made in Stripe, or money arrives for a cancelled booking.', 'Payment problem'],
-        'booking_cancelled' => ['Booking cancelled on the website', 'A booking is cancelled because the card payment was never finished or the time was taken.', 'Booking cancelled'],
+        'booking_new' => ['New order or booking', 'A customer places an order on the website, however they pay, or with a price to confirm or a Net 30 request.', 'New order'],
+        'booking_reminder' => ['Booking reminders', 'A shoot starts in 24 hours, and again 1 hour before.', 'Reminder'],
+        'payment_online' => ['Online payment received', 'A payment made on the website goes through, in full, a deposit or part.', 'Payment received'],
+        'payment_problem' => ['Payment failed, late, refunded or disputed', 'A payment fails, a transfer doesn\'t arrive, money is refunded or disputed, or money arrives for a cancelled booking.', 'Payment problem'],
+        'booking_cancelled' => ['Booking cancelled on the website', 'A booking is cancelled because its payment was never finished or the time was taken.', 'Booking cancelled'],
         'invoice_overdue' => ['Invoice overdue', 'An unpaid invoice passes its due date.', 'Invoice overdue'],
+        'agreement' => ['Agreement signed, declined or expired', 'A customer\'s agreement is signed, declined or expired, or couldn\'t be sent.', 'Agreement'],
         'contact' => ['Contact form message', 'Someone sends a message through the contact form.', 'Contact form'],
     ],
     'dashboard' => [
@@ -54,15 +58,24 @@ function notify_stamp(?DateTimeImmutable $at = null): string
 
 /* Sends one alert. $key names the event (the same key is never emailed twice). Returns
    true when it was sent, or was sent before. */
-function notify_admin(string $type, string $key, string $subject, string $title, array $paras, array $rows = [], ?array $button = null, ?int $booking_id = null, ?string $reply_to = null): bool
+function notify_admin(string $type, string $key, string $subject, string $title, array $paras, array $rows = [], ?array $button = null, ?int $booking_id = null, ?string $reply_to = null, array $refs = []): bool
 {
     try {
         $types = notify_types();
-        if (!isset($types[$type]) || !notify_enabled($type)) return false;
+        if (!isset($types[$type])) return false;
+        // what the website does by itself is also in the automations' log
+        $log = function (string $status, string $detail = '', string $error = '', int $email = 0) use ($type, $key, $booking_id, $refs): void {
+            if (!isset(AUTOMATIONS['alert_' . $type])) return;
+            run_note('alert_' . $type, $key, $refs + ($booking_id ? ['booking' => booking_by_id($booking_id)] : []), $status, $detail, $error, $email);
+        };
+        $button = $button ?? ['Open the dashboard', app_url('admin/')];
+        alert_save($type, $key, $title, $paras, $button[1], $booking_id);
+        if (!notify_enabled($type)) { $log('skipped', 'Switched off. It\'s still on the Notifications page.'); return false; }
         $to = notify_recipients();
-        if (!$to) return false;
+        if (!$to) { $log('failed', '', 'No address for alerts is set on the Notifications page.'); return false; }
         $stamp = notify_stamp();
-        $rows = ['Date and time' => $stamp] + $rows;
+        // a reminder already names the shoot's own date and time; a second one would confuse
+        if ($type !== 'booking_reminder') $rows = ['Date and time' => $stamp] + $rows;
         $o = [
             'label' => $types[$type][2],
             'stamp' => '',
@@ -70,14 +83,42 @@ function notify_admin(string $type, string $key, string $subject, string $title,
             'note' => 'You get this alert because this address is set to receive website notifications. Choose which alerts you get in '
                 . '<a href="' . h(app_url('admin/notifications.php')) . '" style="color:#000">Notification settings</a>.',
         ];
-        $button = $button ?? ['Open the dashboard', app_url('admin/')];
-        return send_mail(implode(', ', $to), $subject, email_text($title, $paras, $rows, $button, [], $o), email_html($title, $paras, $rows, $button, [], $o),
+        mail_last_id(0);
+        $ok = send_mail(implode(', ', $to), $subject, email_text($title, $paras, $rows, $button, [], $o), email_html($title, $paras, $rows, $button, [], $o),
             $reply_to, [], ['kind' => 'alert', 'type' => $type, 'key' => 'alert:' . $key, 'booking_id' => $booking_id]);
+        $mail = mail_last_id();
+        $log($ok ? 'successful' : 'failed', '', $ok ? '' : (string) (row('SELECT error FROM email_log WHERE id = ?', [$mail])['error'] ?? 'The email wasn\'t sent.'), $mail);
+        return $ok;
     } catch (Throwable $e) {
         error_log('Alert ' . $type . ' failed: ' . $e->getMessage());
         return false;
     }
 }
+
+/* Keeps an alert for the dashboard, once per event. */
+function alert_save(string $type, string $key, string $title, array $paras, string $link, ?int $booking_id): void
+{
+    try {
+        $key = mb_substr($key, 0, 190);
+        if (row('SELECT id FROM alerts WHERE dedupe_key = ?', [$key])) return;
+        $admin = app_url('admin/');
+        insert('alerts', [
+            'type' => $type,
+            'dedupe_key' => $key,
+            'title' => mb_substr($title, 0, 300),
+            'body' => html_entity_decode(strip_tags(implode("\n", array_map('strval', $paras))), ENT_QUOTES, 'UTF-8'),
+            'link' => str_starts_with($link, $admin) ? mb_substr(substr($link, strlen($admin)), 0, 300) : null,
+            'booking_id' => $booking_id,
+            'created_at' => now_utc(),
+            // what someone did in the dashboard is history, not news
+            'read_at' => isset(NOTIFY_TYPES['dashboard'][$type]) ? now_utc() : null,
+        ]);
+    } catch (Throwable $e) {
+        error_log('Dashboard alert not saved: ' . $e->getMessage());
+    }
+}
+
+function alerts_unread(): int { return (int) row('SELECT COUNT(*) AS n FROM alerts WHERE read_at IS NULL')['n']; }
 
 /* An alert about one booking, with its details and a link to it in the dashboard. */
 function notify_booking_alert(string $type, string $key, array $b, string $subject, string $title, array $paras, array $extra_rows = []): bool
@@ -150,7 +191,7 @@ function change_value(string $k, $v): string
     if ($v === null || $v === '') return 'empty';
     if (str_ends_with($k, '_cents')) return money((int) $v);
     if ($k === 'tiers') return implode(', ', array_map(fn($x) => $x === '' ? 'to confirm' : money((int) $x), explode(',', (string) $v)));
-    if (in_array($k, ['active', 'dark', 'allow_card', 'allow_invoice'], true)) return (string) $v === '1' ? 'on' : 'off';
+    if ((in_array($k, ['active', 'dark', 'stripe_tax'], true) || str_starts_with($k, 'allow_'))) return (string) $v === '1' ? 'on' : 'off';
     $s = preg_replace('/\s*\n\s*/', ', ', trim((string) $v));
     return mb_strlen($s) > 90 ? mb_substr($s, 0, 87) . '...' : $s;
 }
