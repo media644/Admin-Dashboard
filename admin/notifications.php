@@ -1,6 +1,7 @@
 <?php
-/* Email alerts: who gets them, which ones are on, a test email, and the log of every
-   email the system sent, with failed ones to send again. */
+/* Notifications: what happened on the website and in the dashboard (every alert is kept
+   here, also when its email is off or failed), and with ?view=email who gets the emails,
+   which ones are on, a test, and the log of every email, with failed ones to send again. */
 require __DIR__ . '/../app/admin.php';
 $me = require_admin();
 $who = admin_who($me);
@@ -8,10 +9,50 @@ $who = admin_who($me);
 const FAILED_SQL = "(status = 'failed' OR (status = 'sending' AND updated_at < ?))";
 function stuck_before(): string { return gmdate('Y-m-d H:i:s', time() - 600); }
 
+// open one: it counts as read, then its order or message opens
+if (isset($_GET['open'])) {
+    $a = row('SELECT * FROM alerts WHERE id = ?', [(int) $_GET['open']]);
+    if ($a && !$a['read_at']) update('alerts', (int) $a['id'], ['read_at' => now_utc()]);
+    redirect($a && preg_match('/^[a-z-]+\.php([?#][^\s]*)?$/', (string) $a['link']) ? $a['link'] : 'notifications.php');
+}
+$view = ($_GET['view'] ?? '') === 'email' ? 'email' : '';
+
 if (is_post()) {
+    if (($_POST['action'] ?? '') === 'read_all') {
+        q('UPDATE alerts SET read_at = ? WHERE read_at IS NULL', [now_utc()]);
+        flash('All marked as read.');
+        redirect('notifications.php');
+    }
     try {
         $action = (string) ($_POST['action'] ?? '');
-        if ($action === 'recipients') {
+        if ($action === 'smtp_pass') {
+            if ((string) cfg('MAIL_TRANSPORT', 'log') !== 'smtp') throw new InvalidArgumentException('Emails aren\'t set to go through a mail server (MAIL_TRANSPORT), so there is no password to save.');
+            if (smtp_pass_source() === 'env') throw new InvalidArgumentException('The password is already set in the hosting environment (SMTP_PASS), which is used instead.');
+            $pass = trim((string) ($_POST['smtp_pass'] ?? ''));
+            unset($_POST['smtp_pass']);
+            // Google shows app passwords in four groups of four letters
+            if (preg_match('/(^|\.)(gmail|google|googlemail)\.com$/i', (string) cfg('SMTP_HOST', ''))) $pass = preg_replace('/\s+/', '', $pass);
+            if ($pass === '') throw new InvalidArgumentException('Paste the app password first.');
+            if (strlen($pass) > 200) throw new InvalidArgumentException('That is too long to be an app password.');
+            try {
+                smtp_login_test($pass);
+            } catch (Throwable $e) {
+                throw new InvalidArgumentException('Not saved. ' . $e->getMessage());
+            }
+            save_setting('smtp_pass_enc', smtp_pass_lock($pass));
+            save_setting('smtp_pass_saved', json_encode(['at' => now_utc(), 'by' => $who]));
+            $pass = '';
+            notify_admin_change('admin_account', 'Email password saved', 'The email password was saved', $who,
+                ['Email password: saved after a successful sign in to ' . cfg('SMTP_USER', '')], 'notifications.php?view=email');
+            $failed = (int) row('SELECT COUNT(*) AS n FROM email_log WHERE ' . FAILED_SQL, [stuck_before()])['n'];
+            flash('The email account accepted the password and it\'s saved. Emails send from now on.'
+                . ($failed ? ' Use "Send failed emails again" below for the ' . $failed . ' that failed before.' : ''));
+        } elseif ($action === 'smtp_pass_remove') {
+            if (smtp_pass_stored() === '') throw new InvalidArgumentException('No email password is saved here.');
+            save_setting('smtp_pass_enc', '');
+            save_setting('smtp_pass_saved', '');
+            flash('The saved email password was removed. Emails stop sending until a new one is added.');
+        } elseif ($action === 'recipients') {
             $raw = (string) ($_POST['recipients'] ?? '');
             $bad = [];
             foreach (preg_split('/[\s,;]+/', strtolower($raw), -1, PREG_SPLIT_NO_EMPTY) as $e) if (!valid_email($e)) $bad[] = $e;
@@ -22,7 +63,7 @@ if (is_post()) {
             $old = implode(', ', notify_recipients());
             save_setting('notify_email', implode(', ', $list));
             if ($old !== implode(', ', $list)) {
-                notify_admin_change('admin_account', 'Alert recipients changed', 'Who gets email alerts changed', $who, ['Before: ' . $old, 'Now: ' . implode(', ', $list)], 'notifications.php');
+                notify_admin_change('admin_account', 'Alert recipients changed', 'Who gets email alerts changed', $who, ['Before: ' . $old, 'Now: ' . implode(', ', $list)], 'notifications.php?view=email');
             }
             flash('Saved. Alerts go to ' . implode(', ', $list) . '.');
         } elseif ($action === 'types') {
@@ -34,7 +75,7 @@ if (is_post()) {
             }
             // read the new choices, so turning "Logins and settings" off is respected now
             if ($what && setting_now('notify_on_admin_account', '1') !== '0') {
-                notify_admin_change('admin_account', 'Alert choices changed', 'Which email alerts are on changed', $who, $what, 'notifications.php');
+                notify_admin_change('admin_account', 'Alert choices changed', 'Which email alerts are on changed', $who, $what, 'notifications.php?view=email');
             }
             flash($what ? 'Saved.' : 'Nothing changed.');
         } elseif ($action === 'test') {
@@ -44,7 +85,7 @@ if (is_post()) {
             $paras = ['Email alerts from your website and dashboard are working. When something happens, an email like this one arrives here.'];
             $rows = ['Date and time' => notify_stamp(), 'Sent to' => implode(', ', $to), 'Sent by' => $who];
             $o = ['label' => 'Test', 'note' => 'You get this because this address is set to receive website notifications.'];
-            $button = ['Open notification settings', app_url('admin/notifications.php')];
+            $button = ['Open notification settings', app_url('admin/notifications.php?view=email')];
             $ok = send_mail(implode(', ', $to), 'Test alert from your website', email_text($title, $paras, $rows, $button, [], $o), email_html($title, $paras, $rows, $button, [], $o),
                 null, [], ['kind' => 'test', 'type' => 'test']);
             $err = $ok ? '' : (string) (row("SELECT error FROM email_log WHERE kind = 'test' ORDER BY id DESC LIMIT 1")['error'] ?? '');
@@ -66,10 +107,12 @@ if (is_post()) {
     } catch (InvalidArgumentException $e) {
         flash($e->getMessage(), 'error');
     }
-    redirect('notifications.php' . (isset($_GET['show']) ? '?show=' . urlencode((string) $_GET['show']) : ''));
+    redirect('notifications.php?view=email' . (isset($_GET['show']) ? '&show=' . urlencode((string) $_GET['show']) : ''));
 }
 
 $status = mail_status();
+$smtp = (string) cfg('MAIL_TRANSPORT', 'log') === 'smtp';
+$saved = json_decode(setting_now('smtp_pass_saved'), true) ?: [];
 $recipients = notify_recipients();
 $show = (string) ($_GET['show'] ?? '');
 $where = match ($show) {
@@ -86,16 +129,39 @@ $last_ok = row("SELECT sent_at FROM email_log WHERE status = 'sent' ORDER BY id 
 
 $type_names = ['test' => 'Test', 'confirmation' => 'Booking confirmation', 'receipt' => 'Payment receipt', 'invoice_new' => 'Invoice',
     'invoice_again' => 'Invoice sent again', 'invoice_reminder' => 'Payment reminder', 'status_confirmed' => 'Booking confirmed',
-    'status_rescheduled' => 'New time', 'status_cancelled' => 'Booking cancelled', 'status_completed' => 'Thank you'];
+    'payment_failed' => 'Payment failed', 'status_rescheduled' => 'New time', 'status_cancelled' => 'Booking cancelled', 'status_completed' => 'Thank you'];
 foreach (notify_types() as $k => $t) $type_names[$k] = $t[2];
 $status_names = ['sent' => 'Sent', 'saved' => 'Saved only', 'failed' => 'Failed', 'sending' => 'Sending'];
 
 admin_head('Notifications', 'notifications');
+$unread = alerts_unread();
 ?>
 <div class="page-head">
   <h1>Notifications</h1>
-  <p class="muted">Email alerts about what happens on the website and in this dashboard, and a log of every email sent to you and to customers.</p>
+  <p class="muted"><?= $view === 'email' ? 'Who gets the alert emails, which ones are on, and every email sent to you and to customers.' : 'New orders, messages, payments and reminders, newest first. Each one is emailed to you as well.' ?></p>
 </div>
+<?= filter_tabs('notifications.php', 'view', $view, ['' => 'Alerts' . ($unread ? ' (' . $unread . ')' : ''), 'email' => 'Emails' . ($failed_n ? ' (' . $failed_n . ' failed)' : '')]) ?>
+<?php if ($view === ''):
+  $mine = ($_GET['from'] ?? '') === 'dashboard'; // what was done in the dashboard, kept as history
+  $types = "'" . implode("','", array_keys(NOTIFY_TYPES[$mine ? 'dashboard' : 'website'])) . "'";
+  $alerts = rows("SELECT * FROM alerts WHERE type IN ($types) ORDER BY id DESC LIMIT 200"); ?>
+<section class="card">
+  <div class="card-head">
+    <?= filter_tabs('notifications.php', 'from', $mine ? 'dashboard' : '', ['' => 'From the website', 'dashboard' => 'Changes in the dashboard']) ?>
+    <?php if ($unread): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="read_all"><button class="btn btn-line" type="submit">Mark all as read</button></form><?php endif; ?>
+  </div>
+  <?php if (!$alerts): ?><p class="muted">Nothing yet.</p><?php else: ?>
+  <ul class="alerts">
+    <?php foreach ($alerts as $a): ?>
+      <li<?= $a['read_at'] ? '' : ' class="is-new"' ?>><a href="notifications.php?open=<?= (int) $a['id'] ?>">
+        <strong><?= $a['read_at'] ? '' : '<span class="visually-hidden">New: </span>' ?><?= h($a['title']) ?></strong>
+        <span><?= h((string) $a['body']) ?></span>
+        <time><?= h(local_stamp($a['created_at'])) ?></time></a></li>
+    <?php endforeach; ?>
+  </ul>
+  <?php endif; ?>
+</section>
+<?php admin_foot(); exit; endif; ?>
 
 <section class="card">
   <h2>Email delivery</h2>
@@ -104,12 +170,36 @@ admin_head('Notifications', 'notifications');
     <div><dt>Sent from</dt><dd><?= h($status['from'] ?: 'Not set') ?></dd></div>
     <div><dt>Alerts go to</dt><dd><?= h(implode(', ', $recipients) ?: 'Nobody yet') ?></dd></div>
     <div><dt>Last 7 days</dt><dd><?= $sent_week ?> sent<?= $last_ok ? ', last one ' . h(local_stamp($last_ok['sent_at'])) : '' ?>.
-      <?php if ($failed_n): ?><a class="text-link" href="?show=failed"><?= $failed_n ?> failed</a><?php else: ?>None failed.<?php endif; ?></dd></div>
+      <?php if ($failed_n): ?><a class="text-link" href="?view=email&amp;show=failed#log"><?= $failed_n ?> failed</a><?php else: ?>None failed.<?php endif; ?></dd></div>
   </dl>
   <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="test">
     <button class="btn" type="submit">Send a test alert</button>
   </form>
 </section>
+
+<?php if ($smtp): ?>
+<section class="card" id="password">
+  <h2>Email password</h2>
+  <?php if ($status['pass'] === 'env'): ?>
+    <p>The password is set in the hosting environment (SMTP_PASS) and is used from there.</p>
+  <?php else: ?>
+    <p><?php if ($status['pass'] === 'saved'): ?>Saved<?= !empty($saved['at']) ? ' ' . h(local_stamp($saved['at'])) : '' ?><?= !empty($saved['by']) ? ' by ' . h($saved['by']) : '' ?>. To change it, paste a new one.
+      <?php elseif ($status['pass'] === 'unreadable'): ?>The saved password can't be read any more. Paste it again.
+      <?php else: ?>Emails go out through <?= h(cfg('SMTP_USER', '')) ?>, which needs its app password.<?php endif; ?></p>
+    <form method="post" class="inline-form" autocomplete="off">
+      <?= csrf_field() ?><input type="hidden" name="action" value="smtp_pass">
+      <?= input('smtp_pass', '', 'App password for ' . cfg('SMTP_USER', ''), ['type' => 'password', 'required' => true, 'autocomplete' => 'new-password', 'spellcheck' => 'false', 'autocapitalize' => 'off',
+        'hint' => 'Google shows it as 16 letters in four groups; spaces are fine. It is checked with the email account before it is saved, kept locked in the database, and never shown again.']) ?>
+      <button class="btn" type="submit">Check and save</button>
+    </form>
+    <?php if ($status['pass'] === 'saved' || $status['pass'] === 'unreadable'): ?>
+      <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="smtp_pass_remove">
+        <button class="linkish" type="submit" data-confirm="Remove the saved email password? Emails stop sending until a new one is added.">Remove the saved password</button>
+      </form>
+    <?php endif; ?>
+  <?php endif; ?>
+</section>
+<?php endif; ?>
 
 <div class="cols">
   <section class="card">
@@ -151,7 +241,7 @@ admin_head('Notifications', 'notifications');
     <h2>Email log</h2>
     <nav class="log-filter" aria-label="Show">
       <?php foreach (['' => 'All', 'failed' => 'Failed' . ($failed_n ? ' (' . $failed_n . ')' : ''), 'alert' => 'Alerts to you', 'customer' => 'To customers'] as $k => $label): ?>
-        <a href="notifications.php<?= $k !== '' ? '?show=' . $k : '' ?>#log"<?= $show === $k ? ' aria-current="page"' : '' ?>><?= h($label) ?></a>
+        <a href="notifications.php?view=email<?= $k !== '' ? '&amp;show=' . $k : '' ?>#log"<?= $show === $k ? ' aria-current="page"' : '' ?>><?= h($label) ?></a>
       <?php endforeach; ?>
     </nav>
   </div>

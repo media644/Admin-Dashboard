@@ -13,13 +13,15 @@ if (is_post()) {
 
 $show = (string) ($_GET['show'] ?? 'open');
 $one = isset($_GET['id']) ? row('SELECT * FROM inquiries WHERE id = ?', [(int) $_GET['id']]) : null;
+if ($one) q('UPDATE alerts SET read_at = ? WHERE dedupe_key = ? AND read_at IS NULL', [now_utc(), 'contact:' . (int) $one['id']]); // seen now
 $list = rows('SELECT * FROM inquiries' . ($show === 'all' ? '' : " WHERE status <> 'archived'") . ' ORDER BY id DESC LIMIT 300');
-admin_head('Inquiries', 'inquiries');
+admin_head('Contacts and inquiries', 'inquiries');
 ?>
 <div class="page-head">
-  <h1>Inquiries</h1>
-  <p class="muted">Messages from the contact form. <a class="text-link" href="inquiries.php?show=<?= $show === 'all' ? 'open' : 'all' ?>"><?= $show === 'all' ? 'Hide archived' : 'Show archived too' ?></a></p>
+  <h1>Contacts and inquiries</h1>
+  <p class="muted">Messages from the website's contact page.</p>
 </div>
+<?= filter_tabs('inquiries.php', 'show', $show === 'all' ? 'all' : '', ['' => 'Current', 'all' => 'Archived too']) ?>
 <?php if ($one): ?>
   <section class="card">
     <div class="card-head"><h2><?= h($one['name']) ?> <?= badge($one['status']) ?></h2><span class="muted"><?= h(local_stamp($one['created_at'])) ?></span></div>

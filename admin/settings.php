@@ -1,36 +1,74 @@
 <?php
-/* Business details, payment options, connection status and admin logins. Email alerts
-   and the email log are on notifications.php. */
+/* Business details, ways to pay, connection status and admin logins. Email alerts and the
+   email log are on notifications.php. */
 require __DIR__ . '/../app/admin.php';
 $me = require_admin();
+
+const PAY_SWITCHES = [
+    'allow_card' => 'Card: Visa, Mastercard, American Express, Discover',
+    'allow_wallets' => 'Apple Pay and Google Pay',
+    'allow_paypal' => 'PayPal',
+    'allow_ach' => 'Bank account (ACH), paid online',
+    'allow_transfer' => 'Bank or wire transfer, sent by the customer',
+    'allow_invoice' => 'Invoice',
+    'allow_net30' => 'Customers can ask for Net 30 (you approve each one)',
+    'stripe_tax' => 'Add sales tax with Stripe Tax',
+];
 
 if (is_post()) {
     try {
         $action = (string) ($_POST['action'] ?? '');
         if ($action === 'business') {
-            $keys = ['business_name', 'phone', 'email', 'area_text', 'agreement_url', 'allow_card', 'allow_invoice', 'invoice_days', 'invoice_prefix', 'pay_instructions', 'invoice_address'];
+            $names = ['business_name' => 'Business name', 'phone' => 'Phone', 'email' => 'Email customers reply to', 'area_text' => 'Service area note', 'agreement_url' => 'Agreement link'];
             $before = [];
-            $defaults = ['invoice_days' => '7', 'invoice_prefix' => 'INV']; // what the form shows when never saved
-            foreach ($keys as $k) $before[$k] = setting($k, $defaults[$k] ?? '');
+            foreach ($names as $k => $label) $before[$k] = setting($k);
             $e = strtolower(clean($_POST['email'] ?? '', 190));
             if (!valid_email($e)) throw new InvalidArgumentException('Enter a valid email address.');
             foreach (['business_name' => 120, 'phone' => 40, 'area_text' => 400, 'agreement_url' => 300] as $k => $max) save_setting($k, clean($_POST[$k] ?? '', $max));
             save_setting('email', $e);
-            save_setting('allow_card', empty($_POST['allow_card']) ? '0' : '1');
-            save_setting('allow_invoice', empty($_POST['allow_invoice']) ? '0' : '1');
+            $after = [];
+            foreach ($names as $k => $label) $after[$k] = setting_now($k);
+            $what = change_lines($before, $after, $names);
+            if ($what) notify_admin_change('admin_account', 'Business details changed', 'Business details changed', admin_who($me), $what, 'settings.php');
+            flash('Business details saved.');
+        } elseif ($action === 'payments') {
+            $names = PAY_SWITCHES + ['deposit_percent' => 'Deposit (percent)', 'transfer_via' => 'Transfers go to', 'transfer_days' => 'Wait for a transfer (business days)', 'bank_details' => 'Your bank details',
+                'stripe_tax_code' => 'Stripe tax code', 'invoice_days' => 'Invoice due after (days)', 'invoice_prefix' => 'Invoice numbers start with', 'pay_instructions' => 'Other ways to pay an invoice', 'invoice_address' => 'Address on invoices'];
+            $defaults = PAY_DEFAULTS + ['invoice_days' => '7', 'invoice_prefix' => 'INV', 'transfer_via' => 'stripe']; // what the form shows when never saved
+            $before = [];
+            foreach ($names as $k => $label) $before[$k] = setting($k, $defaults[$k] ?? '');
+            $code = trim((string) ($_POST['stripe_tax_code'] ?? ''));
+            if ($code !== '' && !preg_match('/^txcd_\d{8}$/', $code)) throw new InvalidArgumentException('A Stripe tax code looks like txcd_ and 8 digits. Leave it empty to use the one set in Stripe.');
+            foreach (PAY_SWITCHES as $k => $label) save_setting($k, empty($_POST[$k]) ? '0' : '1');
+            save_setting('deposit_percent', (string) max(0, min(90, (int) ($_POST['deposit_percent'] ?? 30))));
+            save_setting('transfer_via', ($_POST['transfer_via'] ?? '') === 'own' ? 'own' : 'stripe');
+            save_setting('transfer_days', (string) max(1, min(30, (int) ($_POST['transfer_days'] ?? 5))));
+            save_setting('bank_details', clean($_POST['bank_details'] ?? '', 800));
+            save_setting('stripe_tax_code', $code);
             save_setting('invoice_days', (string) max(1, min(90, (int) ($_POST['invoice_days'] ?? 7))));
             $prefix = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($_POST['invoice_prefix'] ?? '')));
             save_setting('invoice_prefix', substr($prefix, 0, 8) ?: 'INV');
             save_setting('pay_instructions', clean($_POST['pay_instructions'] ?? '', 800));
             save_setting('invoice_address', clean($_POST['invoice_address'] ?? '', 300));
-            if (empty($_POST['allow_card']) && empty($_POST['allow_invoice'])) flash('Both payment options are off, so customers will be offered an invoice.', 'info');
             $after = [];
-            foreach ($keys as $k) $after[$k] = setting_now($k);
-            $what = change_lines($before, $after, ['business_name' => 'Business name', 'phone' => 'Phone', 'email' => 'Email customers reply to', 'area_text' => 'Service area note',
-                'agreement_url' => 'Agreement link', 'allow_card' => 'Card payments', 'allow_invoice' => 'Invoice payments', 'invoice_days' => 'Invoice due after (days)',
-                'invoice_prefix' => 'Invoice numbers start with', 'pay_instructions' => 'How to pay an invoice', 'invoice_address' => 'Address on invoices']);
-            if ($what) notify_admin_change('admin_account', 'Business and payment settings changed', 'Business or payment settings changed', admin_who($me), $what, 'settings.php');
-            flash('Settings saved.');
+            foreach ($names as $k => $label) $after[$k] = setting_now($k);
+            unset($names['bank_details']); // account numbers aren't repeated in emails
+            $what = array_merge(change_lines($before, $after, $names), $before['bank_details'] !== $after['bank_details'] ? ['Your bank details for transfers were changed'] : []);
+            if ($what) notify_admin_change('admin_account', 'Payment settings changed', 'Payment settings changed', admin_who($me), $what, 'settings.php');
+            flash('Payment settings saved.');
+        } elseif ($action === 'wallets') {
+            // Apple Pay and Google Pay only show on websites registered with Stripe
+            $host = (string) parse_url(site_url(''), PHP_URL_HOST);
+            if (!stripe_on()) throw new InvalidArgumentException('Add the Stripe keys first.');
+            try {
+                $d = stripe('POST', 'payment_method_domains', ['domain_name' => $host]);
+            } catch (Throwable $e) {
+                throw new InvalidArgumentException('Stripe didn\'t accept ' . $host . ': ' . $e->getMessage());
+            }
+            $on = ($d['apple_pay']['status'] ?? '') === 'active';
+            save_setting('wallet_domain', $host . '|' . (stripe_test_mode() ? 'test' : 'live'));
+            notify_admin_change('admin_account', 'Apple Pay and Google Pay set up for ' . $host, 'A website was registered for Apple Pay and Google Pay', admin_who($me), ['Registered with Stripe: ' . $host], 'settings.php');
+            flash($on ? $host . ' is registered for Apple Pay and Google Pay.' : $host . ' was sent to Stripe, but Apple Pay isn\'t active there yet: ' . ($d['apple_pay']['status_details']['error_message'] ?? 'check Payment method domains in Stripe') . '.', $on ? 'ok' : 'error');
         } elseif ($action === 'password') {
             $a = row('SELECT * FROM admins WHERE id = ?', [(int) $me['id']]);
             $new = (string) ($_POST['new'] ?? '');
@@ -65,58 +103,96 @@ if (is_post()) {
 }
 
 $admins = rows('SELECT id, email, name, last_login FROM admins ORDER BY id');
-$webhook = app_url('api/stripe-webhook.php');
+$pay = pay_options();
+$host = (string) parse_url(site_url(''), PHP_URL_HOST);
+$tax = null; // is Stripe Tax ready in the Stripe account?
+if (tax_on()) {
+    try { $tax = (string) (stripe('GET', 'tax/settings')['status'] ?? ''); }
+    catch (Throwable $e) { $tax = 'error'; }
+}
+$ran = (int) setting('jobs_at', '0');
+$on = fn(bool $yes, string $word_on, string $word_off) => '<span class="badge ' . ($yes ? 'badge-paid' : '') . '">' . h($yes ? $word_on : $word_off) . '</span> ';
 admin_head('Settings', 'settings');
 ?>
 <div class="page-head"><h1>Settings</h1></div>
+<nav class="log-filter" aria-label="On this page"><a href="#business">Business</a><a href="#payments">Payments</a><a href="#connections">Connections</a><a href="#logins">Logins</a></nav>
 
-<section class="card">
-  <h2>Connections</h2>
-  <dl class="facts">
-    <div><dt>Card payments</dt><dd>
-      <?php if (!stripe_on()): ?>Off. Add the company's Stripe secret key as STRIPE_SECRET_KEY to turn them on.
-      <?php else: ?>Stripe connected, <strong><?= stripe_test_mode() ? 'test mode' : 'live mode' ?></strong>.<?php endif; ?>
-    </dd></div>
-    <div><dt>Card form on the booking page</dt><dd>
-      <?php if (stripe_publishable_key() !== ''): ?>On: customers type their card into Stripe's fields on the booking page.
-      <?php elseif (stripe_on() && cfg('STRIPE_PUBLISHABLE_KEY', '')): ?>The publishable key doesn't match the secret key's mode (test or live). Until it does, card payers go to Stripe's own page.
-      <?php else: ?>Add the publishable key (pk_...) from the same Stripe page as STRIPE_PUBLISHABLE_KEY to show the card fields on the booking page. Without it, card payers go to Stripe's own page.<?php endif; ?>
-    </dd></div>
-    <div><dt>Stripe updates</dt><dd>
-      <?= cfg('STRIPE_WEBHOOK_SECRET', '') ? 'Webhook signing secret is set.' : 'Not set up yet.' ?>
-      In Stripe, add a webhook endpoint at <code><?= h($webhook) ?></code> for the events payment_intent.succeeded, payment_intent.payment_failed, checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired and charge.refunded, then put its signing secret in STRIPE_WEBHOOK_SECRET.
-    </dd></div>
-    <div><dt>Email</dt><dd>
-      <?php $ms = mail_status(); ?>
-      <?= $ms['ready'] ? 'Sending through ' . h($ms['how']) . ' as ' . h($ms['from']) . '.' : 'Not sending yet. ' . h($ms['note']) ?>
-      <a class="text-link" href="notifications.php">Notification settings and email log</a>
-    </dd></div>
-  </dl>
-  <p class="hint">Keys and passwords live in app/config.php or the hosting panel's environment settings, never in this page.</p>
-</section>
-
-<section class="card">
-  <h2>Business and payments</h2>
+<section class="card" id="business">
+  <h2>Business details</h2>
   <form method="post" class="grid-form">
     <?= csrf_field() ?><input type="hidden" name="action" value="business">
     <?= input('business_name', setting('business_name'), 'Business name', ['required' => true]) ?>
     <?= input('phone', setting('phone'), 'Phone') ?>
     <?= input('email', setting('email'), 'Email customers reply to', ['type' => 'email', 'required' => true]) ?>
     <div class="span-all"><?= input('area_text', setting('area_text'), 'Service area note', ['type' => 'textarea', 'rows' => '2']) ?></div>
-    <?= input('agreement_url', setting('agreement_url'), 'Media Services Agreement link', ['hint' => 'Customers agree to it before booking. A file added under Documents is used instead of this link.']) ?>
-    <?= input('invoice_days', setting('invoice_days', '7'), 'Invoices are due after (days)', ['type' => 'number', 'min' => '1', 'max' => '90']) ?>
-    <?= input('invoice_prefix', setting('invoice_prefix', 'INV'), 'Invoice numbers start with', ['maxlength' => '8', 'hint' => 'For example INV makes INV-2026-0001. Numbers count up by themselves.']) ?>
-    <div class="span-all"><?= input('pay_instructions', setting('pay_instructions'), 'How customers can pay an invoice', ['type' => 'textarea', 'rows' => '3', 'hint' => 'Shown on invoices and in invoice emails, for example who to make a check out to. Card payment online is added by itself when Stripe is on. Leave it empty if there is nothing to add.']) ?></div>
-    <div class="span-all"><?= input('invoice_address', setting('invoice_address'), 'Business address on invoices (optional)', ['type' => 'textarea', 'rows' => '2']) ?></div>
-    <div class="span-all checks">
-      <?= checkbox('allow_card', setting('allow_card') === '1', 'Customers can pay by card when they book (needs Stripe)') ?>
-      <?= checkbox('allow_invoice', setting('allow_invoice') === '1', 'Customers can choose to pay by invoice') ?>
-    </div>
-    <div class="span-all"><button class="btn" type="submit">Save</button></div>
+    <div class="span-all"><?= input('agreement_url', setting('agreement_url'), 'Media Services Agreement link', ['hint' => 'Customers agree to it before booking. A file added under Documents is used instead of this link.']) ?></div>
+    <div class="span-all"><button class="btn" type="submit">Save business details</button></div>
   </form>
 </section>
 
-<div class="cols">
+<section class="card" id="payments">
+  <h2>Payments</h2>
+  <p>Customers pay in US dollars. A way to pay shows on the website when it's ticked here and its account is connected.</p>
+  <form method="post">
+    <?= csrf_field() ?><input type="hidden" name="action" value="payments">
+    <fieldset class="field switches"><legend>Ways to pay</legend>
+      <?php foreach (PAY_SWITCHES as $k => $label):
+        $ready = ['allow_card' => stripe_on(), 'allow_wallets' => stripe_on() && stripe_publishable_key() !== '', 'allow_paypal' => paypal_on(), 'allow_ach' => stripe_on(), 'allow_transfer' => stripe_on() || (bool) own_bank_rows(), 'stripe_tax' => stripe_on()][$k] ?? true; ?>
+        <div class="switch"><?= checkbox($k, setting($k, PAY_DEFAULTS[$k] ?? '1') === '1', $label) ?><?php if (!$ready): ?><span class="muted"><?= $k === 'allow_paypal' ? 'Needs PayPal\'s keys' : ($k === 'allow_transfer' ? 'Needs Stripe or your bank details below' : 'Needs the Stripe keys') ?></span><?php endif; ?></div>
+      <?php endforeach; ?>
+    </fieldset>
+    <div class="grid-form">
+      <?= input('deposit_percent', deposit_percent(), 'Deposit (percent)', ['type' => 'number', 'min' => '0', 'max' => '90', 'hint' => 'Customers can pay this first and the rest before delivery. It isn\'t refundable, and the checkout says so. 0 turns deposits off.']) ?>
+      <?= input('invoice_days', setting('invoice_days', '7'), 'Invoices are due after (days)', ['type' => 'number', 'min' => '1', 'max' => '90']) ?>
+      <?= input('invoice_prefix', setting('invoice_prefix', 'INV'), 'Invoice numbers start with', ['maxlength' => '8', 'hint' => 'INV makes INV-2026-0001. Numbers count up by themselves.']) ?>
+      <?= select('transfer_via', setting('transfer_via', 'stripe'), 'Bank transfers go to', ['stripe' => 'Stripe, which matches them by itself', 'own' => 'Your own bank account']) ?>
+      <?= input('transfer_days', transfer_days(), 'Wait for a transfer (business days)', ['type' => 'number', 'min' => '1', 'max' => '30']) ?>
+      <?= input('stripe_tax_code', setting('stripe_tax_code'), 'Stripe tax code (optional)', ['placeholder' => 'Uses the one set in Stripe', 'hint' => 'Ask your accountant which code fits your services.']) ?>
+      <div class="span-all"><?= input('bank_details', setting('bank_details'), 'Your bank details for transfers', ['type' => 'textarea', 'rows' => '4', 'placeholder' => "Bank: \nAccount holder: \nRouting number: \nAccount number: ", 'hint' => 'One per line, like "Routing number: ...". Customers who choose a transfer see these when transfers go to your own account. Leave empty when Stripe takes them.']) ?></div>
+      <div class="span-all"><?= input('pay_instructions', setting('pay_instructions'), 'Other ways to pay an invoice (optional)', ['type' => 'textarea', 'rows' => '3', 'hint' => 'Shown on invoices and in invoice emails, for example who to make a check out to. The online payment link is added by itself.']) ?></div>
+      <div class="span-all"><?= input('invoice_address', setting('invoice_address'), 'Business address on invoices (optional)', ['type' => 'textarea', 'rows' => '2']) ?></div>
+    </div>
+    <button class="btn" type="submit">Save payment settings</button>
+  </form>
+</section>
+
+<section class="card" id="connections">
+  <h2>Connections</h2>
+  <dl class="facts">
+    <div><dt>Stripe</dt><dd>
+      <?php if (!stripe_on()): ?><?= $on(false, '', 'Not connected') ?>Add the company's keys as STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY. Use the test keys first.
+      <?php else: ?><?= $on(true, stripe_test_mode() ? 'Test mode' : 'Live', '') ?><?= stripe_publishable_key() !== '' ? 'Customers pay on the order page with Stripe\'s own fields.' : (cfg('STRIPE_PUBLISHABLE_KEY', '') ? 'The publishable key is for the other mode (test or live), so customers go to Stripe\'s page to pay.' : 'Add STRIPE_PUBLISHABLE_KEY to show the payment fields on the order page. Until then customers go to Stripe\'s page to pay.') ?><?php endif; ?>
+    </dd></div>
+    <div><dt>Stripe updates</dt><dd><?= $on((bool) cfg('STRIPE_WEBHOOK_SECRET', ''), 'Set', 'Not set') ?>
+      In Stripe, under Developers, Webhooks, add the address <code><?= h(app_url('api/stripe-webhook.php')) ?></code> and put its signing secret in STRIPE_WEBHOOK_SECRET.
+      <details><summary>Events to choose</summary><p class="codes"><?php foreach (STRIPE_EVENTS as $e): ?><code><?= h($e) ?></code> <?php endforeach; ?></p></details>
+    </dd></div>
+    <div><dt>Apple Pay and Google Pay</dt><dd>
+      <?php $reg = setting('wallet_domain') === $host . '|' . (stripe_test_mode() ? 'test' : 'live'); ?>
+      <?= $on($pay['wallets'] && $reg, 'Registered', 'Not registered') ?><?= h($host) ?> has to be registered with Stripe once, in test mode and again in live mode.
+      <?php if (stripe_on()): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="wallets"><button class="btn btn-line" type="submit">Register <?= h($host) ?></button></form><?php endif; ?>
+    </dd></div>
+    <div><dt>PayPal</dt><dd>
+      <?php if (!paypal_on()): ?><?= $on(false, '', 'Not connected') ?>Needs the company's own PayPal business account: Stripe can't take PayPal for businesses in the United States. Add PAYPAL_CLIENT_ID and PAYPAL_SECRET.
+      <?php else: ?><?= $on(true, paypal_live() ? 'Live' : 'Sandbox (test)', '') ?><?= cfg('PAYPAL_WEBHOOK_ID', '') ? 'Webhook set.' : 'Add a webhook for <code>' . h(app_url('api/paypal-webhook.php')) . '</code> and put its id in PAYPAL_WEBHOOK_ID.' ?>
+      <details><summary>Events to choose</summary><p class="codes"><?php foreach (PAYPAL_EVENTS as $e): ?><code><?= h($e) ?></code> <?php endforeach; ?></p></details><?php endif; ?>
+    </dd></div>
+    <div><dt>Sales tax</dt><dd>
+      <?php if ($tax === null): ?><?= $on(false, '', 'Off') ?><?= stripe_on() ? 'Orders have no sales tax.' : 'Needs the Stripe keys.' ?>
+      <?php elseif ($tax === 'active'): ?><?= $on(true, 'On', '') ?>Stripe Tax works it out from the shoot address, for the states where you've added a registration in Stripe. With no registration, tax is $0.
+      <?php else: ?><?= $on(false, '', 'Not finished') ?>Finish the setup in your Stripe dashboard, under Tax: your address and your state registrations. Until then no tax is added.<?php endif; ?>
+    </dd></div>
+    <div><dt>Email</dt><dd>
+      <?php $ms = mail_status(); ?>
+      <?= $on((bool) $ms['ready'], 'Working', 'Not sending yet') ?><?= $ms['ready'] ? 'Sending through ' . h($ms['how']) . ' as ' . h($ms['from']) . '.' : h($ms['note']) ?>
+      <a class="text-link" href="notifications.php?view=email">Emails and alerts</a>
+    </dd></div>
+    <div><dt>Reminders</dt><dd><?= $on($ran > time() - 1800, 'Running', 'Not running') ?><?= $ran ? 'Last checked ' . h(local_stamp(gmdate('Y-m-d H:i:s', $ran))) . '.' : 'Not checked yet.' ?> The schedule in GitHub (Actions, Booking reminders) checks every few minutes.</dd></div>
+  </dl>
+  <p class="hint">Keys and passwords live in the hosting panel's environment settings (or app/config.php), never on this page.</p>
+</section>
+
+<div class="cols" id="logins">
   <section class="card">
     <h2>Your password</h2>
     <form method="post">
