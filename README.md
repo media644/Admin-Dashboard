@@ -1,8 +1,8 @@
 # Complete Drone Imagery: booking system and admin dashboard
 
-The PHP side of completedroneimagery.com: online booking, invoices (numbered, with PDFs), payments and their history, Stripe card payments, emails, the contact form and the admin dashboard at `/admin/`. Data is kept in a MySQL or Postgres database (SQLite for local testing).
+The PHP side of completedroneimagery.com: online booking, checkout (Stripe and PayPal, US dollars only), invoices (numbered, with PDFs), payments and their history, email alerts and reminders, the contact form and the admin dashboard at `/admin/`. Data is kept in a MySQL or Postgres database (SQLite for local testing).
 
-The website's pages (HTML, CSS, JavaScript) are in the separate repo `media644/Complete-Drone-Imagery`; the pages that use this code (`order.html`, `pricing.html`, `contact.html`) are on its `php-booking` branch until launch. **On the hosting, both repos go into the same web folder** (usually `public_html`), because the pages talk to `api/` on the same site. The website's `.htaccess` adds HTTPS, redirects and caching.
+The website's pages (HTML, CSS, JavaScript) are in the separate repo `media644/Complete-Drone-Imagery`; the pages that use this code are `order.html`, `pricing.html` and `contact.html`. **On the hosting, both repos go into the same web folder** (usually `public_html`), because the pages talk to `api/` on the same site. The website's `.htaccess` adds HTTPS, redirects and caching.
 
 ## Folders
 
@@ -10,14 +10,17 @@ The website's pages (HTML, CSS, JavaScript) are in the separate repo `media644/C
 - `api/`: what the pages talk to:
   - `catalog.php`: services, packages, add ons, areas and payment options
   - `slots.php`: open dates and start times for a package in a month
-  - `book.php`: makes a booking (prices are worked out here, never taken from the browser)
+  - `quote.php`: the price of an order, with sales tax and the deposit, before it is placed
+  - `book.php`: makes a booking and starts its payment (prices are worked out here, never taken from the browser)
   - `booking.php`: a booking's details for its confirmation screen (needs the private link)
-  - `pay.php`: pay an invoice online by card, pay again by card, or switch to an invoice
+  - `pay.php`: pay what is owed (the full amount, the deposit or the balance), try a payment again, or let go of an unpaid order
   - `invoice.php`: the customer's invoice as a PDF (from the link on their booking page and in emails)
   - `contact.php`: the contact form
   - `content.php`: website text changed in the admin, and the Resources page's documents
-  - `document.php`: opens or downloads one of those documents
-  - `stripe-webhook.php`: Stripe tells the site about payments here
+  - `document.php`: opens or downloads one of the public documents
+  - `stripe-webhook.php` and `paypal-webhook.php`: Stripe and PayPal tell the site about payments here
+  - `signwell-webhook.php`: SignWell tells the site that an agreement was opened, signed or declined
+  - `cron.php`: runs what is due (reminders, planned emails, agreements) and tidies up; called every 5 minutes (see "Alerts and reminders")
 - `admin/`: the admin dashboard.
 - `storage/`: saved test emails, and the database file when SQLite is used for testing. Blocked from visitors.
 
@@ -30,27 +33,63 @@ It runs in two ways:
 
 Booking runs on the site itself. The website no longer links to the Aryeo customer portal.
 
-- **Booking steps** (`order.html`): service, package (with property size and add ons where they apply), date and time, details and shoot address, review. The customer agrees to the Media Services Agreement and chooses how to pay.
-- **Open times** come from the hours in the admin (Monday to Saturday, 9:00 AM to 5:00 PM to start with), each package's shoot length, the gap between shoots, the notice needed (24 hours) and how far ahead people can book (90 days). Days off can be blocked. Two people can never book overlapping times. Times are Eastern Time.
+- **Booking steps** (`order.html`): service, package (with property size and add ons where they apply), date and time, details and shoot address, review. The customer confirms they've read the Media Services Agreement and chooses how to pay. The agreement itself is signed later, see "Agreements".
+- **Open times** come from the hours in the admin (Monday to Saturday, 9:00 AM to 5:00 PM to start with), each package's shoot length, the gap between shoots, the notice needed (48 hours, as in the agreement) and how far ahead people can book (90 days). Days off can be blocked. Two people can never book overlapping times. Times are Eastern Time.
 - **Prices are worked out on the server** from the database, never taken from the browser.
-- **Travel fees:** each area in the admin has ZIP codes and a fee. A ZIP that matches an area picks it; otherwise the customer picks one. An area with no fee set, or "somewhere else", books as a request: the time is held, the total shows "To be confirmed", and the company sets the price in the admin and sends the invoice.
-- **Pay by card:** the customer types their card into Stripe's own fields (the Payment Element) in the booking page's Payment step, styled in the site's black and white, so card details go straight to Stripe and never touch this site. Without `STRIPE_PUBLISHABLE_KEY`, card payers go to Stripe's checkout page instead. The time is held for 40 minutes while they pay. Stripe tells the site when it's paid (`api/stripe-webhook.php`), the booking is confirmed and a receipt is emailed. If the card is declined they can try again or switch to an invoice; a payment left unfinished is cancelled and its time released.
-- **Pay by invoice:** the booking is confirmed straight away and gets its own invoice: a number that counts up each year (INV-2026-0001, the prefix is set in the admin), a due date (7 days, set in the admin) and a PDF in the site's black and white style. The confirmation email carries the PDF. The customer's booking page shows the invoice, a PDF link and, with Stripe connected, a button to pay what is owed by card on Stripe's page.
-- **Payment status:** Unpaid, Pending (invoiced, waiting for the money), Overdue (past the due date, worked out by itself), Paid, plus Refunded and Payment failed from Stripe. Every payment (card online, or check, cash, bank transfer recorded in the admin) is kept, so part payments add up and each booking has a payment history. Paying in full confirms the booking and emails a receipt with the paid invoice.
-- **Emails:** the customer gets a confirmation (and a receipt when paid, and a note when the booking is rescheduled, cancelled or completed). The company gets every new booking and contact message, with reply going to the customer.
+- **Travel fees:** each area in the admin has ZIP codes and a fee. A ZIP that matches an area selects it; otherwise the customer chooses one. An area with no fee set, or "somewhere else", books as a request: the time is held, the total shows "To be confirmed", and the company sets the price in the admin and sends the invoice.
+- **Full payment:** every service is paid in full when ordering. A deposit, invoices and Net 30 are switched off since December 28, 2026 and can be switched on again in Settings.
+- **Book now, pay later:** only for residential real estate. The customer writes their brokerage, pays nothing, and the booking is confirmed straight away with an invoice due in 30 days. The server refuses it for every other service (`PAYLATER_SERVICE` in `app/checkout.php`). The owner can switch it off in Settings.
+- **Deposit (when it's on):** the customer pays in full or a deposit (the percent is in Settings). The deposit isn't refundable, and the checkout says so next to the amount and in the agreement box. The rest is collected with a secure payment link before the finished media is delivered: an order with money still owed can't be marked delivered until it's paid.
+- **Payment methods (US dollars only):** card (Visa, Mastercard, American Express, Discover), Apple Pay and Google Pay, bank account (ACH Direct Debit with instant verification), bank or wire transfer (Stripe gives each customer their own account details and matches the money by itself), PayPal, and invoice. Each can be switched on or off in Settings, and one that isn't connected yet shows "Opens soon". Card and bank details are typed into Stripe's own fields and never touch this site. PayPal is connected directly, because Stripe doesn't offer PayPal to US businesses.
+- **Safety:** amounts are worked out on the server, an order sent twice is only made once, each webhook message is checked for its signature and handled once, and the amount and currency received are compared with what was asked for. The time is held for 40 minutes while a card or PayPal payment is finished, and 5 business days for a transfer. ACH takes up to 4 business days, and the booking shows Processing until it arrives.
+- **Pay by invoice (when it's on):** the booking is confirmed straight away and gets its own invoice: a number that counts up each year (INV-2026-0001, the prefix is set in Settings), a due date (7 days, set in Settings), the company, EIN and PO number when given, and a PDF in the site's black and white style. The confirmation email carries the PDF and a secure payment link. A company can ask for Net 30: the order waits until it is approved or declined on its page in the dashboard.
+- **Sales tax:** worked out by Stripe Tax when it is switched on in Settings. Stripe only adds tax in states where the company is registered (Stripe, Tax, Registrations), so until that is set up it adds nothing.
+- **Payment status:** pending, processing, paid, deposit_paid, awaiting_transfer, overdue, failed, expired, refunded and disputed. Every payment (online, or check, cash and transfers recorded in the admin) is kept, so part payments add up and each order has a payment history. Refunds and disputes made in Stripe or PayPal show here by themselves.
+- **Emails:** the customer gets a confirmation (and a receipt when paid, a payment link for the balance, and a note when the booking is rescheduled, cancelled or completed). The company gets an alert for each new order, booking and contact message, with reply going to the customer.
+
+## Automations
+
+`app/automations.php` holds the list of automations (`AUTOMATIONS`) and runs them; `/admin/automations.php` shows them, switches them on and off, and keeps the log.
+
+- **Every run is a row** in `automation_runs` with the automation, what started it, the customer, order or invoice, its status (Successful, Pending, Failed, Skipped), its email and any error. A run has a key (such as `booking:12` or `7:2027-01-20:3`) that is unique for its automation, so nothing is sent twice, whatever is clicked or called again.
+- **Planned runs** (shoot reminders, invoice reminders, pre shoot instructions, agreements) are rows with a time. When a booking is moved, cancelled or paid, or an invoice changes, `crm_sync()` plans them again. The clock sends what is due.
+- **Failures** are kept with their reason, tried again by themselves where that is safe, and can be tried again from the log.
+- **Emails** are made from templates (`app/templates.php`). The owner's changes are kept in `email_templates`; the original text stays in the code.
+- **Contacts:** one per email address (`contacts`), made from messages and orders. **Order status** (`bookings.stage`) follows the booking, its payment and the delivery by itself.
+- Orders from before this version (`crm_since`) get no automatic emails.
+
+## Agreements
+
+The Media Services Agreement is signed with **SignWell** (electronic signatures under the ESIGN Act and UETA). `app/agreements.php` fills in the order's details, sends it to the customer and then to the person who signs for the company, and saves the signed PDF (with its audit trail) in the database with the order.
+
+- It goes out after the payment arrives. For Book now, pay later the owner chooses under Automations, Timing: right after booking (now) or after payment.
+- It counts as signed only when SignWell says both people signed. A webhook message is never believed by itself: the document is always asked for again.
+- **To connect it:** make a SignWell account, add `SIGNWELL_API_KEY` to the environment, fill in who signs in Settings, press "Finish connecting" there, and send a test. Agreements are free test documents, not legally binding, until "Send legally binding agreements" is switched on in Settings.
+- The document sent is the one marked Agreement on the Documents page. The order's details are written at fixed places on version 20 of the agreement; another file is sent as it is, with a page of order details and signatures added.
+
+## Alerts and reminders
+
+- **Alerts** go to the addresses on the Notifications page (up to 5) as soon as something happens, and each one is also kept in the dashboard. The same event is never emailed twice, and a failed email can be sent again from the log.
+- **Reminders** go out 24 hours and 1 hour before a shoot, in Eastern Time, once each. A booking that is moved gets new ones, and a cancelled one gets none.
+- **What runs them:** `api/cron.php`, called every 5 minutes. On Vercel's Hobby plan its own cron only runs once a day, so `.github/workflows/reminders.yml` calls it from GitHub Actions instead. Normal visits to the site also run it when it's due. GitHub can run a few minutes late, and pauses schedules after 60 days with no activity in the repo (it emails first; one click turns them back on).
 
 ## The admin dashboard (`/admin/`)
 
-- **Dashboard:** upcoming shoots, bookings that need attention, unpaid bookings, new messages.
-- **Bookings:** search and filter; open one to change the date and time (it warns about clashes), change the price lines and travel fee, make or replace the invoice, email it again or send a reminder, change its due date, download its PDF, record a payment (cash, check and so on), see the payment history, cancel (an unpaid invoice is cancelled with it) or complete it, email the customer and keep notes.
+The menu is on the left on a computer and slides out on a phone.
+
+- **Overview:** upcoming shoots, orders that need attention, money owed and new messages.
+- **Orders and Bookings:** the same orders seen two ways: Orders by date placed with their payment, Bookings by shoot date. Search and filter; open one to change the date and time (it warns about clashes), change the price lines and travel fee, make or replace the invoice, email it again or send a reminder, change its due date, download its PDF, record a payment (cash, check and so on), see the payment history, cancel (an unpaid invoice is cancelled with it) or complete it, email the customer and keep notes.
 - **Invoices:** every invoice with what is waiting to be paid, what is overdue and what came in this month, filters, PDFs and the latest payments.
+- **Payments:** every payment, refund and dispute, with how it was paid.
 - **Services and prices:** every service, package, price, property size price and add on. Changes show on the booking form and the pricing page straight away. A package can be hidden without deleting it.
 - **Website text:** the words on every page of the website, in plain boxes, page by page, with a search. Clearing a box brings back the original wording. Links are typed as `[words](address)`. Only changed text is stored (table `site_text`). The boxes come from `app/content-fields.json`, which the website's `tools/content-fields.py` writes: run it after changing text in the website's code, and commit both.
-- **Documents:** the files on the Resources page. Replace a file, add a document, change its name, description or order, or hide it. A document without a file isn't listed on the website. PDF or Word (.docx), up to 4 MB (Vercel's limit for one request). Files are kept in the database (table `documents`), because files saved on Vercel's servers don't last. Once a media services agreement is uploaded here, the booking page and emails link to it instead of the address in Settings.
+- **Documents:** every document and what it's for: Client Resources (under a heading), booking requirements (linked on the order page), the agreement, attachments to automatic emails, pre shoot instructions, or internal. Each can be for some services or some customers. Only the first two are public, and making one public asks for a confirmation. PDF or Word (.docx), up to 4 MB (Vercel's limit for one request). Files are kept in the database (table `documents`), because files saved on Vercel's servers don't last. Once a media services agreement is uploaded here, the booking page and emails link to it instead of the address in Settings.
 - **Areas and travel:** area names, ZIP codes and fees.
 - **Hours:** opening hours for each day, time slot length, gap between shoots, notice and days off.
-- **Inquiries:** contact form messages.
-- **Settings:** business details, payment options, invoice number prefix, due days, how customers can pay an invoice (shown on invoices), the address printed on invoices, connection checks (Stripe, email, with a test email button), passwords and admin logins.
+- **Contacts / Inquiries:** contact form messages with their status, and a page for each customer with their orders, messages, payments and emails.
+- **Automations:** see above. Workflows, Activity, Email templates and Timing.
+- **Notifications:** who gets alerts, which ones, the email password, and the log of every email.
+- **Settings:** business details, payment methods, Book now, pay later, who signs agreements, the deposit percent, sales tax, invoice number prefix, due days, how customers can pay an invoice (shown on invoices), the address printed on invoices, connection checks (Stripe, Apple Pay, PayPal, email, with a test email button), passwords and admin logins.
 
 The admin uses its own login (passwords are stored hashed), signs out after 4 hours idle, limits login attempts and protects every form against forged requests.
 
@@ -62,13 +101,13 @@ The booking system needs **PHP 8.1 or newer with MySQL** and HTTPS. Ordinary hos
 2. **Database:** create a MySQL database and user in the hosting panel. The tables are created on the first visit, with the current prices, hours and areas.
 3. **Settings:** copy `app/config.example.php` to `app/config.php` and fill it in: database, site address, email, Stripe and a one time `ADMIN_SETUP_KEY`. The same names can be set as environment variables in the hosting panel instead. `config.php` is never committed to git.
 4. **First admin login:** open `/admin/`, enter the setup key, your name, email and a password (12 characters or more). Then delete `ADMIN_SETUP_KEY` from the settings. More logins can be added in Settings.
-5. **Email:** for Google Workspace, turn on 2 Step Verification for media@completedroneimagery.com, create an app password and put it in `SMTP_PASS`. Then open Notifications in the admin and send a test alert. That page also sets who gets alerts (up to 5 addresses), turns each kind of alert on or off, and keeps a log of every email with a button to send failed ones again. Gmail doesn't show a phone notification for mail an account sends to itself, so add a second address (such as the owner's own Gmail) for alerts on a phone.
-6. **Stripe** (the company's existing account, test mode first): put the test secret key in `STRIPE_SECRET_KEY` and the test publishable key in `STRIPE_PUBLISHABLE_KEY` (it shows Stripe's card fields on the booking page). In Stripe, Developers, Webhooks, add the endpoint `https://completedroneimagery.com/api/stripe-webhook.php` with these events: `payment_intent.succeeded`, `payment_intent.payment_failed`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`. Put its signing secret in `STRIPE_WEBHOOK_SECRET`. Book once with Stripe's test card, check the booking turns paid, then swap in the live keys only once the client approves.
+5. **Email:** for Google Workspace, turn on 2 Step Verification for media@completedroneimagery.com, create an app password and put it in `SMTP_PASS`, or paste it under Email password on the admin's Notifications page (it is checked with Google first, then stored encrypted in the database; `SMTP_PASS` wins when both are set). Then send a test alert from Notifications. That page also sets who gets alerts (up to 5 addresses), turns each kind of alert on or off, and keeps a log of every email with a button to send failed ones again. Gmail doesn't show a phone notification for mail an account sends to itself, so add a second address (such as the owner's own Gmail) for alerts on a phone.
+6. **Stripe** (the company's existing account, test mode first): put the test secret key in `STRIPE_SECRET_KEY` and the test publishable key in `STRIPE_PUBLISHABLE_KEY` (it shows Stripe's card fields on the booking page). In Stripe, Developers, Webhooks, add the endpoint `https://completedroneimagery.com/api/stripe-webhook.php` with these events: `payment_intent.succeeded`, `payment_intent.payment_failed`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `payment_intent.processing`, `payment_intent.partially_funded`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`. Put its signing secret in `STRIPE_WEBHOOK_SECRET`. Book once with Stripe's test card, check the booking turns paid, then swap in the live keys only once the client approves.
 7. **Check:** in the admin, go through Hours, Areas and travel (ZIP codes and fees), and Services and prices. Then make one test booking each way and check that `https://completedroneimagery.com/app/config.php` shows "Forbidden".
 
 ## Deploy on Vercel
 
-1. **New project** in Vercel from this repo (the Vercel GitHub app needs access to it). Vercel finds the `Dockerfile` and picks the Container preset; no build settings are needed.
+1. **New project** in Vercel from this repo (the Vercel GitHub app needs access to it). Vercel finds the `Dockerfile` and uses the Container preset; no build settings are needed.
 2. **Database:** in the project, Storage, connect a Postgres database (Neon). It adds `DATABASE_URL` to the project. The tables are created on the first visit.
 3. **Environment variables** (Settings, Environment Variables), then redeploy:
    - `APP_URL`: this project's address, for example `https://complete-drone-imagery-admin.vercel.app`
@@ -77,6 +116,7 @@ The booking system needs **PHP 8.1 or newer with MySQL** and HTTPS. Ordinary hos
    - `ADMIN_SETUP_KEY` (optional): a long phrase for creating the first admin login. Without it, the one-time code whose SHA-256 is `ADMIN_SETUP_HASH` in the `Dockerfile` works instead (the code itself is never in the repo)
    - `MAIL_TRANSPORT`: `smtp` with the `SMTP_*` settings once the email app password is ready (until then `log`, and emails aren't sent)
    - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET` when Stripe is ready (webhook address: this project's `/api/stripe-webhook.php`)
+   - `PAYPAL_CLIENT_ID`, `PAYPAL_SECRET`, `PAYPAL_WEBHOOK_ID` and `PAYPAL_MODE` (`sandbox` for tests, `live` once approved) when PayPal is ready (webhook address: this project's `/api/paypal-webhook.php`)
 4. **First admin login:** open `/admin/` on this project's address, enter the setup key or code and create the login. Setup closes for good once an admin exists.
 5. **Website:** the `cdi-api` tag on every page of the website holds this project's address.
 
@@ -95,6 +135,6 @@ Open http://localhost:4174/admin/ to create a local admin login. Saved emails ap
 ## Security
 
 - Keys and passwords live only in `app/config.php` or the hosting panel's environment variables, never in git (`.gitignore` keeps `config.php` and `storage/` out).
-- Card details never reach this site: card payments happen on Stripe's checkout page, and Stripe's messages are checked against the webhook signing secret.
+- Card and bank details never reach this site: they are typed into Stripe's own fields or on PayPal's page, and messages from both are checked before they are believed.
 - Every database query uses prepared statements. Admin passwords are stored hashed; logins are rate limited; every admin form has a token against forged requests; the admin sends strict security headers and is hidden from search engines.
 - Booking and contact forms have a hidden field that catches spam robots, and are rate limited.
