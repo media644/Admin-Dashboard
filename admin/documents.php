@@ -4,7 +4,7 @@ require __DIR__ . '/../app/admin.php';
 require_once __DIR__ . '/../app/content.php';
 $me = require_admin();
 
-const DOC_BUILT_IN = ['media-services-agreement', 'residential-pre-shoot-checklist', 'creative-process', 'privacy-policy', 'terms-of-service'];
+const DOC_BUILT_IN = ['media-services-agreement', 'residential-pre-shoot-checklist'];
 
 if (is_post()) {
     try {

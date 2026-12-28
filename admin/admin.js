@@ -1,14 +1,51 @@
-/* Admin: mobile menu, confirm before destructive buttons, and finding website text. */
+/* Admin: the phone menu, lists as cards on phones, confirm before destructive buttons,
+   copying links, and finding website text. */
 (function () {
   "use strict";
-  var btn = document.querySelector("[data-menu]");
-  if (btn) {
-    btn.addEventListener("click", function () {
-      var open = btn.getAttribute("aria-expanded") === "true";
-      btn.setAttribute("aria-expanded", String(!open));
-      document.getElementById("nav").classList.toggle("is-open", !open);
-    });
+  // the menu slides in on phones; while it's open the page behind can't be reached
+  var btn = document.querySelector("[data-menu]"), side = document.getElementById("side");
+  if (btn && side) {
+    var page = [document.getElementById("main"), document.querySelector(".bar")];
+    var toggle = function (open) {
+      if (open === document.body.classList.contains("side-open")) return;
+      document.body.classList.toggle("side-open", open);
+      btn.setAttribute("aria-expanded", String(open));
+      page.forEach(function (el) { el.inert = open; });
+      if (open) (side.querySelector('[aria-current="page"]') || side.querySelector("a")).focus({ preventScroll: true });
+      else btn.focus({ preventScroll: true });
+    };
+    btn.addEventListener("click", function () { toggle(true); });
+    document.querySelectorAll("[data-menu-close]").forEach(function (el) { el.addEventListener("click", function () { toggle(false); }); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") toggle(false); });
+    window.matchMedia("(min-width: 981px)").addEventListener("change", function (e) { if (e.matches) toggle(false); });
   }
+
+  // lists turn into cards on phones (admin.css): give each cell its column's name
+  document.querySelectorAll(".table-wrap > table:not(.lines):not(.hours)").forEach(function (t) {
+    var names = Array.prototype.map.call(t.querySelectorAll("thead th"), function (th) { return th.textContent.trim(); });
+    if (!names.length) return;
+    t.classList.add("cards");
+    t.querySelectorAll("tbody tr").forEach(function (tr) {
+      Array.prototype.forEach.call(tr.cells, function (td, i) {
+        td.setAttribute("data-label", names[i] || "");
+        if (!td.textContent.trim() && !td.querySelector("input, img, svg")) td.classList.add("is-empty");
+        // a line of plain text becomes one block, so it sits next to its name
+        Array.prototype.slice.call(td.childNodes).forEach(function (n) {
+          if (n.nodeType === 3 && n.textContent.trim()) { var s = document.createElement("span"); s.textContent = n.textContent.trim(); td.replaceChild(s, n); }
+        });
+      });
+    });
+  });
+
+  document.querySelectorAll("[data-copy]").forEach(function (b) {
+    var words = b.textContent;
+    b.setAttribute("aria-live", "polite");
+    b.addEventListener("click", function () {
+      navigator.clipboard.writeText(b.getAttribute("data-copy")).then(function () { b.textContent = "Copied"; }, function () { window.prompt("Copy this link:", b.getAttribute("data-copy")); });
+      setTimeout(function () { b.textContent = words; }, 2000);
+    });
+  });
+
   document.addEventListener("submit", function (e) {
     var b = e.submitter || document.activeElement;
     var msg = (b && b.getAttribute && b.getAttribute("data-confirm")) || e.target.getAttribute("data-confirm");

@@ -1,55 +1,50 @@
 <?php
+/* Bookings: the shoots by day, soonest first. */
 require __DIR__ . '/../app/admin.php';
 require_admin();
 
+$when = (string) ($_GET['when'] ?? 'upcoming');
 $status = (string) ($_GET['status'] ?? '');
-$pay = (string) ($_GET['pay'] ?? '');
-$when = (string) ($_GET['when'] ?? '');
 $search = clean($_GET['q'] ?? '', 100);
+$today = now_local()->format('Y-m-d');
 $where = [];
 $args = [];
-$today = now_local()->format('Y-m-d');
-if (in_array($status, ['pending', 'confirmed', 'completed', 'cancelled'], true)) { $where[] = 'status = ?'; $args[] = $status; }
-if ($pay === 'open') { $where[] = "payment_status IN ('unpaid','pending','overdue','failed') AND status <> 'cancelled'"; }
-elseif (isset(PAY_LABELS[$pay])) { $where[] = 'payment_status = ?'; $args[] = $pay; }
+if (!in_array($when, ['upcoming', 'past', 'all'], true)) $when = 'upcoming';
 if ($when === 'upcoming') { $where[] = 'day >= ?'; $args[] = $today; }
 if ($when === 'past') { $where[] = 'day < ?'; $args[] = $today; }
+if (in_array($status, ['pending', 'confirmed', 'completed', 'cancelled'], true)) { $where[] = 'status = ?'; $args[] = $status; }
+elseif ($when === 'upcoming') $where[] = "status <> 'cancelled'";
 if ($search !== '') {
     $where[] = '(LOWER(ref) LIKE ? OR LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(phone) LIKE ? OR LOWER(street) LIKE ? OR LOWER(city) LIKE ?)';
     array_push($args, ...array_fill(0, 6, '%' . mb_strtolower($search) . '%'));
 }
 $order = $when === 'upcoming' ? 'day, start_time' : 'day DESC, start_time DESC';
 $list = rows('SELECT * FROM bookings' . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . " ORDER BY $order LIMIT 300", $args);
+$days = [];
+foreach ($list as $b) $days[$b['day']][] = $b;
 
 admin_head('Bookings', 'bookings');
 ?>
-<div class="page-head"><h1>Bookings</h1></div>
-<form class="filters card" method="get">
-  <?= input('q', $search, 'Search', ['type' => 'search', 'placeholder' => 'Name, email, phone, address or booking number']) ?>
-  <?= select('when', $when, 'When', ['' => 'Any time', 'upcoming' => 'Upcoming', 'past' => 'Past']) ?>
+<div class="page-head"><h1>Bookings</h1><p class="muted">Your shoots by day, in <?= h(business_tz()->getName() === 'America/New_York' ? 'Eastern Time' : business_tz()->getName()) ?>. You get a reminder 24 hours and 1 hour before each one.</p></div>
+<?= filter_tabs('bookings.php', 'when', $when, ['upcoming' => 'Upcoming', 'past' => 'Past', 'all' => 'All'], ['q' => $search, 'status' => $status]) ?>
+<form class="search card" method="get" role="search">
+  <input type="hidden" name="when" value="<?= h($when) ?>">
+  <?= input('q', $search, 'Search bookings', ['type' => 'search', 'placeholder' => 'Name, email, phone, address or booking number']) ?>
   <?= select('status', $status, 'Status', ['' => 'Any status', 'pending' => 'Pending', 'confirmed' => 'Confirmed', 'completed' => 'Completed', 'cancelled' => 'Cancelled']) ?>
-  <?= select('pay', $pay, 'Payment', ['' => 'Any payment', 'open' => 'Not paid yet'] + PAY_LABELS) ?>
-  <div class="filter-actions"><button class="btn" type="submit">Show</button><a class="text-link" href="bookings.php">Clear</a></div>
+  <div class="filter-actions"><button class="btn" type="submit">Show</button><?php if ($search !== '' || $status !== ''): ?><a class="text-link" href="bookings.php?when=<?= h($when) ?>">Clear</a><?php endif; ?></div>
 </form>
-<section class="card">
-  <p class="muted"><?= count($list) ?> booking<?= count($list) === 1 ? '' : 's' ?></p>
-  <?php if ($list): ?>
-  <div class="table-wrap"><table>
-    <thead><tr><th>Shoot</th><th>Booking</th><th>Service</th><th>Customer</th><th>Total</th><th>Status</th><th>Payment</th></tr></thead>
-    <tbody>
-    <?php foreach ($list as $b): ?>
-      <tr>
-        <td><a href="booking.php?id=<?= (int) $b['id'] ?>"><?= h(short_date($b['day'])) ?><br><span class="muted"><?= h(nice_time($b['start_time'])) ?></span></a></td>
-        <td><a href="booking.php?id=<?= (int) $b['id'] ?>"><?= h($b['ref']) ?></a></td>
-        <td><?= h($b['service_name']) ?><br><span class="muted"><?= h($b['package_name'] ?? '') ?></span></td>
-        <td><?= h($b['name']) ?><br><span class="muted"><?= h($b['email']) ?></span></td>
-        <td><?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'])) ?></td>
-        <td><?= badge($b['status']) ?></td>
-        <td><?= badge($b['payment_status']) ?><br><span class="muted"><?= $b['payment_method'] === 'card' ? 'Card' : 'Invoice' ?></span></td>
-      </tr>
-    <?php endforeach; ?>
-    </tbody>
-  </table></div>
-  <?php endif; ?>
-</section>
+<?php if (!$days): ?><section class="card"><p class="muted"><?= $when === 'upcoming' ? 'No upcoming shoots.' : 'Nothing here.' ?></p></section><?php endif; ?>
+<?php foreach ($days as $day => $of_day): ?>
+  <section class="card day">
+    <h2><?= h(nice_date($day)) ?><?= $day === $today ? ' <span class="badge badge-new">Today</span>' : '' ?></h2>
+    <ul class="agenda">
+      <?php foreach ($of_day as $b): ?>
+        <li><a href="booking.php?id=<?= (int) $b['id'] ?>">
+          <span class="agenda-day"><strong><?= h(nice_time($b['start_time'])) ?></strong><?= h(nice_time(sprintf('%02d:%02d', intdiv(min(1439, minutes($b['start_time']) + (int) $b['duration_minutes']), 60), min(1439, minutes($b['start_time']) + (int) $b['duration_minutes']) % 60))) ?></span>
+          <span class="agenda-what"><strong><?= h($b['service_name']) ?><?= $b['package_name'] ? ', ' . h($b['package_name']) : '' ?></strong><span class="muted"><?= h($b['name']) ?>, <?= h($b['phone']) ?>. <?= h($b['street']) ?>, <?= h($b['city']) ?></span></span>
+          <span class="agenda-state"><?= badge($b['status']) ?> <?= badge($b['payment_status']) ?></span></a></li>
+      <?php endforeach; ?>
+    </ul>
+  </section>
+<?php endforeach; ?>
 <?php admin_foot();

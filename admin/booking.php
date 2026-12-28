@@ -1,5 +1,5 @@
 <?php
-/* One booking: change its status, time or price, send the invoice, record payments. */
+/* One order and its booking: price, invoice, payments, Net 30, status, time and history. */
 require __DIR__ . '/../app/admin.php';
 $me = require_admin();
 
@@ -15,12 +15,17 @@ if (is_post()) {
         if ($action === 'save') {
             $status = (string) ($_POST['status'] ?? $b['status']);
             $pay = (string) ($_POST['payment_status'] ?? $b['payment_status']);
-            if (!in_array($status, ['pending', 'confirmed', 'completed', 'cancelled'], true)) throw new InvalidArgumentException('Pick a status.');
-            if (!isset(PAY_LABELS[$pay])) throw new InvalidArgumentException('Pick a payment status.');
+            if (!in_array($status, ['pending', 'confirmed', 'completed', 'cancelled'], true)) throw new InvalidArgumentException('Choose a status.');
+            if (!isset(PAY_LABELS[$pay])) throw new InvalidArgumentException('Choose a payment status.');
             $day = (string) ($_POST['day'] ?? '');
             $time = substr((string) ($_POST['start_time'] ?? ''), 0, 5);
             $duration = max(15, min(1440, (int) ($_POST['duration_minutes'] ?? $b['duration_minutes'])));
             if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) || !preg_match('/^\d{2}:\d{2}$/', $time)) throw new InvalidArgumentException('Enter a date and a start time.');
+            // the finished media goes out only once it's paid (or Net 30 was approved)
+            $block = delivery_block($b);
+            if ($status === 'completed' && $b['status'] !== 'completed' && $block !== null && $pay !== 'paid' && empty($_POST['deliver_anyway'])) {
+                throw new InvalidArgumentException('Hold the media: ' . lcfirst($block) . ' Collect it first, or tick "Complete it even though it isn\'t paid".');
+            }
             $moved = $day !== $b['day'] || $time !== $b['start_time'] || $duration !== (int) $b['duration_minutes'];
             if ($moved && in_array($status, ACTIVE_STATUSES, true) && empty($_POST['override'])) {
                 $clash = false;
@@ -42,7 +47,12 @@ if (is_post()) {
             update('bookings', $id, $data);
             // "Paid" chosen here records a payment for whatever is still owed
             if ($pay === 'paid' && $b['payment_status'] !== 'paid') mark_paid(booking_by_id($id), 'marked paid in admin', '', null, false, $who);
-            if ($status === 'cancelled' && $b['status'] !== 'cancelled') void_invoice(booking_by_id($id), 'the booking was cancelled');
+            if ($status === 'cancelled' && $b['status'] !== 'cancelled') {
+                // a payment that was started, or a transfer that was expected, isn't taken any more
+                if (in_array($b['payment_status'], ['unpaid', 'pending', 'failed', 'awaiting_transfer', 'expired'], true)) stripe_cancel_payment($b['stripe_session_id']);
+                if ($b['payment_status'] === 'awaiting_transfer') update('bookings', $id, ['payment_status' => 'expired']);
+                void_invoice(booking_by_id($id), 'the booking was cancelled');
+            }
             $changes = [];
             if ($status !== $b['status']) $changes[] = 'status to ' . $status;
             if ($pay !== $b['payment_status']) $changes[] = 'payment to ' . strtolower(pay_label($pay));
@@ -95,16 +105,25 @@ if (is_post()) {
             $unknown = $travel === null;
             $sub = 0;
             foreach ($items as $it) { if ($it['cents'] === null) $unknown = true; else $sub += $it['cents']; }
+            // sales tax is worked out again for the new amounts
+            $tax = ['cents' => null, 'id' => null];
+            if (!$unknown && tax_on()) {
+                $tax = tax_for(array_merge(array_map(fn($it) => [$it['label'], (int) $it['cents']], $items), [['Travel fee, ' . $b['area_name'], (int) $travel]]),
+                    ['street' => $b['street'], 'city' => $b['city'], 'state' => $b['state'], 'zip' => $b['zip']]);
+            }
+            $total = $unknown ? null : $sub + $travel + (int) $tax['cents'];
             update('bookings', $id, [
                 'items' => json_encode($items, JSON_UNESCAPED_UNICODE),
                 'travel_fee_cents' => $travel,
                 'subtotal_cents' => $sub,
-                'total_cents' => $unknown ? null : $sub + $travel,
+                'tax_cents' => $tax['cents'],
+                'tax_calc_id' => $tax['id'],
+                'total_cents' => $total,
                 'updated_at' => now_utc(),
-            ]);
-            $event_id = log_event($id, 'admin', $who . ' set the price' . ($unknown ? ' (some amounts still to confirm).' : ' to ' . money($sub + $travel) . '.'));
+            ] + ($total !== null && is_deposit($b) && paid_so_far($b) <= 0 ? ['deposit_cents' => deposit_of($total)] : []));
+            $event_id = log_event($id, 'admin', $who . ' set the price' . ($unknown ? ' (some amounts still to confirm).' : ' to ' . money($total) . '.'));
             $inv = current_invoice($b);
-            $new_total = $unknown ? null : $sub + $travel;
+            $new_total = $total;
             notify_booking_alert('admin_invoice', 'admin:' . $event_id, $b, 'Price updated: ' . $b['ref'] . ', ' . $b['name'] . ', ' . ($unknown ? 'some amounts to confirm' : money($new_total)),
                 'The price of ' . $b['ref'] . ' was updated', [h($who) . ' changed the price in the dashboard.'
                     . ($inv && $inv['status'] !== 'void' && $new_total !== (int) $inv['total_cents'] ? ' Invoice ' . h($inv['number']) . ' still shows the old total until a new invoice is sent.' : '')],
@@ -138,7 +157,7 @@ if (is_post()) {
             $inv = current_invoice($b);
             $due = (string) ($_POST['due_on'] ?? '');
             if (!$inv || $inv['status'] !== 'open') throw new InvalidArgumentException('Only an unpaid invoice has a due date to change.');
-            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $due) || $due < $inv['issued_on']) throw new InvalidArgumentException('Pick a due date on or after the day the invoice was made.');
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $due) || $due < $inv['issued_on']) throw new InvalidArgumentException('Choose a due date on or after the day the invoice was made.');
             update('invoices', (int) $inv['id'], ['due_on' => $due, 'updated_at' => now_utc()]);
             $event_id = log_event($id, 'admin', $who . ' moved the due date of ' . $inv['number'] . ' to ' . short_day($due) . '.');
             notify_booking_alert('admin_invoice', 'admin:' . $event_id, $b, 'Invoice due date changed: ' . $inv['number'] . ' now due ' . short_day($due),
@@ -149,13 +168,19 @@ if (is_post()) {
             $amount = parse_money((string) ($_POST['amount'] ?? ''));
             if ($amount === null || $amount <= 0) throw new InvalidArgumentException('Enter the amount received, like 350 or 350.50.');
             $method = (string) ($_POST['method'] ?? '');
-            if (!isset(PAY_METHODS[$method])) throw new InvalidArgumentException('Pick how it was paid.');
+            if (!isset(PAY_METHODS[$method])) throw new InvalidArgumentException('Choose how it was paid.');
             $ref = clean($_POST['reference'] ?? '', 120);
             if ($ref !== '' && row('SELECT id FROM payments WHERE booking_id = ? AND reference = ?', [$id, $ref])) throw new InvalidArgumentException('A payment with that reference is already recorded.');
             $nb = mark_paid($b, $method, $ref, $amount, !empty($_POST['receipt']), $who);
             flash($nb['payment_status'] === 'paid'
                 ? 'Payment recorded. The booking is paid in full' . (!empty($_POST['receipt']) ? ' and the customer was emailed a receipt.' : '.')
                 : 'Payment recorded. Part of the invoice is still owed.');
+        } elseif ($action === 'net30') {
+            $yes = ($_POST['answer'] ?? '') === 'approve';
+            [$nb, $inv, $sent] = decide_net30($b, $yes, $who);
+            notify_booking_alert('admin_invoice', 'net30:' . $id, $nb, 'Net 30 ' . ($yes ? 'approved' : 'declined') . ': ' . $nb['ref'] . ', ' . $nb['name'], 'Net 30 was ' . ($yes ? 'approved' : 'declined') . ' for ' . $nb['ref'],
+                [h($who) . ($yes ? ' approved' : ' declined') . ' it in the dashboard.'], ['Changed by' => $who, 'Invoice' => $inv['number'] . ', due ' . short_day($inv['due_on'])]);
+            flash(($yes ? 'Net 30 approved. ' : 'Net 30 declined. ') . 'Invoice ' . $inv['number'] . ', due ' . short_day($inv['due_on']) . ($sent ? ', was emailed to ' . $b['email'] . '.' : ' was made, but the email didn\'t send. Check the email settings, then use "Email it again".'), $sent ? 'ok' : 'error');
         } elseif ($action === 'note') {
             $note = clean($_POST['note'] ?? '', 1000);
             if ($note !== '') log_event($id, 'note', $who . ': ' . $note);
@@ -171,7 +196,11 @@ if (is_post()) {
 }
 
 sync_overdue();
+q('UPDATE alerts SET read_at = ? WHERE booking_id = ? AND read_at IS NULL', [now_utc(), $id]); // seen now
 $b = booking_by_id($id);
+$block = delivery_block($b);
+$transfer = transfer_of($b);
+$asks_net30 = ($b['terms_status'] ?? '') === 'requested' && $b['status'] !== 'cancelled';
 $items = json_decode((string) $b['items'], true) ?: [];
 $inv = current_invoice($b);
 $all_invoices = rows('SELECT * FROM invoices WHERE booking_id = ? ORDER BY id DESC', [$id]);
@@ -182,17 +211,31 @@ $maps = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($addre
 
 admin_head($b['ref'], 'bookings');
 ?>
-<p class="crumbs"><a class="text-link" href="bookings.php">Bookings</a></p>
+<p class="crumbs"><a class="text-link" href="orders.php">Orders</a> <a class="text-link" href="bookings.php">Bookings</a></p>
 <div class="page-head">
   <h1><?= h($b['ref']) ?> <?= badge($b['status']) ?> <?= badge($b['payment_status']) ?></h1>
-  <p class="muted">Booked <?= h(local_stamp($b['created_at'])) ?>, <?= $b['payment_method'] === 'card' ? 'paying by card online' : 'paying by invoice' ?></p>
+  <p class="muted">Ordered <?= h(local_stamp($b['created_at'])) ?>, paying by <?= h(lcfirst(pay_way_label($b['payment_method']))) ?><?= is_deposit($b) ? ', deposit first' : '' ?></p>
 </div>
+
+<?php if ($asks_net30): ?>
+<section class="card notice">
+  <h2>Asks to pay within 30 days</h2>
+  <p><strong><?= h($b['company'] ?: $b['name']) ?></strong> asked for Net 30. Approve it to send an invoice due in 30 days, or decline it to send one on your usual terms (<?= (int) setting('invoice_days', '7') ?> days).<?= $b['total_cents'] === null ? ' Set every amount in the price first.' : '' ?></p>
+  <div class="btn-row">
+    <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="net30"><button class="btn" name="answer" value="approve" <?= $b['total_cents'] === null ? 'disabled' : '' ?> data-confirm="Approve Net 30 and email <?= h($b['email']) ?> an invoice for <?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'], true)) ?>, due in 30 days?">Approve Net 30</button></form>
+    <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="net30"><button class="btn btn-line" name="answer" value="decline" <?= $b['total_cents'] === null ? 'disabled' : '' ?> data-confirm="Decline Net 30 and email <?= h($b['email']) ?> an invoice on your usual terms?">Decline</button></form>
+  </div>
+</section>
+<?php endif; ?>
+<?php if ($b['status'] !== 'cancelled'): ?>
+<p class="gate <?= $block === null ? 'is-ready' : 'is-hold' ?>"><strong><?= $block === null ? 'Ready to deliver.' : 'Hold the finished media.' ?></strong> <?= $block === null ? (($b['terms_status'] ?? '') === 'approved' && $b['payment_status'] !== 'paid' ? 'Net 30 was approved, so it can go out before it\'s paid.' : 'It\'s paid in full.') : h($block) ?></p>
+<?php endif; ?>
 
 <div class="cols">
   <section class="card">
     <h2>Shoot</h2>
     <dl class="facts">
-      <div><dt>When</dt><dd><?= h(nice_date($b['day'])) ?><br><?= h(nice_time($b['start_time'])) ?>, about <?= round((int) $b['duration_minutes'] / 60, 1) ?> hours</dd></div>
+      <div><dt>When</dt><dd><?= h(nice_date($b['day'])) ?><br><?= h(nice_time($b['start_time'])) ?>, about <?= round((int) $b['duration_minutes'] / 60, 1) ?> hour<?= (int) $b['duration_minutes'] === 60 ? '' : 's' ?></dd></div>
       <div><dt>Service</dt><dd><?= h($b['service_name']) ?><?php if ($b['package_name']): ?><br><?= h($b['package_name']) ?><?= $b['size_label'] ? ', ' . h($b['size_label']) : '' ?><?php endif; ?></dd></div>
       <div><dt>Address</dt><dd><?= h($address) ?><br><a class="text-link" href="<?= h($maps) ?>" target="_blank" rel="noopener">Open in Google Maps</a></dd></div>
       <div><dt>Area</dt><dd><?= h($b['area_name']) ?></dd></div>
@@ -221,8 +264,9 @@ admin_head($b['ref'], 'bookings');
         <tr><td><label class="visually-hidden" for="l<?= $i ?>">Line</label><input id="l<?= $i ?>" name="label[]" value="<?= h($it['label']) ?>"></td>
             <td class="num"><label class="visually-hidden" for="a<?= $i ?>">Amount</label><input id="a<?= $i ?>" name="amount[]" inputmode="decimal" value="<?= h(money_input($it['cents'] === null ? null : (int) $it['cents'])) ?>" placeholder="To confirm"></td></tr>
       <?php endforeach; ?>
-        <tr><td><label class="visually-hidden" for="lnew">New line</label><input id="lnew" name="label[]" placeholder="Add a line, for example Extra drone video"></td>
+        <tr><td><label class="visually-hidden" for="lnew">New line</label><input id="lnew" name="label[]" placeholder="Add a line, for example an extra video"></td>
             <td class="num"><label class="visually-hidden" for="anew">Amount</label><input id="anew" name="amount[]" inputmode="decimal" placeholder="0"></td></tr>
+        <?php if ($b['tax_cents'] !== null): ?><tr><td>Sales tax<br><span class="muted">Worked out by Stripe Tax, again when you save</span></td><td class="num"><?= h(money((int) $b['tax_cents'], true)) ?></td></tr><?php endif; ?>
         <tr><td>Travel fee, <?= h($b['area_name']) ?></td>
             <td class="num"><label class="visually-hidden" for="travel">Travel fee</label><input id="travel" name="travel" inputmode="decimal" value="<?= h(money_input($b['travel_fee_cents'] === null ? null : (int) $b['travel_fee_cents'])) ?>" placeholder="To confirm"></td></tr>
       </tbody>
@@ -236,6 +280,13 @@ admin_head($b['ref'], 'bookings');
 
 <section class="card" id="invoice">
   <div class="card-head"><h2>Invoice and payments</h2><span><?= badge($b['payment_status']) ?></span></div>
+  <dl class="facts">
+    <div><dt>Paying by</dt><dd><?= h(pay_way_label($b['payment_method'])) ?><?= ['requested' => ', asks for Net 30', 'approved' => ', Net 30 approved', 'declined' => ', Net 30 declined'][$b['terms_status'] ?? ''] ?? '' ?></dd></div>
+    <?php if (is_deposit($b)): ?><div><dt>Deposit</dt><dd><?= h(money((int) $b['deposit_cents'], true)) ?>, <?= paid_so_far($b) >= (int) $b['deposit_cents'] ? 'paid' : 'not paid yet' ?>. Not refundable.</dd></div><?php endif; ?>
+    <?php if ($b['po_number']): ?><div><dt>PO number</dt><dd><?= h($b['po_number']) ?></dd></div><?php endif; ?>
+    <?php if ($b['company_ein']): ?><div><dt>EIN</dt><dd><?= h($b['company_ein']) ?></dd></div><?php endif; ?>
+    <?php if ($transfer && in_array($b['payment_status'], ['awaiting_transfer', 'expired'], true)): ?><div><dt>Transfer</dt><dd><?= h(money((int) $transfer['amount'], true)) ?>, reference <strong><?= h($transfer['reference']) ?></strong><?= $b['pay_by'] ? ', expected by ' . h(short_day($b['pay_by'])) : '' ?>.<br><span class="muted"><?= $transfer['via'] === 'stripe' ? 'Stripe matches it and marks this order paid by itself.' : 'It goes to your own bank account: record it below when it arrives.' ?></span></dd></div><?php endif; ?>
+  </dl>
   <?php if ($inv): ?>
     <?php $state = invoice_state($inv); $owed = invoice_balance($inv); ?>
     <dl class="facts">
@@ -253,6 +304,7 @@ admin_head($b['ref'], 'bookings');
       <a class="btn btn-line" href="invoice.php?id=<?= (int) $inv['id'] ?>" target="_blank" rel="noopener">Open PDF</a>
       <a class="btn btn-line" href="invoice.php?id=<?= (int) $inv['id'] ?>&amp;download=1">Download PDF</a>
       <?php if ($owed > 0): ?>
+        <button class="btn btn-line" type="button" data-copy="<?= h(booking_link($b)) ?>">Copy the payment link</button>
         <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="resend"><button class="btn btn-line" type="submit" data-confirm="Email invoice <?= h($inv['number']) ?> to <?= h($b['email']) ?> again?">Email it again</button></form>
         <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="remind"><button class="btn btn-line" type="submit" data-confirm="Email a payment reminder to <?= h($b['email']) ?>?">Send a reminder</button></form>
       <?php endif; ?>
@@ -283,16 +335,16 @@ admin_head($b['ref'], 'bookings');
       <button class="btn" type="submit" data-confirm="Record this payment?">Record payment</button>
       <div class="checks"><?= checkbox('receipt', true, 'Email the customer a receipt') ?></div>
     </form>
-    <?php if (stripe_on()): ?><p class="hint">Card payments made online are recorded here by themselves.</p><?php endif; ?>
+    <?php if (stripe_on()): ?><p class="hint">Payments made online are recorded here by themselves. To refund one, use your Stripe or PayPal dashboard; it then shows up here.</p><?php endif; ?>
   <?php endif; ?>
 
   <h3>Payment history</h3>
   <?php if (!$payments): ?><p class="muted">No payments yet.</p><?php else: ?>
-  <div class="table-wrap"><table class="lines">
+  <div class="table-wrap"><table>
     <thead><tr><th>Date</th><th>How</th><th>Reference</th><th>By</th><th class="num">Amount</th></tr></thead>
     <tbody>
     <?php foreach ($payments as $p): ?>
-      <tr><td><?= h(local_stamp($p['created_at'])) ?></td><td><?= h(ucfirst((string) $p['method'])) ?></td><td><?= h((string) $p['reference']) ?></td><td><?= h((string) ($p['created_by'] ?? '')) ?></td>
+      <tr><td><?= h(local_stamp($p['created_at'])) ?></td><td><?= h(ucfirst((string) $p['method'])) ?></td><td class="ref"><?= h((string) $p['reference']) ?></td><td><?= h((string) ($p['created_by'] ?? '')) ?></td>
         <td class="num"><?= (int) $p['amount_cents'] < 0 ? 'Refund ' : '' ?><?= h(money(abs((int) $p['amount_cents']), true)) ?></td></tr>
     <?php endforeach; ?>
     </tbody>
@@ -316,6 +368,7 @@ admin_head($b['ref'], 'bookings');
     <div class="span-all checks">
       <?= checkbox('notify', false, 'Email the customer about this change') ?>
       <?= checkbox('override', false, 'Book it anyway if it overlaps another booking') ?>
+      <?php if ($block !== null && $b['status'] !== 'completed'): ?><?= checkbox('deliver_anyway', false, 'Complete it even though it isn\'t paid') ?><?php endif; ?>
     </div>
     <div class="span-all"><?= input('email_note', '', 'Add a message to the email (optional)', ['type' => 'textarea', 'rows' => '2']) ?></div>
     <div class="span-all"><button class="btn" type="submit">Save changes</button></div>

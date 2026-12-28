@@ -55,7 +55,7 @@ function area_form(array $a): void
 ?>
 <div class="page-head">
   <h1>Areas and travel fees</h1>
-  <p class="muted">Customers pick where the shoot is, and the travel fee is added to their price. "Somewhere else" is always offered, with the fee confirmed after booking.</p>
+  <p class="muted">Customers choose where the shoot is, and the travel fee is added to their price. "Somewhere else" is always offered, with the fee confirmed after booking.</p>
 </div>
 <div class="area-grid">
 <?php foreach ($areas as $a): ?>
