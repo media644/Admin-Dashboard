@@ -40,7 +40,7 @@ if (is_post()) {
         } elseif ($action === 'block') {
             $day = (string) ($_POST['day'] ?? '');
             $until = (string) ($_POST['until'] ?? '') ?: $day;
-            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $until) || $until < $day) throw new InvalidArgumentException('Pick the day off (and the last day, for a longer break).');
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $until) || $until < $day) throw new InvalidArgumentException('Choose the day off (and the last day, for a longer break).');
             $d = new DateTimeImmutable($day);
             $n = 0;
             while ($d->format('Y-m-d') <= $until && $n < 120) {
@@ -71,7 +71,7 @@ admin_head('Hours', 'hours');
 ?>
 <div class="page-head">
   <h1>Hours and booking rules</h1>
-  <p class="muted">Customers can only pick start times inside these hours, with the shoot finishing by closing time. Times are Eastern Time.</p>
+  <p class="muted">Customers can only choose start times inside these hours, with the shoot finishing by closing time. Times are Eastern Time.</p>
 </div>
 <section class="card">
   <h2>Weekly hours</h2>
