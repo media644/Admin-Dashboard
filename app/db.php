@@ -5,15 +5,17 @@
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 8; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
+const SCHEMA_VERSION = 9; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
                           // 7: US payment methods, deposits, sales tax, Net 30, dashboard alerts, aerials as an add on,
-                          // 8: contacts, automations with their log, email templates, agreement signing, document purposes, residential pay later
+                          // 8: contacts, automations with their log, email templates, agreement signing, document purposes, residential pay later,
+                          // 9: the way a customer wants to pay when the price isn't final yet, a separate billing email and address
 
 /* Payment choices when the booking system starts, and for a database that is upgraded
    to version 7. All of them are changed on the admin's Settings page. Orders are paid in
    full (the client's decision, December 28, 2026); deposits and Net 30 can be switched on. */
 const PAY_DEFAULTS = [
     'allow_wallets' => '1',      // Apple Pay and Google Pay (with the card fields)
+    'allow_scan' => '1',         // a QR code on the page, paid on a phone
     'allow_ach' => '1',          // bank account, ACH Direct Debit through Stripe
     'allow_transfer' => '1',     // bank or wire transfer
     'allow_paypal' => '1',       // needs PayPal's keys
@@ -282,6 +284,12 @@ function migrate(PDO $pdo): void
             'CREATE INDEX inquiries_contact ON inquiries (contact_id)',
         ] as $sql) $pdo->exec($sql);
     };
+    /* Version 9. How the customer would like to pay once the price is final, and where the
+       invoice goes when that isn't the person who booked. */
+    $bill_columns = ['pay_wish VARCHAR(12) NULL', 'bill_email VARCHAR(190) NULL', 'bill_address VARCHAR(400) NULL'];
+    $bill_upgrade = function () use ($pdo, $bill_columns): void {
+        foreach ($bill_columns as $col) $pdo->exec("ALTER TABLE bookings ADD COLUMN $col");
+    };
     $email_log_indexes = [
         'CREATE INDEX email_log_status ON email_log (status, id)',
         'CREATE INDEX email_log_booking ON email_log (booking_id)',
@@ -338,6 +346,7 @@ function migrate(PDO $pdo): void
                 $crm_upgrade();
                 crm_start($pdo);
             }
+            if ($v < 9) $bill_upgrade();
             $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
             if ($pdo->inTransaction()) $pdo->commit();
         } catch (Throwable $e) {
@@ -499,6 +508,7 @@ function migrate(PDO $pdo): void
         $pdo->exec('CREATE INDEX hits_bucket ON hits (bucket, at)');
         $pay_upgrade();
         $crm_upgrade();
+        $bill_upgrade();
         require_once __DIR__ . '/seed.php';
         seed($pdo);
         seed_documents($pdo);

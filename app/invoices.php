@@ -154,9 +154,9 @@ function create_invoice(array $b, string $by = 'the website', bool $plan = true)
             'due_on' => $due,
             'bill_name' => $b['name'],
             'bill_company' => $b['company'],
-            'bill_email' => $b['email'],
+            'bill_email' => ($b['bill_email'] ?? '') ?: $b['email'],
             'bill_phone' => $b['phone'],
-            'bill_address' => booking_address($b),
+            'bill_address' => ($b['bill_address'] ?? '') ?: booking_address($b),
             'bill_ein' => $b['company_ein'] ?? null,
             'po_number' => $b['po_number'] ?? null,
             'terms' => $b['terms'] ?? 'standard',
@@ -302,6 +302,9 @@ function how_to_pay(array $b): array
     return $out;
 }
 
+/* Who an invoice is emailed to: the customer, and the billing email they gave. */
+function bill_to(array $b): string { return $b['email'] . (!empty($b['bill_email']) ? ', ' . $b['bill_email'] : ''); }
+
 /* Emails the invoice (as a PDF) to the customer. $kind: new, again, reminder (before it's
    due, or after when it's late), due (today) or overdue. $key names the event, so an
    automatic one goes out once. */
@@ -315,6 +318,7 @@ function send_invoice_email(array $b, array $inv, string $kind = 'new', ?string 
     $words = $kind === 'again' ? '' : $terms . ($b['status'] === 'confirmed' ? 'Your shoot is confirmed.' : ($b['status'] === 'pending' ? 'Your shoot is confirmed when this invoice is paid.' : ''));
     $ok = send_template(['reminder' => 'invoice_reminder', 'due' => 'invoice_due', 'overdue' => 'invoice_overdue'][$kind] ?? 'invoice_delivery', [
         'booking' => $b,
+        'to' => bill_to($b),
         'vars' => ['how_to_pay' => ['html' => implode('<br><br>', how_to_pay($b))], 'payment' => trim($words)] + booking_vars($b, $inv),
         'rows' => invoice_rows($inv) + ['Shoot' => $b['service_name'] . ', ' . short_day($b['day']) . ' at ' . nice_time($b['start_time'])],
         'button' => ['View and pay invoice', booking_link($b)],
@@ -323,7 +327,7 @@ function send_invoice_email(array $b, array $inv, string $kind = 'new', ?string 
         'files' => ['invoice' => (int) $inv['id']],
     ]);
     if ($ok) update('invoices', (int) $inv['id'], [$remind ? 'reminded_at' : 'sent_at' => now_utc()]);
-    log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Emailed ' : 'Could not email ') . ($remind ? 'a reminder for ' : 'invoice ') . $inv['number'] . ' to ' . $b['email'] . '.');
+    log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Emailed ' : 'Could not email ') . ($remind ? 'a reminder for ' : 'invoice ') . $inv['number'] . ' to ' . bill_to($b) . '.');
     return $ok;
 }
 

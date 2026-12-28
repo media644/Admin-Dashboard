@@ -382,6 +382,13 @@ function create_booking(array $in): array
     if ($ein !== '' && !preg_match('/^\d{2}-?\d{7}$/', $ein)) throw new InvalidArgumentException('Enter the EIN as 9 digits, like 12-3456789, or leave it empty.');
     if ($net30 && clean($in['company'] ?? '', 160) === '') throw new InvalidArgumentException('Enter your company name to ask for Net 30.');
 
+    // who the invoice goes to, when that isn't the person who booked
+    $bill_email = strtolower(clean($in['bill_email'] ?? '', 190));
+    if ($method !== 'invoice' || $bill_email === $email) $bill_email = '';
+    if ($bill_email !== '' && !valid_email($bill_email)) throw new InvalidArgumentException('Enter a valid billing email address, or leave it empty.');
+    $wish = (string) ($in['payment'] ?? '');
+    $wish = $priced['total'] === null && isset(WISH_WAYS[$wish]) && $pay[$wish] ? $wish : null;
+
     // Sales tax comes from Stripe Tax and the address. The amount must be the one the
     // customer saw: if a price changed meanwhile, they look at it again first.
     $tax = $priced['total'] === null ? null : tax_for(array_map(fn($l) => [$l[0], (int) $l[1]], price_lines_of($priced)), ['street' => $street, 'city' => $city, 'state' => $state, 'zip' => $zip]);
@@ -422,6 +429,9 @@ function create_booking(array $in): array
         'deposit_cents' => $plan === 'deposit' ? deposit_of((int) $total) : null,
         'po_number' => $method === 'invoice' ? clean($in['po'] ?? '', 80) : null,
         'company_ein' => $method === 'invoice' ? $ein : null,
+        'bill_email' => $bill_email ?: null,
+        'bill_address' => $method === 'invoice' ? (clean($in['bill_address'] ?? '', 400) ?: null) : null,
+        'pay_wish' => $wish,
         'terms_status' => $net30 ? 'requested' : null,
         'terms' => $later ? 'paylater' : 'standard',
         'request_id' => preg_match('/^[A-Za-z0-9-]{16,64}$/', (string) ($in['request_id'] ?? '')) ? (string) $in['request_id'] : null,
@@ -446,7 +456,7 @@ function create_booking(array $in): array
     });
 
     $b = booking_by_id($id);
-    log_event($id, 'created', 'Ordered online, ' . ($b['total_cents'] === null ? 'price to confirm' : 'paying by ' . lcfirst(pay_way_label($method)) . ($plan === 'deposit' ? ', ' . deposit_percent() . '% deposit' : '') . ($net30 ? ', asked for Net 30' : '')) . '.');
+    log_event($id, 'created', 'Ordered online, ' . ($b['total_cents'] === null ? 'price to confirm' . ($wish ? ', would like to pay by ' . WISH_WAYS[$wish] : '') : 'paying by ' . lcfirst(pay_way_label($method)) . ($plan === 'deposit' ? ', ' . deposit_percent() . '% deposit' : '') . ($net30 ? ', asked for Net 30' : '')) . '.');
     if ($tax && $tax['cents'] === null) log_event($id, 'attention', 'Sales tax couldn\'t be worked out for this order, so none was added.');
     $b = contact_for_booking($b);
     crm_sync($id);
@@ -474,10 +484,16 @@ function booking_by_ref(string $ref, string $token): ?array
 
 /* After a booking is saved: starts its payment, or makes its invoice, and sends the
    emails. Returns what the page does next: client_secret and amount (pay on the page with
-   Stripe's fields), redirect (go to Stripe's or PayPal's page), or neither (finished). */
-function after_booking(array $b, bool $in_page = false): array
+   Stripe's fields), redirect (go to Stripe's or PayPal's page), link (what a QR code opens
+   on a phone, to pay there), or none of them (finished). */
+function after_booking(array $b, bool $in_page = false, bool $scan = false): array
 {
     $id = (int) $b['id'];
+    if ($scan && $b['payment_method'] === 'card') {
+        update('bookings', $id, ['payment_status' => 'pending', 'updated_at' => now_utc()]);
+        log_event($id, 'checkout', 'Customer asked for a QR code, to pay ' . money(booking_due_now($b), true) . ' on a phone.');
+        return ['redirect' => null, 'link' => scan_link($b)];
+    }
     if (in_array($b['payment_method'], ['card', 'ach'], true)) {
         if ($in_page) {
             $intent = stripe_intent_for($b);
@@ -512,9 +528,10 @@ function after_booking(array $b, bool $in_page = false): array
 }
 
 /* The next step of an order that was sent twice: the payment it already has. */
-function resume_booking(array $b): array
+function resume_booking(array $b, bool $scan = false): array
 {
     $pay = (string) $b['stripe_session_id'];
+    if ($scan && $b['status'] === 'pending' && $b['payment_method'] === 'card') return ['redirect' => null, 'link' => scan_link($b)];
     if ($b['status'] === 'pending' && in_array($b['payment_method'], ['card', 'ach'], true)) {
         if (str_starts_with($pay, 'pi_')) {
             $pi = stripe('GET', 'payment_intents/' . rawurlencode($pay));
@@ -725,6 +742,7 @@ function booking_public(array $b): array
         'payment_label' => pay_label($b['payment_status']),
         'payment_method' => $b['payment_method'],
         'payment_way' => pay_way_label($b['payment_method']),
+        'pay_wish' => $b['total_cents'] === null && $b['pay_wish'] ? WISH_WAYS[$b['pay_wish']] ?? null : null,
         'plan' => $b['pay_plan'],
         'deposit' => is_deposit($b) ? money((int) $b['deposit_cents'], true) : null,
         'deposit_paid' => is_deposit($b) && $paid >= (int) $b['deposit_cents'],
@@ -750,6 +768,7 @@ function booking_public(array $b): array
         'address' => booking_address($b),
         'name' => $b['name'],
         'email' => $b['email'],
+        'bill_email' => $b['bill_email'],
         'items' => array_map(fn($i) => ['label' => $i['label'], 'amount' => $i['cents'] === null ? 'To be confirmed' : money((int) $i['cents'])], $items),
         'total' => $b['total_cents'] === null ? null : money((int) $b['total_cents']),
         'invoice' => $inv ? [
@@ -820,6 +839,9 @@ function booking_link(array $b): string
     return site_url('order.html?booking=' . $b['ref'] . '&t=' . $b['token']);
 }
 
+/* The address in a QR code: the same page, which then opens the payment by itself. */
+function scan_link(array $b): string { return booking_link($b) . '&pay=1'; }
+
 /* What a deposit means, in one sentence. */
 function deposit_words(array $b, ?array $inv): string
 {
@@ -856,7 +878,8 @@ function booking_payment_words(array $b, ?array $inv, string $state): string
     switch ($state) {
         case 'quote':
             return 'Part of the price needs our confirmation first, so we\'ll review your order and email you the final price with an invoice.'
-                . ($b['payment_method'] === 'paylater' ? ' You\'ll have ' . paylater_days() . ' days to pay it.' : '') . ' Your time is held for you.';
+                . ($b['payment_method'] === 'paylater' ? ' You\'ll have ' . paylater_days() . ' days to pay it.' : '')
+                . ($b['pay_wish'] ? ' It has a secure link to pay by ' . (WISH_WAYS[$b['pay_wish']] ?? 'card') . '. Nothing is charged before that.' : '') . ' Your time is held for you.';
         case 'net30':
             return 'You asked to pay within 30 days (Net 30). We\'ll look at that and email you our answer with your invoice. Your time is held for you.';
         case 'paid':
@@ -893,6 +916,7 @@ function send_booking_email(array $b, ?array $inv): bool|string
     $sign = agreement_wanted($b) && auto_on('agreement_send') && agreement_problem() === '' ? 'Next, look for an email with your Media Services Agreement. Please sign it before the shoot: we can\'t start work without it.' : '';
     $ok = send_template($b['status'] === 'confirmed' ? 'booking_confirmation' : 'order_confirmation', [
         'booking' => $b,
+        'to' => $inv ? bill_to($b) : $b['email'],
         'vars' => ['payment' => ['html' => $words], 'agreement' => $sign] + booking_vars($b, $inv),
         'rows' => $rows,
         'button' => [$state === 'deposit' ? 'Pay the rest' : ($owed ? 'View and pay invoice' : 'View your booking'), booking_link($b)],
@@ -925,7 +949,8 @@ function notify_booking(array $b, ?array $inv = null): int
     $how = ['quote' => 'price to confirm', 'net30' => 'asks for Net 30', 'paid' => 'paid', 'deposit' => 'deposit paid', 'processing' => 'bank payment on its way',
         'transfer' => 'waiting for a transfer', 'invoice' => 'invoice requested', 'later' => 'book now, pay later', 'unpaid' => 'waiting for its invoice to be paid'][$state];
     $say = [
-        'quote' => 'Part of the price needs confirming: set it on the order, then send the invoice.' . ($b['payment_method'] === 'paylater' ? ' They chose Book now, pay later.' : ''),
+        'quote' => 'Part of the price needs confirming: set it on the order, then send the invoice.' . ($b['payment_method'] === 'paylater' ? ' They chose Book now, pay later.' : '')
+            . ($b['pay_wish'] ? ' They would like to pay by ' . (WISH_WAYS[$b['pay_wish']] ?? 'card') . '.' : ''),
         'net30' => 'They asked to pay within 30 days. Approve or decline that on the order; the invoice then goes out by itself.',
         'paid' => 'They paid in full (' . h($way) . ').',
         'deposit' => 'They paid the deposit (' . h($way) . '). ' . ($inv ? h(money(invoice_balance($inv), true)) . ' is due before you deliver the media.' : ''),

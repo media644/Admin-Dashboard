@@ -12,13 +12,20 @@
      transfer  the customer sends a bank or wire transfer
      paypal    PayPal
      paylater  Book now, pay later: residential real estate only, an invoice due in 30 days
-     invoice   an invoice (the price had to be confirmed first, or invoices are on in Settings) */
+     invoice   an invoice (the price had to be confirmed first, or invoices are on in Settings)
+
+   A QR code on the page is a card order too: the code opens the order on the customer's
+   phone, which pays on Stripe's page (card, Apple Pay or Google Pay).
+
+   With a price that still has to be confirmed nothing can be paid yet. pay_wish then keeps
+   how the customer would like to pay, and the invoice carries the link to do it. */
 defined('CDI') || exit;
 
 require_once __DIR__ . '/paypal.php';
 
 const PAY_WAYS = ['card' => 'Card', 'ach' => 'Bank account (ACH)', 'transfer' => 'Bank or wire transfer', 'paypal' => 'PayPal', 'invoice' => 'Invoice', 'paylater' => 'Book now, pay later'];
 const PAYLATER_SERVICE = 'residential'; // the only service that can be booked now and paid later
+const WISH_WAYS = ['card' => 'card', 'ach' => 'bank account', 'paypal' => 'PayPal']; // for an order whose price isn't final
 const HELD_WAYS = ['card', 'ach', 'paypal']; // paid straight away: the time is held for 40 minutes meanwhile
 const HOLD_SECONDS = 40 * 60;
 
@@ -55,6 +62,7 @@ function pay_options(): array
     $ways = [
         'card' => $card,
         'wallets' => $card && setting_on('allow_wallets') && stripe_publishable_key() !== '',
+        'scan' => $card && setting_on('allow_scan'),
         'ach' => setting_on('allow_ach') && stripe_on(),
         'transfer' => setting_on('allow_transfer') && (transfer_by_stripe() || own_bank_rows()),
         'paypal' => setting_on('allow_paypal') && paypal_on(),
