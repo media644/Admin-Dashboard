@@ -1,76 +1,82 @@
 <?php
-/* Paying online after booking. JSON: {ref, t, method}.
-   - A booking with an invoice still owed: method card opens Stripe Checkout for what is due.
-   - A card booking that wasn't paid (the customer left Stripe Checkout, or the card was
-     declined on the booking page): start a new card payment, or switch the booking to an
-     invoice. Method release: the customer went back to change the booking, so this
-     unpaid one is cancelled and its time freed. */
+/* Paying online after ordering. JSON: {ref, t, method}.
+   - An invoice or the rest after a deposit: card opens Stripe's page for what is due (it
+     also takes bank accounts), paypal opens PayPal.
+   - An order whose payment wasn't finished: the same, or switch it to an invoice.
+   - Method release: the customer went back to change the order, so this unpaid one is
+     cancelled and its time freed. */
 require __DIR__ . '/../app/api.php';
 
 need_post();
-if (rate_limited('pay', 10, 600)) fail('Too many requests. Wait a minute and try again.', 429);
+if (rate_limited('pay', 15, 600)) fail('Too many requests. Wait a minute and try again.', 429);
 $in = body_json();
 $b = booking_by_ref((string) ($in['ref'] ?? ''), (string) ($in['t'] ?? ''));
 if (!$b) fail('We couldn\'t find that booking.', 404);
-if ($b['status'] === 'cancelled') fail('This booking was cancelled. Please contact us.', 409);
 $method = (string) ($in['method'] ?? 'card');
+$id = (int) $b['id'];
+if ($method === 'release' && $b['status'] === 'cancelled') json_out(['ok' => true, 'redirect' => null]);
+if ($b['status'] === 'cancelled') fail('This booking was cancelled. Please contact us.', 409);
+$opt = pay_options();
 
-$inv = current_invoice($b);
-if ($inv && invoice_balance($inv) > 0 && $b['status'] !== 'pending') {
-    if ($method !== 'card' || !stripe_on()) fail('Online payment isn\'t available right now. Please use the payment details on your invoice.', 409);
-    $session = stripe_checkout_for($b, time(), $inv);
-    update('bookings', (int) $b['id'], ['stripe_session_id' => $session['id'], 'updated_at' => now_utc()]);
-    log_event((int) $b['id'], 'checkout', 'Customer opened card payment for invoice ' . $inv['number'] . '.');
-    json_out(['ok' => true, 'redirect' => $session['url']]);
-}
+// A payment started earlier may have gone through after all: then nothing is replaced.
+if ($b['payment_status'] !== 'paid') $b = $b['payment_method'] === 'paypal' && $b['status'] === 'pending' ? paypal_capture($b) : check_checkout($b, (string) $b['stripe_session_id']);
 if ($b['payment_status'] === 'paid') json_out(['ok' => true, 'redirect' => null, 'paid' => true]);
-if ($b['payment_method'] !== 'card' || $b['status'] !== 'pending') fail('This booking can\'t be paid online. Please contact us.', 409);
+if ($b['payment_status'] === 'processing') json_out(['ok' => true, 'redirect' => null, 'paid' => true]);
 
-// A card payment started on the booking page may have gone through after all: then
-// nothing is cancelled or replaced.
-if (str_starts_with((string) $b['stripe_session_id'], 'pi_')) {
-    $b = check_checkout($b, (string) $b['stripe_session_id']);
-    if ($b['payment_status'] === 'paid') json_out(['ok' => true, 'redirect' => null, 'paid' => true]);
+$pay_page = function (array $b, ?array $inv) use ($method, $opt, $id): never {
+    if ($method === 'paypal' && $opt['paypal']) {
+        [$order, $url] = paypal_order_for($b, booking_due_now($b));
+        update('bookings', $id, ['paypal_order_id' => $order, 'updated_at' => now_utc()] + ($inv ? [] : ['payment_method' => 'paypal', 'payment_status' => 'pending']));
+        log_event($id, 'checkout', 'Customer opened PayPal for ' . money(booking_due_now($b), true) . '.');
+        json_out(['ok' => true, 'redirect' => $url]);
+    }
+    if ($method !== 'card' || !($opt['card'] || $opt['ach'])) fail('That way to pay isn\'t available right now. Please contact us.', 409);
+    $session = stripe_checkout_for($b, time(), $inv);
+    update('bookings', $id, ['stripe_session_id' => $session['id'], 'updated_at' => now_utc()] + ($inv ? [] : ['payment_status' => 'pending'] + ($b['payment_method'] === 'paypal' ? ['payment_method' => 'card'] : [])));
+    log_event($id, 'checkout', 'Customer opened Stripe\'s payment page for ' . money(booking_due_now($b), true) . '.');
+    json_out(['ok' => true, 'redirect' => $session['url']]);
+};
+
+$waiting = $b['status'] === 'pending' && in_array($b['payment_method'], HELD_WAYS, true) && !in_array($b['payment_status'], ['deposit_paid', 'paid'], true);
+if (!$waiting) {
+    if ($method === 'release') fail('This booking can\'t be changed here. Please contact us.', 409);
+    if (in_array($b['payment_status'], ['refunded', 'disputed'], true) || ($b['terms_status'] ?? '') === 'requested' || booking_due_now($b) <= 0) fail('There is nothing to pay on this booking right now.', 409);
+    $inv = current_invoice($b);
+    // a transfer that never came can be paid online instead: the bank details stop working
+    if (!$inv && $b['payment_status'] !== 'paid') {
+        stripe_cancel_payment($b['stripe_session_id']);
+        $inv = create_invoice($b);
+        $b = booking_by_id($id);
+    }
+    $pay_page($b, $inv);
 }
 
 if ($method === 'release') {
-    stripe_cancel_intent($b['stripe_session_id']);
-    update('bookings', (int) $b['id'], ['status' => 'cancelled', 'payment_status' => 'unpaid', 'hold_until' => null, 'updated_at' => now_utc()]);
-    log_event((int) $b['id'], 'released', 'The card wasn\'t charged and the customer went back to change the booking, so this one was cancelled.');
+    stripe_cancel_payment($b['stripe_session_id']);
+    $b = check_checkout($b, (string) $b['stripe_session_id']); // paid in the same moment?
+    if (in_array($b['payment_status'], ['paid', 'deposit_paid', 'processing'], true)) json_out(['ok' => true, 'redirect' => null, 'paid' => true]);
+    expire_booking($b, 'The customer went back to change the order before paying, so this one was cancelled.', false);
     json_out(['ok' => true, 'redirect' => null]);
 }
-
-$pay = catalog()['payments'];
-if ($method === 'invoice' && !$pay['invoice']) fail('Paying by invoice isn\'t available. Please contact us.', 409);
-if ($method === 'card' && !$pay['card']) fail('Online payment isn\'t available right now. Choose to pay by invoice.', 409);
+if ($method === 'invoice' && (!$opt['invoice'] || is_deposit($b))) fail('Paying by invoice isn\'t available for this order. Please contact us.', 409);
 
 // The time is held for 40 minutes; after that, check it's still free before holding it again.
-$taken = with_booking_lock(function () use ($b, $method) {
+$taken = with_booking_lock(function () use ($b, $method, $id) {
     $held = $b['hold_until'] && $b['hold_until'] > now_utc();
-    if (!$held && !in_array($b['start_time'], open_times($b['day'], (int) $b['duration_minutes'], (int) $b['id']), true)) {
-        update('bookings', (int) $b['id'], ['status' => 'cancelled', 'payment_status' => 'unpaid', 'hold_until' => null, 'updated_at' => now_utc()]);
-        log_event((int) $b['id'], 'released', 'Payment wasn\'t finished and the time was taken by another booking.');
-        return true;
-    }
-    if ($method === 'card') {
-        update('bookings', (int) $b['id'], ['hold_until' => gmdate('Y-m-d H:i:s', time() + 40 * 60), 'updated_at' => now_utc()]);
-    } else {
-        update('bookings', (int) $b['id'], ['payment_method' => 'invoice', 'payment_status' => 'unpaid', 'status' => 'confirmed', 'hold_until' => null, 'updated_at' => now_utc()]);
-    }
+    if (!$held && !in_array($b['start_time'], open_times($b['day'], (int) $b['duration_minutes'], $id), true)) return true;
+    update('bookings', $id, $method === 'invoice'
+        ? ['payment_method' => 'invoice', 'payment_status' => 'unpaid', 'status' => setting_on('allow_invoice', '0') ? 'confirmed' : 'pending', 'hold_until' => null, 'updated_at' => now_utc()]
+        : ['hold_until' => gmdate('Y-m-d H:i:s', time() + HOLD_SECONDS), 'updated_at' => now_utc()]);
     return false;
 });
-if ($taken) stripe_cancel_intent($b['stripe_session_id']);
-if ($taken) notify_cancelled_unpaid($b, 'The customer came back to pay after the hold ran out, and the time had been booked by someone else, so this booking was cancelled.');
-if ($taken) fail('Sorry, that time was booked by someone else while payment was open. Please book a new time.', 409);
-
-// a card payment started on the booking page is replaced, so it can't also be paid
-stripe_cancel_intent($b['stripe_session_id']);
-$b = booking_by_id((int) $b['id']);
-if ($method === 'card') {
-    $session = stripe_checkout_for($b, time());
-    update('bookings', (int) $b['id'], ['stripe_session_id' => $session['id'], 'updated_at' => now_utc()]);
-    json_out(['ok' => true, 'redirect' => $session['url']]);
+// the payment started before is replaced, so it can't also be paid
+stripe_cancel_payment($b['stripe_session_id']);
+if ($taken) {
+    expire_booking($b, 'The customer came back to pay after the hold ran out, and the time had been booked by someone else, so this booking was cancelled.');
+    fail('Sorry, that time was booked by someone else while payment was open. Please book a new time.', 409);
 }
-log_event((int) $b['id'], 'switched', 'Customer chose to pay by invoice instead.');
+$b = booking_by_id($id);
+if ($method !== 'invoice') $pay_page($b, null);
+log_event($id, 'switched', 'Customer chose to pay by invoice instead.');
 after_booking($b);
 json_out(['ok' => true, 'redirect' => null]);
