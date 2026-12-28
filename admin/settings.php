@@ -7,6 +7,7 @@ $me = require_admin();
 const PAY_SWITCHES = [
     'allow_card' => 'Card: Visa, Mastercard, American Express, Discover',
     'allow_wallets' => 'Apple Pay and Google Pay',
+    'allow_scan' => 'QR code, scanned and paid on a phone',
     'allow_paypal' => 'PayPal',
     'allow_ach' => 'Bank account (ACH), paid online',
     'allow_transfer' => 'Bank or wire transfer, sent by the customer',
@@ -167,7 +168,7 @@ admin_head('Settings', 'settings');
     <?= csrf_field() ?><input type="hidden" name="action" value="payments">
     <fieldset class="field switches"><legend>Ways to pay</legend>
       <?php foreach (PAY_SWITCHES as $k => $label):
-        $ready = ['allow_card' => stripe_on(), 'allow_wallets' => stripe_on() && stripe_publishable_key() !== '', 'allow_paypal' => paypal_on(), 'allow_ach' => stripe_on(), 'allow_transfer' => stripe_on() || (bool) own_bank_rows(), 'stripe_tax' => stripe_on()][$k] ?? true; ?>
+        $ready = ['allow_card' => stripe_on(), 'allow_scan' => stripe_on(), 'allow_wallets' => stripe_on() && stripe_publishable_key() !== '', 'allow_paypal' => paypal_on(), 'allow_ach' => stripe_on(), 'allow_transfer' => stripe_on() || (bool) own_bank_rows(), 'stripe_tax' => stripe_on()][$k] ?? true; ?>
         <div class="switch"><?= checkbox($k, setting($k, PAY_DEFAULTS[$k] ?? CRM_DEFAULTS[$k] ?? ($k === 'allow_invoice' ? '0' : '1')) === '1', $label) ?><?php if (!$ready): ?><span class="muted"><?= $k === 'allow_paypal' ? 'Needs PayPal\'s keys' : ($k === 'allow_transfer' ? 'Needs Stripe or your bank details below' : 'Needs the Stripe keys') ?></span><?php endif; ?></div>
       <?php endforeach; ?>
     </fieldset>

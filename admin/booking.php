@@ -320,6 +320,9 @@ admin_head($b['ref'], 'bookings');
   <dl class="facts">
     <div><dt>Paying by</dt><dd><?= h(pay_way_label($b['payment_method'])) ?><?= ['requested' => ', asks for Net 30', 'approved' => ', Net 30 approved', 'declined' => ', Net 30 declined'][$b['terms_status'] ?? ''] ?? '' ?></dd></div>
     <?php if (is_deposit($b)): ?><div><dt>Deposit</dt><dd><?= h(money((int) $b['deposit_cents'], true)) ?>, <?= paid_so_far($b) >= (int) $b['deposit_cents'] ? 'paid' : 'not paid yet' ?>. Not refundable.</dd></div><?php endif; ?>
+    <?php if ($b['total_cents'] === null && $b['pay_wish']): ?><div><dt>Would like to pay by</dt><dd><?= h(ucfirst(WISH_WAYS[$b['pay_wish']] ?? '')) ?>, once the price is final. The invoice email has the link.</dd></div><?php endif; ?>
+    <?php if ($b['bill_email']): ?><div><dt>Billing email</dt><dd><?= h($b['bill_email']) ?></dd></div><?php endif; ?>
+    <?php if ($b['bill_address']): ?><div><dt>Billing address</dt><dd><?= h($b['bill_address']) ?></dd></div><?php endif; ?>
     <?php if ($b['po_number']): ?><div><dt>PO number</dt><dd><?= h($b['po_number']) ?></dd></div><?php endif; ?>
     <?php if ($b['company_ein']): ?><div><dt>EIN</dt><dd><?= h($b['company_ein']) ?></dd></div><?php endif; ?>
     <?php if ($transfer && in_array($b['payment_status'], ['awaiting_transfer', 'expired'], true)): ?><div><dt>Transfer</dt><dd><?= h(money((int) $transfer['amount'], true)) ?>, reference <strong><?= h($transfer['reference']) ?></strong><?= $b['pay_by'] ? ', expected by ' . h(short_day($b['pay_by'])) : '' ?>.<br><span class="muted"><?= $transfer['via'] === 'stripe' ? 'Stripe matches it and marks this order paid by itself.' : 'It goes to your own bank account: record it below when it arrives.' ?></span></dd></div><?php endif; ?>
