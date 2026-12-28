@@ -5,7 +5,8 @@
    sheet once (see SCHEMA_VERSION in db.php). */
 defined('CDI') || exit;
 
-/* The price sheet (December 2026). Money is in cents. */
+/* The price sheet (December 2026), with aerials taken out of every package: they are an
+   add on, asked for and paid separately. Money is in cents. */
 function catalog_data(): array
 {
     return json_decode(<<<'JSON'
@@ -14,7 +15,7 @@ function catalog_data(): array
   {
    "slug": "residential",
    "name": "Residential real estate",
-   "description": "Photos, aerials, twilight shots, virtual tours and floor plans that help listings stand out.",
+   "description": "Photos, twilight shots, virtual tours and floor plans that help listings stand out.",
    "image": "assets/photos/2026/11/CDI02313_twilight_f06bf0a8",
    "duration": 120,
    "sort": 1
@@ -22,7 +23,7 @@ function catalog_data(): array
   {
    "slug": "commercial",
    "name": "Commercial real estate",
-   "description": "Aerials, exteriors and interiors for offices, retail, restaurants and multiunit sites.",
+   "description": "Exteriors and interiors for offices, retail, restaurants and multiunit sites.",
    "image": "assets/photos/2026/11/Drone-2",
    "duration": 120,
    "sort": 2
@@ -30,7 +31,7 @@ function catalog_data(): array
   {
    "slug": "construction",
    "name": "Construction progress",
-   "description": "Repeat aerials from the same vantage points, so you can watch the build move forward.",
+   "description": "Repeat photos from the same vantage points, so you can watch the build move forward.",
    "image": "assets/photos/2026/06/Birchmeier-Recent-1",
    "duration": 120,
    "sort": 3
@@ -38,7 +39,7 @@ function catalog_data(): array
   {
    "slug": "events",
    "name": "Events",
-   "description": "Festivals, races, galas and community days, covered from the ground and the air.",
+   "description": "Festivals, races, galas and community days, covered from start to finish.",
    "image": "assets/photos/2026/11/Drone-1-EDIT-3",
    "duration": 120,
    "sort": 4
@@ -103,7 +104,6 @@ function catalog_data(): array
      ],
      "bullets": [
       "Unlimited HDR Photos",
-      "Drone Photos",
       "Zillow Virtual Tour",
       "Floor Plan",
       "1 Virtual Twilight Photo"
@@ -124,7 +124,6 @@ function catalog_data(): array
      ],
      "bullets": [
       "Unlimited HDR Photos",
-      "Drone Photos",
       "Zillow Virtual Tour",
       "Floor Plan",
       "2 Virtual Twilight Photos",
@@ -190,6 +189,13 @@ function catalog_data(): array
       60000
      ],
      "sort": 7
+    },
+    {
+     "name": "Aerial Photos and Video",
+     "note": "Asked for separately, priced for your project",
+     "price": null,
+     "tiers": null,
+     "sort": 8
     }
    ],
    "note_title": "Over 7,500 SQ FT",
@@ -259,7 +265,15 @@ function catalog_data(): array
      "sort": 4
     }
    ],
-   "addons": [],
+   "addons": [
+    {
+     "name": "Aerial Photos and Video",
+     "note": "Asked for separately, priced for your project",
+     "price": null,
+     "tiers": null,
+     "sort": 1
+    }
+   ],
    "note_title": "Custom packages",
    "note_text": "Custom media and retainer packages available."
   },
@@ -406,7 +420,7 @@ function catalog_data(): array
    "slug": "business",
    "service": "business",
    "title": "Business Promotional Content",
-   "intro": "Photos and video of your business for your website, social media and ads. Includes aerial video.",
+   "intro": "Photos and video of your business for your website, social media and ads.",
    "sizes": [],
    "cols": 2,
    "sort": 5,
@@ -440,7 +454,15 @@ function catalog_data(): array
      "sort": 2
     }
    ],
-   "addons": [],
+   "addons": [
+    {
+     "name": "Aerial Photos and Video",
+     "note": "Asked for separately, priced for your project",
+     "price": null,
+     "tiers": null,
+     "sort": 1
+    }
+   ],
    "note_title": null,
    "note_text": null
   },
@@ -448,7 +470,7 @@ function catalog_data(): array
    "slug": "construction",
    "service": "construction",
    "title": "Construction Site Progress Media",
-   "intro": "12 site visits timed to each visible phase of construction, start to finish. Includes aerial media.",
+   "intro": "12 site visits timed to each visible phase of construction, start to finish.",
    "sizes": [],
    "cols": 2,
    "sort": 6,
@@ -459,7 +481,7 @@ function catalog_data(): array
      "price": 400000,
      "tiers": null,
      "bullets": [
-      "Aerial and land photos",
+      "Photos of every visit",
       "No video",
       "12 site visits"
      ],
@@ -473,8 +495,8 @@ function catalog_data(): array
      "price": 600000,
      "tiers": null,
      "bullets": [
-      "Aerial and land photos",
-      "Aerial video",
+      "Photos of every visit",
+      "Video",
       "12 site visits"
      ],
      "duration": null,
@@ -482,7 +504,15 @@ function catalog_data(): array
      "sort": 2
     }
    ],
-   "addons": [],
+   "addons": [
+    {
+     "name": "Aerial Photos and Video",
+     "note": "Asked for separately, priced for your project",
+     "price": null,
+     "tiers": null,
+     "sort": 1
+    }
+   ],
    "note_title": null,
    "note_text": null
   },
@@ -490,7 +520,7 @@ function catalog_data(): array
    "slug": "event-photography",
    "service": "events",
    "title": "Event Photography",
-   "intro": "Photo only. Includes drone if airspace allows.",
+   "intro": "Photo only.",
    "sizes": [],
    "cols": 3,
    "sort": 7,
@@ -532,7 +562,15 @@ function catalog_data(): array
      "sort": 3
     }
    ],
-   "addons": [],
+   "addons": [
+    {
+     "name": "Aerial Photos and Video",
+     "note": "Asked for separately, priced for your project",
+     "price": null,
+     "tiers": null,
+     "sort": 1
+    }
+   ],
    "note_title": null,
    "note_text": null
   },
@@ -540,7 +578,7 @@ function catalog_data(): array
    "slug": "event-videography",
    "service": "events",
    "title": "Event Videography",
-   "intro": "Video only, with aerial footage.\nAll packages include up to a 3 minute final edited video set to music.",
+   "intro": "Video only.\nAll packages include up to a 3 minute final edited video set to music.",
    "sizes": [],
    "cols": 2,
    "sort": 8,
@@ -570,7 +608,15 @@ function catalog_data(): array
      "sort": 2
     }
    ],
-   "addons": [],
+   "addons": [
+    {
+     "name": "Aerial Photos and Video",
+     "note": "Asked for separately, priced for your project",
+     "price": null,
+     "tiers": null,
+     "sort": 1
+    }
+   ],
    "note_title": null,
    "note_text": null
   },
@@ -578,7 +624,7 @@ function catalog_data(): array
    "slug": "event-photo-video",
    "service": "events",
    "title": "Event Photo & Video Coverage",
-   "intro": "Photo and video together, with aerial footage and a 3 minute edited video set to music.",
+   "intro": "Photo and video together, with a 3 minute edited video set to music.",
    "sizes": [],
    "cols": 2,
    "sort": 9,
@@ -590,8 +636,7 @@ function catalog_data(): array
      "tiers": null,
      "bullets": [
       "Up to 75 edited photos",
-      "3 minute edited video",
-      "Drone if airspace allows"
+      "3 minute edited video"
      ],
      "duration": 240,
      "dark": 0,
@@ -604,15 +649,22 @@ function catalog_data(): array
      "tiers": null,
      "bullets": [
       "Up to 150 edited photos",
-      "3 minute edited video",
-      "Drone if airspace allows"
+      "3 minute edited video"
      ],
      "duration": 480,
      "dark": 1,
      "sort": 2
     }
    ],
-   "addons": [],
+   "addons": [
+    {
+     "name": "Aerial Photos and Video",
+     "note": "Asked for separately, priced for your project",
+     "price": null,
+     "tiers": null,
+     "sort": 1
+    }
+   ],
    "note_title": null,
    "note_text": null
   },
@@ -731,30 +783,135 @@ function seed(PDO $pdo): void
         'hours' => json_encode($hours),
         'slot_minutes' => '30',
         'buffer_minutes' => '30',
-        'lead_hours' => '24',
+        'lead_hours' => '48',
         'window_days' => '90',
         'area_text' => 'Serving Northeast Florida. South Georgia, Palm Coast and locations farther out include a travel fee.',
         'allow_card' => '1',
-        'allow_invoice' => '1',
+        'allow_invoice' => '0',
         'invoice_days' => '7',
+    ] + PAY_DEFAULTS + [
         'agreement_url' => 'assets/docs/Media-Services-Agreement.pdf',
     ];
     $st = $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)');
     foreach ($defaults as $k => $v) $st->execute([$k, $v]);
 }
 
-/* The Resources page's documents. The two with a file_url came with the website; the
-   others wait for the client's files (added on the admin's Documents page). */
+/* The Resources page's first two documents; crm_start() adds the third and says what each
+   is for. Their files came with the website (and are in app/docs for the emails); newer
+   ones are added on the admin's Documents page. */
 function seed_documents(PDO $pdo): void
 {
     $st = $pdo->prepare('INSERT INTO documents (slug, title, description, file_url, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
     foreach ([
         ['media-services-agreement', 'Media services agreement', "Sets out the scope of work so we're both clear on what's included. It protects you and us in the unlikely event of a dispute.", 'assets/docs/Media-Services-Agreement.pdf'],
         ['residential-pre-shoot-checklist', 'Residential pre shoot checklist', 'A handy checklist to help homeowners get their home ready for a real estate shoot.', 'assets/docs/Residential-Pre-Shoot-Checklist.pdf'],
-        ['creative-process', 'Creative process', 'How we work with you, from the first idea to the finished media.', null],
-        ['privacy-policy', 'Privacy policy', 'How we handle the information you share with us.', null],
-        ['terms-of-service', 'Terms of service', 'The terms for using our website and booking our services.', null],
     ] as $i => $d) $st->execute([...$d, $i + 1, gmdate('Y-m-d H:i:s')]);
+}
+
+/* Version 8, on new and existing databases: the CRM's settings, what each document is for,
+   and a contact for everyone who wrote or ordered before. The changed choices are the
+   client's, December 28, 2026: orders are paid in full, only residential real estate can
+   pay later, bookings need 48 hours' notice (both of the client's documents say so), and
+   the new agreement (version 20) replaces the old one. */
+function crm_start(PDO $pdo): void
+{
+    $run = function (string $sql, array $args = []) use ($pdo): PDOStatement { $st = $pdo->prepare($sql); $st->execute($args); return $st; };
+    $now = gmdate('Y-m-d H:i:s');
+    $get = fn(string $k) => $run('SELECT v FROM settings WHERE k = ?', [$k])->fetchColumn();
+    $set = function (string $k, string $v) use ($run, $get): void {
+        if ($get($k) === false) $run('INSERT INTO settings (k, v) VALUES (?, ?)', [$k, $v]);
+        else $run('UPDATE settings SET v = ? WHERE k = ?', [$v, $k]);
+    };
+    foreach (CRM_DEFAULTS as $k => $v) if ($get($k) === false) $set($k, $v);
+    foreach (['allow_invoice' => '0', 'allow_net30' => '0', 'deposit_percent' => '0'] as $k => $v) $set($k, $v);
+    if ((int) $get('lead_hours') === 24) $set('lead_hours', '48');
+    // orders and invoices from before get no automatic emails; the owner can still send them by hand
+    $set('crm_since', $now);
+
+    // documents: what each is for. An agreement uploaded before stays, privately, beside the new one.
+    $run("UPDATE documents SET purposes = 'resources', section = 'Documents'");
+    $old = $run("SELECT id, size_bytes FROM documents WHERE slug = 'media-services-agreement'")->fetch(PDO::FETCH_ASSOC);
+    if ($old && (int) $old['size_bytes'] > 0) {
+        $run("INSERT INTO documents (slug, title, description, file_name, mime, size_bytes, data, version, sort, active, purposes, updated_at)
+              SELECT 'media-services-agreement-before-2027', 'Media services agreement, earlier version', 'Replaced by version 20 in December 2026.', file_name, mime, size_bytes, data, version, 90, 1, 'internal', ? FROM documents WHERE id = ?", [$now, (int) $old['id']]);
+        $run('UPDATE documents SET file_name = NULL, mime = NULL, size_bytes = 0, data = NULL, version = version + 1 WHERE id = ?', [(int) $old['id']]);
+    }
+    if ($run("SELECT id FROM documents WHERE slug = 'creative-process'")->fetchColumn() === false) {
+        $run('INSERT INTO documents (slug, title, description, file_url, sort, active, updated_at) VALUES (?, ?, ?, ?, 1, 1, ?)', ['creative-process', 'Our creative process',
+            'What to expect when you work with us, in nine steps, from choosing your service to receiving your finished media.', 'assets/docs/Creative-Process.pdf', $now]);
+    }
+    foreach ([
+        // slug => section, purposes, services, audience, attached to, order
+        'creative-process' => ['Before you book', 'resources,attachment', '', 'new', 'booking_confirmation', 1],
+        'media-services-agreement' => ['Before you book', 'resources,agreement', '', 'all', '', 2],
+        'residential-pre-shoot-checklist' => ['Before your shoot', 'resources,preshoot', 'residential', 'all', '', 3],
+    ] as $slug => $d) $run('UPDATE documents SET section = ?, purposes = ?, services = ?, audience = ?, attach_to = ?, sort = ? WHERE slug = ?', [...$d, $slug]);
+
+    // inquiries: the new statuses, and one contact per email address
+    $run("UPDATE inquiries SET status = 'contacted' WHERE status = 'replied'");
+    $run("UPDATE inquiries SET status = 'closed' WHERE status = 'archived'");
+    $people = [];
+    foreach (['inquiry' => 'SELECT id, name, email, phone, NULL AS company, created_at FROM inquiries', 'order' => 'SELECT id, name, email, phone, company, created_at FROM bookings'] as $from => $sql) {
+        foreach ($run($sql)->fetchAll(PDO::FETCH_ASSOC) as $r) $people[strtolower(trim((string) $r['email']))][] = $r + ['from' => $from];
+    }
+    foreach ($people as $email => $list) {
+        if ($email === '') continue;
+        usort($list, fn($a, $b) => strcmp($a['created_at'], $b['created_at']));
+        $c = ['phone' => null, 'company' => null];
+        foreach ($list as $r) { $c['name'] = $r['name']; foreach (['phone', 'company'] as $k) if ((string) $r[$k] !== '') $c[$k] = $r[$k]; }
+        $run('INSERT INTO contacts (email, name, phone, company, source, created_at, last_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [$email, $c['name'], $c['phone'], $c['company'], $list[0]['from'], $list[0]['created_at'], end($list)['created_at'], $now]);
+        $id = (int) $run('SELECT id FROM contacts WHERE email = ?', [$email])->fetchColumn();
+        $run('UPDATE inquiries SET contact_id = ? WHERE LOWER(email) = ?', [$id, $email]);
+        $run('UPDATE bookings SET contact_id = ? WHERE LOWER(email) = ?', [$id, $email]);
+    }
+}
+
+/* Takes aerials out of the packages already in a database and adds them as an add on
+   (client's changes, December 2026). Only the exact words from the price sheet are
+   changed, so anything edited in the admin stays as it is. */
+function catalog_drop_aerials(PDO $pdo): void
+{
+    $run = fn(string $sql, array $args) => $pdo->prepare($sql)->execute($args);
+    foreach ([
+        'residential' => ['Photos, aerials, twilight shots, virtual tours and floor plans that help listings stand out.', 'Photos, twilight shots, virtual tours and floor plans that help listings stand out.'],
+        'commercial' => ['Aerials, exteriors and interiors for offices, retail, restaurants and multiunit sites.', 'Exteriors and interiors for offices, retail, restaurants and multiunit sites.'],
+        'construction' => ['Repeat aerials from the same vantage points, so you can watch the build move forward.', 'Repeat photos from the same vantage points, so you can watch the build move forward.'],
+        'events' => ['Festivals, races, galas and community days, covered from the ground and the air.', 'Festivals, races, galas and community days, covered from start to finish.'],
+    ] as $slug => [$old, $new]) $run('UPDATE services SET description = ? WHERE slug = ? AND description = ?', [$new, $slug, $old]);
+
+    $words = [
+        ' Includes aerial video.' => '', ' Includes aerial media.' => '', ' Includes drone if airspace allows.' => '',
+        'Video only, with aerial footage.' => 'Video only.', 'with aerial footage and a 3 minute' => 'with a 3 minute',
+    ];
+    foreach ($pdo->query('SELECT id, intro FROM categories')->fetchAll(PDO::FETCH_ASSOC) as $c) {
+        $new = strtr((string) $c['intro'], $words);
+        if ($new !== (string) $c['intro']) $run('UPDATE categories SET intro = ? WHERE id = ?', [$new, (int) $c['id']]);
+    }
+    $lines = ['Drone Photos' => null, 'Drone if airspace allows' => null, 'Aerial and land photos' => 'Photos of every visit', 'Aerial video' => 'Video'];
+    foreach ($pdo->query('SELECT id, bullets FROM packages')->fetchAll(PDO::FETCH_ASSOC) as $p) {
+        $out = [];
+        foreach (explode("\n", (string) $p['bullets']) as $l) {
+            $l = trim($l);
+            if (array_key_exists($l, $lines)) $l = (string) $lines[$l];
+            if ($l !== '') $out[] = $l;
+        }
+        $new = implode("\n", $out);
+        if ($new !== (string) $p['bullets']) $run('UPDATE packages SET bullets = ? WHERE id = ?', [$new, (int) $p['id']]);
+    }
+    foreach (catalog_data()['categories'] as $c) {
+        foreach ($c['addons'] as $a) {
+            if ($a['name'] !== 'Aerial Photos and Video') continue;
+            $st = $pdo->prepare('SELECT id FROM categories WHERE slug = ?');
+            $st->execute([$c['slug']]);
+            $cid = $st->fetchColumn();
+            if ($cid === false) continue;
+            $st = $pdo->prepare('SELECT id FROM addons WHERE category_id = ? AND name = ?');
+            $st->execute([(int) $cid, $a['name']]);
+            if ($st->fetchColumn() !== false) continue;
+            $run('INSERT INTO addons (category_id, name, note, price_cents, tiers, sort, active) VALUES (?, ?, ?, NULL, NULL, ?, 1)', [(int) $cid, $a['name'], $a['note'], $a['sort']]);
+        }
+    }
 }
 
 /* Brings the prices already in a database up to the price sheet above. Categories are

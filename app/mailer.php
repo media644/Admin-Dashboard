@@ -1,5 +1,5 @@
 <?php
-/* Sends email. MAIL_TRANSPORT picks how:
+/* Sends email. MAIL_TRANSPORT sets how:
      smtp  a mail server (Google Workspace, the hosting account, or a sending service)
      mail  PHP's built in mail() on the hosting account
      log   writes each email to storage/mail instead of sending it (testing)
@@ -15,7 +15,7 @@ defined('CDI') || exit;
      type       what the email is about, e.g. confirmation, invoice, booking_new
      key        a name for the event; an email with a key that was already sent isn't sent again
      booking_id the booking it's about
-     files_ref  how to make the attachments again for a retry, e.g. ['invoice' => 12]
+     files_ref  how to make the attachments again for a retry, e.g. ['invoice' => 12] (mail_files)
      log_id     (internal) the log row of an email being sent again */
 function send_mail(string $to, string $subject, string $text, ?string $html = null, ?string $reply_to = null, array $files = [], array $meta = []): bool
 {
@@ -28,7 +28,10 @@ function send_mail(string $to, string $subject, string $text, ?string $html = nu
     $log_id = (int) ($meta['log_id'] ?? 0);
     if (!$log_id && !empty($meta['key'])) {
         $old = mail_log_by_key((string) $meta['key']);
-        if ($old && !mail_log_retryable($old)) return in_array($old['status'], ['sent', 'saved'], true);
+        if ($old && !mail_log_retryable($old)) {
+            mail_last_id((int) $old['id']);
+            return in_array($old['status'], ['sent', 'saved'], true);
+        }
         if ($old) $log_id = (int) $old['id'];
     }
     if ($log_id) mail_log_retry_start($log_id);
@@ -36,6 +39,7 @@ function send_mail(string $to, string $subject, string $text, ?string $html = nu
         $log_id = mail_log_start($list, $subject, $text, $html, $reply_to, $meta);
         if ($log_id < 0) return true; // another request is sending this same event right now
     }
+    mail_last_id($log_id);
 
     $error = '';
     $ok = false;
@@ -61,6 +65,30 @@ function send_mail(string $to, string $subject, string $text, ?string $html = nu
     }
     mail_log_finish($log_id, $ok, $error);
     return $ok;
+}
+
+/* The email_log row of the last email, for the automation that sent it. */
+function mail_last_id(?int $set = null): int
+{
+    static $id = 0;
+    if ($set !== null) $id = $set;
+    return $id;
+}
+
+/* The attachments a $files_ref stands for, made fresh: an invoice as it is now, documents
+   from the Documents page, a signed agreement. Stops before 18 MB, which mail servers take. */
+function mail_files(?array $ref): array
+{
+    $files = [];
+    if (!empty($ref['invoice'])) {
+        $inv = invoice_by_id((int) $ref['invoice']);
+        $b = $inv ? booking_by_id((int) $inv['booking_id']) : null;
+        if ($inv && $b) $files[] = invoice_attachment($inv, $b);
+    }
+    if (!empty($ref['agreement']) && ($signed = agreement_pdf_signed((int) $ref['agreement']))) $files[] = $signed;
+    foreach ($ref['docs'] ?? [] as $id) if ($doc = document_file((int) $id)) $files[] = $doc;
+    $size = 0;
+    return array_values(array_filter($files, function ($f) use (&$size) { $size += strlen($f[2]); return $size <= 18 * 1048576; }));
 }
 
 /* The addresses in a list like "a@x.com, b@y.com", checked and without repeats. */
@@ -124,20 +152,83 @@ function mail_status(): array
     $from = (string) cfg('MAIL_FROM', setting('email', ''));
     if ($transport === 'smtp') {
         $missing = [];
-        foreach (['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'] as $k) if ((string) cfg($k, '') === '') $missing[] = $k;
+        foreach (['SMTP_HOST', 'SMTP_USER'] as $k) if ((string) cfg($k, '') === '') $missing[] = $k;
+        $pass = smtp_pass_source();
         $host = (string) cfg('SMTP_HOST', '');
         $google = (bool) preg_match('/(^|\.)(gmail|google|googlemail)\.com$/i', $host);
+        $notes = [];
+        if ($missing) $notes[] = 'Add ' . implode(', ', $missing) . ' in the hosting environment.';
+        if ($pass === '') $notes[] = 'Add the ' . ($google ? 'Google app password' : 'email password') . ' for ' . cfg('SMTP_USER', $from) . ' under Email password on the Notifications page.';
+        if ($pass === 'unreadable') $notes[] = 'The saved email password can\'t be read any more (the server\'s secret changed). Paste it again under Email password on the Notifications page.';
+        if ($notes) $notes[] = 'Until then emails are logged as failed and can be sent again.';
+        if ($pass === '' || $pass === 'unreadable') $missing[] = 'SMTP_PASS';
         return [
             'ready' => !$missing && valid_email($from),
             'from' => $from,
             'how' => $google ? 'Google (Gmail SMTP)' : 'SMTP, ' . $host,
             'missing' => $missing,
-            'note' => $missing ? 'Add ' . implode(', ', $missing) . ' in the hosting environment' . (in_array('SMTP_PASS', $missing, true) && $google ? ' (SMTP_PASS is a Google app password for ' . cfg('SMTP_USER', $from) . ')' : '') . '. Until then emails are logged here as failed and can be sent again.' : '',
+            'pass' => $pass,
+            'note' => implode(' ', $notes),
         ];
     }
     if ($transport === 'mail') return ['ready' => valid_email($from), 'from' => $from, 'how' => 'the server\'s mail()', 'missing' => [], 'note' => ''];
     return ['ready' => false, 'from' => $from, 'how' => 'saved on the server only (testing)', 'missing' => ['MAIL_TRANSPORT'],
         'note' => 'MAIL_TRANSPORT is "log", so emails are saved in storage/mail and not delivered. Set it to smtp to send them.'];
+}
+
+/* ---------- the email password ----------
+   SMTP_PASS in the hosting environment wins. Without it, an admin can paste the app
+   password on the Notifications page. It is checked with the mail server, then stored
+   locked (AES-256-GCM) in the settings table. The key comes from a server secret that
+   isn't in the database (APP_KEY, or else the database's own address and password), so
+   a copy of the database alone doesn't reveal it. It is never shown again. */
+function smtp_secret_key(): string
+{
+    $secret = (string) cfg('APP_KEY', '');
+    if ($secret === '') $secret = implode('|', db_settings());
+    return hash_hmac('sha256', 'cdi smtp password v1', $secret, true);
+}
+
+function smtp_pass_lock(string $pass): string
+{
+    $iv = random_bytes(12);
+    $tag = '';
+    $box = openssl_encrypt($pass, 'aes-256-gcm', smtp_secret_key(), OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+    if ($box === false) throw new RuntimeException('Could not lock the password.');
+    return 'v1:' . base64_encode($iv . $tag . $box);
+}
+
+function smtp_pass_unlock(string $stored): ?string
+{
+    if (!str_starts_with($stored, 'v1:')) return null;
+    $raw = base64_decode(substr($stored, 3), true);
+    if ($raw === false || strlen($raw) < 29) return null;
+    $pass = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', smtp_secret_key(), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+    return $pass === false ? null : $pass;
+}
+
+/* Where the email password comes from: env, saved, unreadable or '' (none). */
+function smtp_pass_source(): string
+{
+    if ((string) cfg('SMTP_PASS', '') !== '') return 'env';
+    $stored = smtp_pass_stored();
+    if ($stored === '') return '';
+    return smtp_pass_unlock($stored) === null ? 'unreadable' : 'saved';
+}
+
+function smtp_password(): string
+{
+    $env = (string) cfg('SMTP_PASS', '');
+    if ($env !== '') return $env;
+    $stored = smtp_pass_stored();
+    return $stored === '' ? '' : (string) smtp_pass_unlock($stored);
+}
+
+// read fresh each time: a password saved earlier in the same request counts at once
+function smtp_pass_stored(): string
+{
+    try { return setting_now('smtp_pass_enc'); }
+    catch (Throwable $e) { return ''; }
 }
 
 /* ---------- the email log ---------- */
@@ -203,24 +294,39 @@ function mail_log_finish(int $id, bool $ok, string $error): void
             'sent_at' => $ok ? now_utc() : null,
             'updated_at' => now_utc(),
         ]);
+        // the automation that sent it shows the same
+        q('UPDATE automation_runs SET status = ?, error = ?, finished_at = ?, updated_at = ? WHERE email_id = ?',
+            [$ok ? 'successful' : 'failed', $ok ? null : mb_substr($error !== '' ? $error : 'Not sent.', 0, 500), now_utc(), now_utc(), $id]);
     } catch (Throwable $e) {
         error_log('Email log failed: ' . $e->getMessage());
     }
 }
 
-/* Sends a logged email again, to the same people with the same words. An invoice PDF is
-   made again from the invoice as it is now. */
+/* Why a failed email is no longer worth sending, or ''. A reminder for a shoot that moved,
+   a request for money that was paid. */
+function mail_outdated(array $r, DateTimeImmutable $now): string
+{
+    $b = $r['booking_id'] ? booking_by_id((int) $r['booking_id']) : null;
+    if (in_array($r['type'], ['booking_reminder', 'reminder_24h', 'reminder_1h', 'preshoot'], true)) {
+        if (!$b || !in_array($b['status'], ['pending', 'confirmed'], true) || booking_starts($b) <= $now
+            || ($r['type'] !== 'preshoot' && !str_ends_with((string) $r['dedupe_key'], $b['day'] . 'T' . $b['start_time']))) return 'Not sent again: the shoot started, moved or was cancelled.';
+    }
+    if (in_array($r['type'], ['invoice_reminder', 'invoice_due', 'invoice_overdue'], true)) {
+        $id = (int) (json_decode((string) $r['files'], true)['invoice'] ?? 0);
+        $inv = $id ? invoice_by_id($id) : null;
+        if (!$inv || $inv['status'] !== 'open' || !$b || $b['status'] === 'cancelled') return 'Not sent again: the invoice was paid or cancelled.';
+    }
+    if ($r['type'] === 'payment_failed' && !payment_still_failed($b)) return 'Not sent again: the payment was sorted out.';
+    return '';
+}
+
+/* Sends a logged email again, to the same people with the same words. Its attachments are
+   made again as they are now. */
 function mail_retry(int $id): bool
 {
     $r = row('SELECT * FROM email_log WHERE id = ?', [$id]);
     if (!$r || !mail_log_retryable($r)) return false;
-    $files = [];
-    $ref = json_decode((string) $r['files'], true) ?: [];
-    if (!empty($ref['invoice']) && function_exists('invoice_attachment')) {
-        $inv = invoice_by_id((int) $ref['invoice']);
-        $b = $inv ? booking_by_id((int) $inv['booking_id']) : null;
-        if ($inv && $b) $files[] = invoice_attachment($inv, $b);
-    }
+    $files = mail_files(json_decode((string) $r['files'], true) ?: []);
     return send_mail($r['recipient'], $r['subject'], $r['body_text'], $r['body_html'], $r['reply_to'], $files, ['log_id' => (int) $r['id']]);
 }
 
@@ -251,17 +357,30 @@ function log_mail(array $headers, string $body): bool
     return file_put_contents($name, implode("\r\n", $lines) . "\r\n\r\n" . $body) !== false;
 }
 
-function smtp_send(string $from, array $to, array $headers, string $body): bool
+/* Signs in to the mail server with $pass and stops there: checks a password before
+   it's saved. Throws with the reason when the sign in fails. */
+function smtp_login_test(string $pass): void
 {
+    smtp_send('', [], [], '', $pass);
+}
+
+/* $pass is only given by smtp_login_test(); then nothing is sent. */
+function smtp_send(string $from, array $to, array $headers, string $body, ?string $pass = null): bool
+{
+    $login_only = $pass !== null;
     $host = (string) cfg('SMTP_HOST', '');
     $port = (int) cfg('SMTP_PORT', 587);
     $secure = strtolower((string) cfg('SMTP_SECURE', 'tls'));
     $user = (string) cfg('SMTP_USER', '');
-    $pass = (string) cfg('SMTP_PASS', '');
+    $pass = $pass ?? smtp_password();
     // Google shows app passwords in groups of four; the spaces aren't part of it
     if (preg_match('/(^|\.)(gmail|google|googlemail)\.com$/i', $host)) $pass = preg_replace('/\s+/', '', $pass);
     if ($host === '') throw new RuntimeException('SMTP_HOST is not set');
-    if ($user !== '' && $pass === '') throw new RuntimeException('SMTP_PASS is not set, so the email account can\'t be signed in to. Add the app password in the hosting environment.');
+    if ($user !== '' && $pass === '') {
+        throw new RuntimeException(smtp_pass_source() === 'unreadable'
+            ? 'The saved email password can\'t be read any more. Paste it again under Email password on the Notifications page.'
+            : 'No email password yet, so the email account can\'t be signed in to. Paste the app password under Email password on the Notifications page.');
+    }
 
     $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $host]]);
     $remote = ($secure === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
@@ -308,10 +427,15 @@ function smtp_send(string $from, array $to, array $headers, string $body): bool
                 $cmd(base64_encode($pass), [235], 'password');
             } catch (RuntimeException $e) {
                 if (str_contains($e->getMessage(), ' 535')) {
-                    throw new RuntimeException('The email account refused the sign in for ' . $user . '. Check that SMTP_PASS is a current app password for it (SMTP 535).');
+                    throw new RuntimeException('The email account refused the sign in for ' . $user . '. Check that the app password is current and belongs to this account (SMTP 535).');
                 }
                 throw $e;
             }
+        }
+        if ($login_only) {
+            if ($user === '') throw new RuntimeException('SMTP_USER is not set, so there is no account to sign in to.');
+            $cmd('QUIT', [221]);
+            return true;
         }
         $cmd("MAIL FROM:<$from>", [250]);
         foreach ($to as $one) $cmd("RCPT TO:<$one>", [250, 251]);

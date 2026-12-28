@@ -37,8 +37,23 @@ return [
     // The publishable key (pk_test_... or pk_live_..., same mode as the secret key): shows
     // Stripe's card fields on the booking page. Without it, card payers go to Stripe Checkout.
     'STRIPE_PUBLISHABLE_KEY' => '',
-    // From Stripe, Developers, Webhooks, the endpoint for /api/stripe-webhook.php.
+    // From Stripe, Developers, Webhooks, the endpoint for /api/stripe-webhook.php. The
+    // events to choose there are listed in app/webhooks.php (STRIPE_EVENTS).
     'STRIPE_WEBHOOK_SECRET' => '',
+
+    // PayPal (optional). Stripe can't take PayPal for a business in the United States, so
+    // this uses the company's own PayPal business account: developer.paypal.com, Apps and
+    // credentials. Leave empty to keep PayPal off. PAYPAL_MODE is sandbox (tests) or live.
+    'PAYPAL_MODE' => 'sandbox',
+    'PAYPAL_CLIENT_ID' => '',
+    'PAYPAL_SECRET' => '',
+    // The id of the webhook for /api/paypal-webhook.php (events in app/webhooks.php).
+    'PAYPAL_WEBHOOK_ID' => '',
+
+    // SignWell, for signing the Media Services Agreement online: signwell.com, Settings,
+    // API. Then finish the connection on the admin's Settings page. Leave empty to keep it
+    // off; nothing is sent for signature then.
+    'SIGNWELL_API_KEY' => '',
 
     // Email. 'smtp' sends through a mail server (Google Workspace or the hosting
     // account's), 'mail' uses the server's built in mail(), 'log' only saves the emails
@@ -52,7 +67,7 @@ return [
     'MAIL_FROM' => 'media@completedroneimagery.com',
     'MAIL_FROM_NAME' => 'Complete Drone Imagery',
 
-    // Needed once, to create the first admin login at /admin/setup.php. Pick a long
+    // Needed once, to create the first admin login at /admin/setup.php. Choose a long
     // random phrase (12 characters or more), use it on the setup page, then delete it.
     'ADMIN_SETUP_KEY' => '',
     // Or the SHA-256 (hex) of a one-time setup code, so the code itself is never stored.

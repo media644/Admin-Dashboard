@@ -12,7 +12,20 @@ const DOC_TYPES = [
     'pdf' => 'application/pdf',
     'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ];
-const DOC_COLUMNS = 'id, slug, title, description, file_url, file_name, mime, size_bytes, version, sort, active, updated_at';
+const DOC_COLUMNS = 'id, slug, title, description, file_url, file_name, mime, size_bytes, version, sort, active, section, purposes, services, audience, attach_to, updated_at';
+
+/* What a document can be used for. Only 'resources' is public: everything else stays in
+   the dashboard and in emails to the customers it's for. */
+const DOC_PURPOSES = [
+    'resources' => ['Client Resources', 'Anyone can open it on the website\'s Resources page.'],
+    'requirements' => ['Booking requirements', 'Linked on the order page\'s last step, for customers to read before they order. Anyone with the link can open it.'],
+    'agreement' => ['Agreement', 'Sent for signature with each order.'],
+    'attachment' => ['Email attachment', 'Attached to the automatic emails you choose below.'],
+    'preshoot' => ['Pre shoot instructions', 'Emailed to customers before their shoot.'],
+    'internal' => ['Internal', 'Only for people with a dashboard login.'],
+];
+const DOC_PUBLIC = ['resources', 'requirements'];
+const DOC_AUDIENCES = ['all' => 'Every customer', 'new' => 'First time customers', 'returning' => 'Returning customers', 'business' => 'Business customers (with a company name)', 'paylater' => 'Book now, pay later customers'];
 
 /* ---- text ---- */
 function content_pages(): array
@@ -96,12 +109,70 @@ function document_path(array $d): string
     return (string) $d['file_url'];
 }
 
-/* What the website lists: only documents that have a file. */
-function documents_public(): array
+function csv_list(?string $s): array { return array_values(array_filter(explode(',', (string) $s), fn($x) => $x !== '')); }
+
+function document_has(array $d, string $purpose): bool { return in_array($purpose, csv_list($d['purposes']), true); }
+
+/* May anyone open it? */
+function document_public(array $d): bool
+{
+    return (int) $d['active'] === 1 && array_intersect(DOC_PUBLIC, csv_list($d['purposes'])) && !document_has($d, 'internal');
+}
+
+/* What the website's Resources page lists: public documents that have a file. */
+function documents_public(string $purpose = 'resources'): array
 {
     return array_map(fn($d) => [
-        'slug' => $d['slug'], 'title' => $d['title'], 'description' => (string) $d['description'], 'url' => document_path($d),
-    ], array_values(array_filter(documents(), fn($d) => document_path($d) !== '')));
+        'slug' => $d['slug'], 'title' => $d['title'], 'description' => (string) $d['description'], 'section' => (string) $d['section'], 'url' => document_path($d),
+        'type' => str_contains((string) $d['mime'], 'word') ? 'word' : 'pdf',
+        'services' => csv_list($d['services']),
+    ], array_values(array_filter(documents(), fn($d) => document_public($d) && document_has($d, $purpose) && document_path($d) !== '')));
+}
+
+/* Documents with a purpose that are for this order's service and customer, ones made for
+   just this service first. */
+function documents_for(string $purpose, array $b): array
+{
+    static $slugs = [];
+    $sid = (int) $b['service_id'];
+    $slug = $slugs[$sid] ??= (string) (row('SELECT slug FROM services WHERE id = ?', [$sid])['slug'] ?? '');
+    $list = array_values(array_filter(documents(), fn($d) => document_has($d, $purpose) && document_path($d) !== '' && (csv_list($d['services']) === [] || in_array($slug, csv_list($d['services']), true)) && document_fits($d['audience'], $b)));
+    usort($list, fn($x, $y) => ((int) ($x['services'] === '') <=> (int) ($y['services'] === '')) ?: ((int) $x['sort'] <=> (int) $y['sort']));
+    return $list;
+}
+
+function document_fits(string $audience, array $b): bool
+{
+    if ($audience === 'business') return trim((string) $b['company']) !== '';
+    if ($audience === 'paylater') return $b['payment_method'] === 'paylater';
+    if ($audience === 'new' || $audience === 'returning') {
+        $before = (bool) row("SELECT id FROM bookings WHERE LOWER(email) = ? AND id < ? AND status <> 'cancelled' LIMIT 1", [strtolower($b['email']), (int) $b['id']]);
+        return $before === ($audience === 'returning');
+    }
+    return true;
+}
+
+/* Documents the owner attached to one of the automatic emails (app/templates.php). */
+function documents_attached(string $template, ?array $b): array
+{
+    $any = array_filter(documents(), fn($d) => document_has($d, 'attachment') && in_array($template, csv_list($d['attach_to']), true));
+    if (!$any) return [];
+    if (!$b) return array_values(array_filter($any, fn($d) => $d['services'] === '' && $d['audience'] === 'all' && document_path($d) !== ''));
+    return array_values(array_filter(documents_for('attachment', $b), fn($d) => in_array($template, csv_list($d['attach_to']), true)));
+}
+
+/* A document as an email attachment: [name, type, contents], or null without a file. The
+   ones that came with the website are also in app/docs. */
+function document_file(int $id): ?array
+{
+    $d = row('SELECT * FROM documents WHERE id = ?', [$id]);
+    if (!$d) return null;
+    if ((int) $d['size_bytes'] > 0) {
+        $data = base64_decode((string) $d['data'], true);
+        return $data === false ? null : [(string) $d['file_name'], (string) $d['mime'], $data];
+    }
+    $file = __DIR__ . '/docs/' . basename((string) $d['file_url']);
+    return $d['file_url'] && is_file($file) ? [basename($file), 'application/pdf', (string) file_get_contents($file)] : null;
 }
 
 /* The agreement customers accept when they book: the uploaded one once there is one,
@@ -109,7 +180,7 @@ function documents_public(): array
 function agreement_link(): string
 {
     $d = row('SELECT ' . DOC_COLUMNS . " FROM documents WHERE slug = 'media-services-agreement'");
-    if ($d && (int) $d['size_bytes'] > 0) return app_url(document_path($d));
+    if ($d && (int) $d['size_bytes'] > 0 && document_public($d)) return app_url(document_path($d));
     return (string) setting('agreement_url');
 }
 
