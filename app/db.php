@@ -5,7 +5,21 @@
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 6; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents
+const SCHEMA_VERSION = 7; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
+                          // 7: US payment methods, deposits, sales tax, Net 30, dashboard alerts, aerials as an add on
+
+/* Payment choices when the booking system starts, and for a database that is upgraded
+   to version 7. All of them are changed on the admin's Settings page. */
+const PAY_DEFAULTS = [
+    'allow_wallets' => '1',      // Apple Pay and Google Pay (with the card fields)
+    'allow_ach' => '1',          // bank account, ACH Direct Debit through Stripe
+    'allow_transfer' => '1',     // bank or wire transfer
+    'allow_paypal' => '1',       // needs PayPal's keys
+    'allow_net30' => '1',        // customers can ask for 30 days; the owner approves each one
+    'deposit_percent' => '30',   // 0 turns deposits off
+    'transfer_days' => '5',      // how long a transfer is waited for
+    'stripe_tax' => '1',         // Stripe Tax works out sales tax from the address
+];
 
 function migrate(PDO $pdo): void
 {
@@ -105,6 +119,51 @@ function migrate(PDO $pdo): void
             updated_at VARCHAR(19) NOT NULL
         )",
     ];
+    /* What each booking pays with, and how much now (deposit) and later. Added to the
+       bookings and invoices tables on new and existing databases alike. */
+    $pay_columns = [
+        'bookings' => [
+            "pay_plan VARCHAR(10) NOT NULL DEFAULT 'full'",      // full or deposit
+            'deposit_cents INT NULL',
+            'tax_cents INT NULL',                                // null: no tax worked out
+            'tax_calc_id VARCHAR(120) NULL',                     // Stripe Tax calculation, and its record once paid
+            'tax_txn_id VARCHAR(120) NULL',
+            'po_number VARCHAR(80) NULL',
+            'company_ein VARCHAR(20) NULL',
+            "terms VARCHAR(12) NOT NULL DEFAULT 'standard'",     // standard or net30
+            'terms_status VARCHAR(12) NULL',                     // requested, approved or declined
+            'request_id VARCHAR(64) NULL',                       // from the browser: the same order sent twice is saved once
+            'paypal_order_id VARCHAR(64) NULL',
+            'stripe_customer_id VARCHAR(120) NULL',
+            'transfer_info TEXT NULL',                           // where a bank transfer goes (JSON)
+            'pay_by VARCHAR(10) NULL',                           // the day a transfer is waited for
+        ],
+        'invoices' => [
+            'po_number VARCHAR(80) NULL',
+            'bill_ein VARCHAR(20) NULL',
+            "terms VARCHAR(12) NOT NULL DEFAULT 'standard'",
+            'tax_cents INT NULL',
+        ],
+    ];
+    /* What happened, for the dashboard's Notifications page. Every alert is kept here, also
+       when its email is switched off or couldn't be sent. */
+    $alerts = "alerts (
+            id $pk,
+            type VARCHAR(40) NOT NULL,
+            dedupe_key VARCHAR(190) NOT NULL UNIQUE,
+            title VARCHAR(300) NOT NULL,
+            body TEXT,
+            link VARCHAR(300),
+            booking_id INT NULL,
+            created_at VARCHAR(19) NOT NULL,
+            read_at VARCHAR(19)
+        )";
+    $pay_upgrade = function () use ($pdo, $pay_columns, $alerts, $end): void {
+        foreach ($pay_columns as $table => $cols) foreach ($cols as $col) $pdo->exec("ALTER TABLE $table ADD COLUMN $col");
+        $pdo->exec('CREATE INDEX bookings_request ON bookings (request_id)');
+        $pdo->exec('CREATE TABLE ' . $alerts . $end);
+        $pdo->exec('CREATE INDEX alerts_read ON alerts (read_at, id)');
+    };
     $email_log_indexes = [
         'CREATE INDEX email_log_status ON email_log (status, id)',
         'CREATE INDEX email_log_booking ON email_log (booking_id)',
@@ -144,6 +203,17 @@ function migrate(PDO $pdo): void
                     'Photos, aerials, twilight shots, virtual tours and floor plans that help listings stand out.',
                     'Interiors, exteriors, aerials and twilight shots that help listings stand out.',
                 ]);
+            }
+            if ($v < 7) {
+                require_once __DIR__ . '/seed.php';
+                $pay_upgrade();
+                $has = $pdo->prepare('SELECT COUNT(*) FROM settings WHERE k = ?');
+                foreach (PAY_DEFAULTS as $k => $val) {
+                    $has->execute([$k]);
+                    if (!(int) $has->fetchColumn()) $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)')->execute([$k, $val]);
+                }
+                catalog_drop_aerials($pdo);
+                remove_sample_records($pdo);
             }
             $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
             if ($pdo->inTransaction()) $pdo->commit();
@@ -304,6 +374,7 @@ function migrate(PDO $pdo): void
         $pdo->exec('CREATE INDEX bookings_status ON bookings (status, payment_status)');
         $pdo->exec('CREATE INDEX events_booking ON events (booking_id)');
         $pdo->exec('CREATE INDEX hits_bucket ON hits (bucket, at)');
+        $pay_upgrade();
         require_once __DIR__ . '/seed.php';
         seed($pdo);
         seed_documents($pdo);
@@ -314,4 +385,30 @@ function migrate(PDO $pdo): void
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $e;
     }
+}
+
+/* The four sample orders made while the system was being set up, with their invoices, the
+   sample payment, their history and emails, and three document cards that never got a
+   file. The client approved this list on December 28, 2026; it names each record, so
+   nothing else can be removed. Ali's test order (CDI-QNAHCK, INV-2026-0004) stays. */
+function remove_sample_records(PDO $pdo): void
+{
+    $samples = ['CDI-C6G96E' => null, 'CDI-HPRMFV' => 'INV-2026-0001', 'CDI-QQQJG3' => 'INV-2026-0002', 'CDI-MQFNFX' => 'INV-2026-0003'];
+    $ids = [];
+    foreach ($samples as $ref => $number) {
+        $st = $pdo->prepare('SELECT id FROM bookings WHERE ref = ?');
+        $st->execute([$ref]);
+        $id = $st->fetchColumn();
+        if ($id === false) continue;
+        // an order that has any other invoice by now is no longer just a sample
+        $st = $pdo->prepare('SELECT COUNT(*) FROM invoices WHERE booking_id = ? AND number <> ?');
+        $st->execute([(int) $id, (string) $number]);
+        if ((int) $st->fetchColumn() > 0) continue;
+        $ids[] = (int) $id;
+    }
+    foreach ($ids as $id) {
+        foreach (['payments', 'invoices', 'events', 'email_log'] as $table) $pdo->prepare("DELETE FROM $table WHERE booking_id = ?")->execute([$id]);
+        $pdo->prepare('DELETE FROM bookings WHERE id = ?')->execute([$id]);
+    }
+    $pdo->exec("DELETE FROM documents WHERE slug IN ('creative-process', 'privacy-policy', 'terms-of-service') AND file_url IS NULL AND data IS NULL");
 }

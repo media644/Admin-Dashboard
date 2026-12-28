@@ -9,6 +9,9 @@ require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/stripe.php';
 require_once __DIR__ . '/invoices.php';
 require_once __DIR__ . '/notify.php';
+require_once __DIR__ . '/checkout.php';
+require_once __DIR__ . '/webhooks.php';
+require_once __DIR__ . '/reminders.php';
 
 const ACTIVE_STATUSES = ['pending', 'confirmed'];
 
@@ -112,14 +115,7 @@ function catalog(): array
         ], $services),
         'categories' => $categories,
         'areas' => $areas,
-        'payments' => [
-            'card' => setting('allow_card') === '1' && stripe_on(),
-            'invoice' => setting('allow_invoice') === '1' || !(setting('allow_card') === '1' && stripe_on()),
-            'invoice_days' => (int) setting('invoice_days', '7'),
-            'test_mode' => stripe_on() && stripe_test_mode(),
-            // lets the booking page show Stripe's card fields (public by design)
-            'publishable_key' => setting('allow_card') === '1' ? stripe_publishable_key() : '',
-        ],
+        'payments' => pay_options(),
         'agreement' => agreement_link(),
         'hours' => hours_list(),
         'area_text' => setting('area_text'),
@@ -159,7 +155,7 @@ function busy_on(string $day, ?int $ignore_id = null): array
     $list = rows(
         "SELECT id, start_time, duration_minutes FROM bookings
           WHERE day = ? AND status IN ('pending', 'confirmed')
-            AND (payment_method <> 'card' OR payment_status = 'paid' OR status = 'confirmed' OR hold_until > ?)",
+            AND (hold_until IS NULL OR status = 'confirmed' OR hold_until > ?)",
         [$day, $now]
     );
     $out = [];
@@ -366,12 +362,21 @@ function create_booking(array $in): array
     if (!preg_match('/^\d{5}(-\d{4})?$/', $zip)) throw new InvalidArgumentException('Enter a 5 digit ZIP code.');
     if (empty($in['agree'])) throw new InvalidArgumentException('Please agree to the Media Services Agreement.');
 
-    $cat = catalog()['payments'];
+    $pay = pay_options();
     $method = (string) ($in['payment'] ?? '');
-    if ($method === 'card' && (!$cat['card'] || $priced['total'] === null || $priced['total'] <= 0)) $method = '';
-    if ($method === 'invoice' && !$cat['invoice'] && $priced['total'] !== null) $method = '';
-    if ($priced['total'] === null) $method = 'invoice'; // price is confirmed first, then invoiced
-    if ($method === '') throw new InvalidArgumentException('Choose how you would like to pay.');
+    if ($priced['total'] === null || $priced['total'] <= 0) $method = 'invoice'; // the price is confirmed first, then invoiced
+    elseif (!isset(PAY_WAYS[$method]) || !$pay[$method]) throw new InvalidArgumentException('Choose how you would like to pay.');
+    $plan = ($in['plan'] ?? '') === 'deposit' && $method !== 'invoice' && deposit_percent() > 0 ? 'deposit' : 'full';
+    $net30 = $method === 'invoice' && ($in['terms'] ?? '') === 'net30' && $pay['net30'];
+    $ein = clean($in['ein'] ?? '', 20);
+    if ($ein !== '' && !preg_match('/^\d{2}-?\d{7}$/', $ein)) throw new InvalidArgumentException('Enter the EIN as 9 digits, like 12-3456789, or leave it empty.');
+    if ($net30 && clean($in['company'] ?? '', 160) === '') throw new InvalidArgumentException('Enter your company name to ask for Net 30.');
+
+    // Sales tax comes from Stripe Tax and the address. The amount must be the one the
+    // customer saw: if a price changed meanwhile, they look at it again first.
+    $tax = $priced['total'] === null ? null : tax_for(array_map(fn($l) => [$l[0], (int) $l[1]], price_lines_of($priced)), ['street' => $street, 'city' => $city, 'state' => $state, 'zip' => $zip]);
+    $total = $priced['total'] === null ? null : $priced['total'] + (int) ($tax['cents'] ?? 0);
+    if ($total !== null && isset($in['expect']) && (int) $in['expect'] !== $total) throw new PriceChanged('The total is now ' . money($total) . '. Check it, then place your order again.');
 
     $now = now_utc();
     $data = [
@@ -399,18 +404,27 @@ function create_booking(array $in): array
         'area_name' => $priced['area_name'],
         'subtotal_cents' => $priced['subtotal'],
         'travel_fee_cents' => $priced['travel'],
-        'total_cents' => $priced['total'],
+        'tax_cents' => $tax['cents'] ?? null,
+        'tax_calc_id' => $tax['id'] ?? null,
+        'total_cents' => $total,
         'payment_method' => $method,
+        'pay_plan' => $plan,
+        'deposit_cents' => $plan === 'deposit' ? deposit_of((int) $total) : null,
+        'po_number' => $method === 'invoice' ? clean($in['po'] ?? '', 80) : null,
+        'company_ein' => $method === 'invoice' ? $ein : null,
+        'terms_status' => $net30 ? 'requested' : null,
+        'request_id' => preg_match('/^[A-Za-z0-9-]{16,64}$/', (string) ($in['request_id'] ?? '')) ? (string) $in['request_id'] : null,
         'payment_status' => 'unpaid',
-        'status' => $method === 'card' || $priced['total'] === null ? 'pending' : 'confirmed',
-        'hold_until' => $method === 'card' ? gmdate('Y-m-d H:i:s', time() + 40 * 60) : null,
+        // an ordinary invoice confirms the booking; everything else waits for money, a price or the owner
+        'status' => $method === 'invoice' && $total !== null && !$net30 ? 'confirmed' : 'pending',
+        'hold_until' => in_array($method, HELD_WAYS, true) ? gmdate('Y-m-d H:i:s', time() + HOLD_SECONDS) : null,
         'created_at' => $now,
         'updated_at' => $now,
     ];
 
     $id = with_booking_lock(function () use ($data, $day, $time, $priced) {
         if (!in_array($time, open_times($day, $priced['duration']), true)) {
-            throw new InvalidArgumentException('That time was just taken or is no longer open. Please pick another time.');
+            throw new InvalidArgumentException('That time was just taken or is no longer open. Please choose another time.');
         }
         for ($i = 0; $i < 5; $i++) {
             if (!row('SELECT id FROM bookings WHERE ref = ?', [$data['ref']])) break;
@@ -420,8 +434,20 @@ function create_booking(array $in): array
     });
 
     $b = booking_by_id($id);
-    log_event($id, 'created', 'Booked online, ' . ($method === 'card' ? 'paying by card' : ($b['total_cents'] === null ? 'price to confirm' : 'paying by invoice')) . '.');
+    log_event($id, 'created', 'Ordered online, ' . ($b['total_cents'] === null ? 'price to confirm' : 'paying by ' . lcfirst(pay_way_label($method)) . ($plan === 'deposit' ? ', ' . deposit_percent() . '% deposit' : '') . ($net30 ? ', asked for Net 30' : '')) . '.');
+    if ($tax && $tax['cents'] === null) log_event($id, 'attention', 'Sales tax couldn\'t be worked out for this order, so none was added.');
     return $b;
+}
+
+/* The price changed between showing the order and placing it. */
+final class PriceChanged extends InvalidArgumentException {}
+
+/* The same order sent again by the same browser (a double click, or a lost connection):
+   the booking it already made, or null. */
+function booking_by_request(string $request_id): ?array
+{
+    if (!preg_match('/^[A-Za-z0-9-]{16,64}$/', $request_id)) return null;
+    return row('SELECT * FROM bookings WHERE request_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 1', [$request_id, gmdate('Y-m-d H:i:s', time() - 7200)]);
 }
 
 function booking_by_id(int $id): ?array { return row('SELECT * FROM bookings WHERE id = ?', [$id]); }
@@ -432,31 +458,60 @@ function booking_by_ref(string $ref, string $token): ?array
     return $b && hash_equals($b['token'], $token) ? $b : null;
 }
 
-/* After a booking is saved: card bookings get a Stripe payment (with $in_page, one the
-   booking page pays with Stripe's card fields; otherwise a Stripe Checkout page); invoice
-   bookings get their invoice and the emails. Returns where to send the customer next. */
+/* After a booking is saved: starts its payment, or makes its invoice, and sends the
+   emails. Returns what the page does next: client_secret and amount (pay on the page with
+   Stripe's fields), redirect (go to Stripe's or PayPal's page), or neither (finished). */
 function after_booking(array $b, bool $in_page = false): array
 {
-    if ($b['payment_method'] === 'card' && $in_page) {
-        $intent = stripe_intent_for($b);
-        update('bookings', (int) $b['id'], ['stripe_session_id' => $intent['id'], 'payment_status' => 'pending', 'updated_at' => now_utc()]);
-        return ['redirect' => null, 'client_secret' => $intent['client_secret'], 'amount' => (int) $intent['amount']];
-    }
-    if ($b['payment_method'] === 'card') {
+    $id = (int) $b['id'];
+    if (in_array($b['payment_method'], ['card', 'ach'], true)) {
+        if ($in_page) {
+            $intent = stripe_intent_for($b);
+            update('bookings', $id, ['stripe_session_id' => $intent['id'], 'payment_status' => 'pending', 'updated_at' => now_utc()]);
+            return ['redirect' => null, 'client_secret' => $intent['client_secret'], 'amount' => (int) $intent['amount']];
+        }
         $session = stripe_checkout_for($b);
-        update('bookings', (int) $b['id'], ['stripe_session_id' => $session['id'], 'payment_status' => 'pending', 'updated_at' => now_utc()]);
+        update('bookings', $id, ['stripe_session_id' => $session['id'], 'payment_status' => 'pending', 'updated_at' => now_utc()]);
         return ['redirect' => $session['url']];
     }
+    if ($b['payment_method'] === 'paypal') {
+        [$order, $url] = paypal_order_for($b, booking_due_now($b));
+        update('bookings', $id, ['paypal_order_id' => $order, 'payment_status' => 'pending', 'updated_at' => now_utc()]);
+        return ['redirect' => $url];
+    }
+    if ($b['payment_method'] === 'transfer') {
+        notify_booking(await_transfer($b));
+        return ['redirect' => null];
+    }
     $inv = null;
-    if ($b['total_cents'] !== null && (int) $b['total_cents'] > 0) {
+    if ($b['total_cents'] !== null && (int) $b['total_cents'] > 0 && $b['terms_status'] !== 'requested') {
         try {
             $inv = create_invoice($b);
-            $b = booking_by_id((int) $b['id']);
+            $b = booking_by_id($id);
         } catch (Throwable $e) {
-            log_event((int) $b['id'], 'invoice_failed', 'Could not make the invoice: ' . $e->getMessage());
+            log_event($id, 'invoice_failed', 'Could not make the invoice: ' . $e->getMessage());
         }
     }
     notify_booking($b, $inv);
+    return ['redirect' => null];
+}
+
+/* The next step of an order that was sent twice: the payment it already has. */
+function resume_booking(array $b): array
+{
+    $pay = (string) $b['stripe_session_id'];
+    if ($b['status'] === 'pending' && in_array($b['payment_method'], ['card', 'ach'], true)) {
+        if (str_starts_with($pay, 'pi_')) {
+            $pi = stripe('GET', 'payment_intents/' . rawurlencode($pay));
+            return ['redirect' => null, 'client_secret' => $pi['client_secret'], 'amount' => (int) $pi['amount']];
+        }
+        if (str_starts_with($pay, 'cs_')) return ['redirect' => stripe('GET', 'checkout/sessions/' . rawurlencode($pay))['url'] ?? null];
+    }
+    if ($b['status'] === 'pending' && $b['payment_method'] === 'paypal' && $b['paypal_order_id']) {
+        [$order, $url] = paypal_order_for($b, booking_due_now($b));
+        update('bookings', (int) $b['id'], ['paypal_order_id' => $order, 'updated_at' => now_utc()]);
+        return ['redirect' => $url];
+    }
     return ['redirect' => null];
 }
 
@@ -466,6 +521,7 @@ function issue_invoice(array $b, string $by): array
     if ($b['payment_status'] === 'paid' && $b['total_cents'] !== null && ($inv = current_invoice($b)) && (int) $inv['total_cents'] === (int) $b['total_cents']) {
         throw new InvalidArgumentException('This booking is already paid.');
     }
+    if (($b['terms_status'] ?? '') === 'requested') throw new InvalidArgumentException('This customer asked for Net 30. Approve or decline that first; the invoice then goes out by itself.');
     $inv = create_invoice($b, $by);
     $b = booking_by_id((int) $b['id']);
     if ($b['status'] === 'pending') {
@@ -476,14 +532,18 @@ function issue_invoice(array $b, string $by): array
     return [$b, $inv, $sent];
 }
 
-/* Records a payment. Once the booking is paid in full it's confirmed and the customer
-   gets a receipt (or, for a card booking just made, the booking confirmation). $amount
-   defaults to what is still owed. $reference (Stripe's payment id, a check number) makes
-   sure one payment is never counted twice. */
+/* Records a payment. A booking is confirmed once its deposit, or everything, is paid, and
+   the customer gets the booking confirmation or a receipt. $amount defaults to what is
+   still owed. $reference (Stripe's or PayPal's payment id, a check number) makes sure one
+   payment is never counted twice. What arrived is what counts: less than the total or the
+   deposit leaves the rest owed. */
 function mark_paid(array $b, string $how, string $reference = '', ?int $amount = null, bool $email = true, string $by = ''): array
 {
     $id = (int) $b['id'];
-    $was_waiting = $b['payment_method'] === 'card' && $b['status'] === 'pending';
+    $b = booking_by_id($id) ?? $b;
+    $first = $b['status'] === 'pending' && $b['payment_method'] !== 'invoice'; // ordered online, waiting for its first payment
+    $was = $b['payment_status'];
+    if ($reference !== '' && row('SELECT id FROM payments WHERE booking_id = ? AND reference = ?', [$id, $reference])) return $b;
     $inv = current_invoice($b);
     if (!$inv && $b['total_cents'] !== null && (int) $b['total_cents'] > 0) {
         $inv = create_invoice($b, $by ?: 'the website');
@@ -499,17 +559,21 @@ function mark_paid(array $b, string $how, string $reference = '', ?int $amount =
     if ($p === null) return booking_by_id($id); // this payment was already counted
     $inv = $inv ? invoice_by_id((int) $inv['id']) : null;
 
-    if ($inv && $inv['status'] !== 'paid') {
-        log_event($id, 'payment', 'Received ' . money($amount, true) . ' (' . $how . '). Still owed on ' . $inv['number'] . ': ' . money(invoice_balance($inv), true) . '.');
-        if ($email) send_paid_receipt(booking_by_id($id), $inv, $p);
-        notify_payment(booking_by_id($id), $inv, $p, $by);
-        return booking_by_id($id);
-    }
-
-    $status = in_array($b['status'], ['pending', 'confirmed'], true) ? 'confirmed' : $b['status'];
-    update('bookings', $id, ['payment_status' => 'paid', 'paid_at' => now_utc(), 'status' => $status, 'hold_until' => null, 'updated_at' => now_utc()]);
-    log_event($id, 'paid', 'Paid ' . money($amount, true) . ' (' . $how . ')' . ($inv ? ', invoice ' . $inv['number'] . ' paid in full' : '') . '.');
+    $full = !$inv || $inv['status'] === 'paid';
+    $deposit = !$full && is_deposit($b) && (int) $inv['paid_cents'] >= (int) $b['deposit_cents'];
+    $data = ['payment_status' => $full ? 'paid' : settled_status($b), 'updated_at' => now_utc()];
+    if ($full) $data['paid_at'] = now_utc();
+    if (($full || $deposit) && $b['status'] === 'pending') $data += ['status' => 'confirmed', 'hold_until' => null, 'pay_by' => null];
+    // part of a transfer arrived: keep waiting for the rest
+    if (!$full && !$deposit && $was === 'awaiting_transfer') $data['payment_status'] = 'awaiting_transfer';
+    update('bookings', $id, $data);
+    $left = $inv ? invoice_balance($inv) : 0;
+    log_event($id, $full ? 'paid' : 'payment', 'Received ' . money($amount, true) . ' (' . $how . ')' . ($deposit && $first ? ', the deposit' : '')
+        . ($inv ? ($full ? ', invoice ' . $inv['number'] . ' paid in full' : '. Still owed on ' . $inv['number'] . ': ' . money($left, true)) : '') . '.');
+    if ($inv && $amount > $owed && $owed > 0) log_event($id, 'attention', 'The customer paid ' . money($amount - $owed, true) . ' more than was owed.');
     $b = booking_by_id($id);
+    if ($full) tax_record($b);
+
     if ($b['status'] === 'cancelled') {
         // Paid after the time was released: the business sorts it out with the customer.
         log_event($id, 'attention', 'Payment arrived for a cancelled booking. Contact the customer.');
@@ -518,9 +582,10 @@ function mark_paid(array $b, string $how, string $reference = '', ?int $amount =
             ['Amount' => money($amount, true) . ', ' . $p['method']]);
         return $b;
     }
-    if ($was_waiting && $email) {
-        // a card booking just paid: the confirmation, and the business's new booking alert
+    if ($first && ($full || $deposit) && $email) {
+        // an online order just paid: the confirmation, and the business's new booking alert
         notify_booking($b, $inv);
+        if ($b['payment_method'] === 'transfer') notify_payment($b, $inv, $p, $by); // that order was announced earlier
         return $b;
     }
     if ($email) send_paid_receipt($b, $inv, $p);
@@ -528,58 +593,75 @@ function mark_paid(array $b, string $how, string $reference = '', ?int $amount =
     return $b;
 }
 
-/* After paying (with the card fields on the booking page, pi_..., or on Stripe
-   Checkout, cs_...): asks Stripe whether it was paid. */
+/* What Stripe says about a payment made on the booking page (pi_...) or on Stripe's own
+   page (cs_...), saved on the booking. Used when the customer comes back and to check
+   unfinished payments; the webhook does the same when it arrives. */
 function check_checkout(array $b, string $session_id): array
 {
     if ($session_id === '' || $session_id !== $b['stripe_session_id']) return $b;
-    if ($b['payment_status'] === 'paid') return $b;
+    if ($b['payment_status'] === 'paid' || !stripe_on()) return $b;
     try {
-        if (str_starts_with($session_id, 'pi_')) {
-            $pi = stripe('GET', 'payment_intents/' . rawurlencode($session_id));
-            if (($pi['status'] ?? '') === 'succeeded' && ($pi['metadata']['booking_ref'] ?? '') === $b['ref']) {
-                return mark_paid($b, 'card, Stripe', (string) $pi['id'], isset($pi['amount_received']) ? (int) $pi['amount_received'] : null);
-            }
-            return $b;
+        if (str_starts_with($session_id, 'cs_')) {
+            $s = stripe('GET', 'checkout/sessions/' . rawurlencode($session_id));
+            if (($s['client_reference_id'] ?? '') !== $b['ref'] || empty($s['payment_intent'])) return $b;
+            $session_id = (string) $s['payment_intent'];
         }
-        $s = stripe('GET', 'checkout/sessions/' . rawurlencode($session_id));
-        if (($s['payment_status'] ?? '') === 'paid' && ($s['client_reference_id'] ?? '') === $b['ref']) {
-            return mark_paid($b, 'card, Stripe', (string) ($s['payment_intent'] ?? $s['id']), isset($s['amount_total']) ? (int) $s['amount_total'] : null);
-        }
+        return apply_intent($b, stripe('GET', 'payment_intents/' . rawurlencode($session_id)));
     } catch (Throwable $e) {
         error_log('Checkout check failed: ' . $e->getMessage());
     }
     return $b;
 }
 
-/* Card payments started on the booking page and never finished: once the time is no
-   longer held, the payment is stopped and the booking cancelled (or recorded, if Stripe
-   says it was paid after all). Runs once per request, a few bookings at a time. */
-function release_stale_card_holds(): void
+/* Saves a Stripe payment that succeeded or that the bank is still working on. */
+function apply_intent(array $b, array $pi): array
+{
+    if (($pi['metadata']['booking_ref'] ?? '') !== $b['ref'] || strtolower((string) ($pi['currency'] ?? 'usd')) !== 'usd') return $b;
+    if (($pi['status'] ?? '') === 'succeeded') return mark_paid($b, stripe_how($pi), (string) $pi['id'], (int) ($pi['amount_received'] ?? $pi['amount'] ?? 0));
+    if (($pi['status'] ?? '') === 'processing') return mark_processing($b, (string) $pi['id']);
+    return $b;
+}
+
+/* Online payments that were started and never finished: once the time is no longer held,
+   the payment is stopped and the booking cancelled (or recorded, if it was paid after
+   all). Also flags bank transfers that never came. A few bookings at a time. */
+function release_stale_holds(): void
 {
     static $done = false;
-    if ($done || !stripe_on()) return;
+    if ($done) return;
     $done = true;
-    $stale = rows("SELECT * FROM bookings WHERE status = 'pending' AND payment_method = 'card' AND payment_status <> 'paid'
-                   AND hold_until IS NOT NULL AND hold_until < ? AND stripe_session_id LIKE 'pi_%' ORDER BY id LIMIT 5",
+    $stale = rows("SELECT * FROM bookings WHERE status = 'pending' AND payment_method IN ('card', 'ach', 'paypal') AND payment_status IN ('unpaid', 'pending', 'failed')
+                   AND hold_until IS NOT NULL AND hold_until < ? ORDER BY id LIMIT 5",
                   [gmdate('Y-m-d H:i:s', time() - 5 * 60)]);
     foreach ($stale as $b) {
         try {
-            $pi = stripe('GET', 'payment_intents/' . rawurlencode($b['stripe_session_id']));
-            if (($pi['status'] ?? '') === 'succeeded') {
-                mark_paid($b, 'card, Stripe', (string) $pi['id'], isset($pi['amount_received']) ? (int) $pi['amount_received'] : null);
-                continue;
+            if ($b['payment_method'] === 'paypal') $now = paypal_capture($b);
+            else {
+                $now = check_checkout($b, (string) $b['stripe_session_id']);
+                if ($now['status'] === 'pending') stripe_cancel_payment($b['stripe_session_id']);
             }
-            if (($pi['status'] ?? '') === 'processing') continue;
-            stripe_cancel_intent($b['stripe_session_id']);
+            if ($now['status'] !== 'pending') continue; // it was paid
         } catch (Throwable $e) {
-            error_log('Stale card hold check failed for ' . $b['ref'] . ': ' . $e->getMessage());
+            error_log('Stale hold check failed for ' . $b['ref'] . ': ' . $e->getMessage());
             continue;
         }
-        update('bookings', (int) $b['id'], ['status' => 'cancelled', 'payment_status' => 'unpaid', 'hold_until' => null, 'updated_at' => now_utc()]);
-        log_event((int) $b['id'], 'released', 'Card payment wasn\'t finished in time, so the booking was cancelled and the time released.');
-        notify_cancelled_unpaid($b, 'The customer started paying by card but didn\'t finish, so the booking was cancelled and its time released.');
+        expire_booking($b, 'The payment wasn\'t finished in time, so the booking was cancelled and the time released.');
     }
+    $late = rows("SELECT * FROM bookings WHERE payment_status = 'awaiting_transfer' AND status <> 'cancelled' AND pay_by IS NOT NULL AND pay_by < ? ORDER BY id LIMIT 5", [now_local()->format('Y-m-d')]);
+    foreach ($late as $b) {
+        update('bookings', (int) $b['id'], ['payment_status' => 'expired', 'updated_at' => now_utc()]);
+        log_event((int) $b['id'], 'attention', 'The bank transfer didn\'t arrive by ' . short_day($b['pay_by']) . '.');
+        notify_booking_alert('payment_problem', 'transfer_late:' . (int) $b['id'] . ':' . $b['pay_by'], $b, 'Transfer not received: ' . $b['ref'] . ', ' . $b['name'], 'A bank transfer hasn\'t arrived',
+            ['The transfer for booking ' . h($b['ref']) . ' was expected by ' . h(short_day($b['pay_by'])) . '. The time is still held: contact the customer, or cancel the booking to free it. If the money comes later, it\'s recorded as usual.']);
+    }
+}
+
+/* Cancels an unpaid online order and frees its time. */
+function expire_booking(array $b, string $why, bool $tell = true): void
+{
+    update('bookings', (int) $b['id'], ['status' => 'cancelled', 'payment_status' => 'expired', 'hold_until' => null, 'updated_at' => now_utc()]);
+    log_event((int) $b['id'], 'released', $why);
+    if ($tell) notify_cancelled_unpaid($b, $why);
 }
 
 /* A booking the website cancelled because it was never paid. */
@@ -595,15 +677,30 @@ function booking_public(array $b): array
     $items = json_decode((string) $b['items'], true) ?: [];
     if ($b['travel_fee_cents'] !== null && (int) $b['travel_fee_cents'] > 0) $items[] = ['label' => 'Travel fee, ' . $b['area_name'], 'cents' => (int) $b['travel_fee_cents']];
     elseif ($b['travel_fee_cents'] === null) $items[] = ['label' => 'Travel fee, ' . $b['area_name'], 'cents' => null];
+    if ((int) ($b['tax_cents'] ?? 0) > 0) $items[] = ['label' => 'Sales tax', 'cents' => (int) $b['tax_cents']];
     $inv = current_invoice($b);
     $live = $b['status'] !== 'cancelled';
-    $card_ok = setting('allow_card') === '1' && stripe_on();
+    $pay = pay_options();
+    $paid = $inv ? (int) $inv['paid_cents'] : max(0, paid_so_far($b));
+    $due = booking_due_now($b);
+    $waiting = $live && $b['status'] === 'pending' && in_array($b['payment_method'], HELD_WAYS, true) && !in_array($b['payment_status'], ['paid', 'deposit_paid', 'processing'], true);
+    $busy = in_array($b['payment_status'], ['processing', 'refunded', 'disputed'], true);
+    // what is still owed can be paid here: an invoice, or the rest after a deposit
+    $can_owe = $live && !$waiting && !$busy && $due > 0 && ($inv || $b['payment_status'] === 'awaiting_transfer' || $b['payment_status'] === 'expired' || $b['payment_status'] === 'failed');
+    $bank = $live && in_array($b['payment_status'], ['awaiting_transfer', 'expired'], true) ? transfer_of($b) : null;
     return [
         'ref' => $b['ref'],
         'status' => $b['status'],
         'payment_status' => $b['payment_status'],
         'payment_label' => pay_label($b['payment_status']),
         'payment_method' => $b['payment_method'],
+        'payment_way' => pay_way_label($b['payment_method']),
+        'plan' => $b['pay_plan'],
+        'deposit' => is_deposit($b) ? money((int) $b['deposit_cents'], true) : null,
+        'deposit_paid' => is_deposit($b) && $paid >= (int) $b['deposit_cents'],
+        'paid_total' => money($paid, true),
+        'due_now' => $due > 0 ? money($due, true) : null,
+        'terms' => ['request' => $b['terms_status'] ?? null, 'net30' => ($b['terms'] ?? '') === 'net30'],
         'service' => $b['service_name'],
         'package' => $b['package_name'],
         'size' => $b['size_label'],
@@ -627,13 +724,21 @@ function booking_public(array $b): array
             'sent' => !empty($inv['sent_at']),
             'pdf' => invoice_pdf_link($b),
         ] : null,
-        // an open invoice can be paid online by card
-        'pay_online' => $live && $inv && invoice_balance($inv) > 0 && stripe_on(),
         'pay_note' => $live && $inv && invoice_balance($inv) > 0 ? trim((string) setting('pay_instructions', '')) : '',
-        // an unpaid card booking can be paid again by card, or switched to an invoice
-        'can_pay' => $b['payment_method'] === 'card' && $b['payment_status'] !== 'paid' && $b['status'] === 'pending',
-        'pay_card' => $card_ok,
-        'pay_invoice' => setting('allow_invoice') === '1' || !$card_ok,
+        // paying online for what is owed, or finishing an order's payment
+        'can_pay' => $waiting,
+        'pay_ways' => $waiting || $can_owe ? array_values(array_filter([
+            $pay['card'] || $pay['ach'] ? 'card' : null,
+            $pay['paypal'] ? 'paypal' : null,
+            $waiting && $pay['invoice'] && !is_deposit($b) ? 'invoice' : null,
+        ])) : [],
+        'pay_bank' => $pay['ach'],
+        'transfer' => $bank ? [
+            'amount' => money((int) $bank['amount'], true),
+            'reference' => $bank['reference'],
+            'by' => $b['pay_by'] ? short_day($b['pay_by']) : '',
+            'accounts' => $bank['accounts'],
+        ] : null,
     ];
 }
 
@@ -652,6 +757,7 @@ function booking_rows(array $b, bool $for_business = false): array
     foreach ($p['items'] as $i) $lines[] = $i['label'] . ': ' . $i['amount'];
     $rows['Price'] = implode("\n", $lines);
     $rows['Total'] = $p['total'] ?? 'To be confirmed';
+    if (is_deposit($b)) $rows['Deposit'] = money((int) $b['deposit_cents'], true) . ' (' . ($p['deposit_paid'] ? 'paid' : 'not paid yet') . ', not refundable)';
     if ($for_business) {
         $rows['Customer'] = $b['name'] . ($b['company'] ? ', ' . $b['company'] : '');
         $rows['Email'] = $b['email'];
@@ -664,7 +770,8 @@ function booking_rows(array $b, bool $for_business = false): array
 
 function payment_label(array $b): string
 {
-    return ($b['payment_method'] === 'card' ? 'Card online' : 'Invoice') . ', ' . strtolower(pay_label($b['payment_status']));
+    $terms = ['requested' => ', Net 30 asked for', 'approved' => ', Net 30'][$b['terms_status'] ?? ''] ?? '';
+    return pay_way_label($b['payment_method']) . $terms . ', ' . strtolower(pay_label($b['payment_status']));
 }
 
 function booking_link(array $b): string
@@ -672,45 +779,107 @@ function booking_link(array $b): string
     return site_url('order.html?booking=' . $b['ref'] . '&t=' . $b['token']);
 }
 
+/* What a deposit means, in one sentence. */
+function deposit_words(array $b, ?array $inv): string
+{
+    return 'Your deposit isn\'t refundable. The rest' . ($inv ? ', ' . h(money(invoice_balance($inv), true)) . ',' : '') . ' is due before we deliver your finished media.';
+}
+
+/* Where to send a transfer, as rows for an email. */
+function transfer_rows(array $t): array
+{
+    $rows = ['Amount to send' => money((int) $t['amount'], true), 'Payment reference' => $t['reference']];
+    foreach ($t['accounts'] as $a) $rows[$a['title']] = implode("\n", array_map(fn($r) => $r[0] . ': ' . $r[1], $a['rows']));
+    return $rows;
+}
+
 /* The customer's confirmation and the business's notice. With an invoice, the
    confirmation carries it as a PDF. */
 function notify_booking(array $b, ?array $inv = null): void
 {
-    $quote = $b['total_cents'] === null;
-    $first = h(first_name($b['name']));
+    $id = (int) $b['id'];
+    $pay = $b['payment_status'];
+    $hi = 'Hi ' . h(first_name($b['name'])) . ', ';
     $owed = $inv && invoice_balance($inv) > 0;
-    if ($quote) {
-        $title = 'We received your booking request';
-        $intro = ['Hi ' . $first . ', thanks for booking with us. Part of the price needs our confirmation first, so we\'ll review your request and email you the final price and an invoice. Your time is held for you.'];
-    } elseif ($b['payment_status'] === 'paid') {
-        $title = 'Your shoot is booked';
-        $intro = ['Hi ' . $first . ', your payment went through and your shoot is confirmed. Here are the details' . ($inv ? ', and your paid invoice is attached.' : '.')];
-    } else {
-        $title = 'Your shoot is booked';
-        $intro = ['Hi ' . $first . ', your shoot is confirmed. '
-            . ($inv ? 'Your invoice ' . h($inv['number']) . ' is attached. It\'s due by ' . h(short_day($inv['due_on'])) . '.' : 'We\'ll email your invoice shortly.')];
-        if ($owed) $intro = array_merge($intro, how_to_pay($b));
+    $state = $b['total_cents'] === null ? 'quote' : (($b['terms_status'] ?? '') === 'requested' ? 'net30' : ($pay === 'paid' ? 'paid' : ($pay === 'deposit_paid' ? 'deposit'
+        : ($pay === 'processing' ? 'processing' : ($pay === 'awaiting_transfer' ? 'transfer' : 'invoice')))));
+    $transfer = $state === 'transfer' ? transfer_of($b) : null;
+    $button = ['View your booking', booking_link($b)];
+    $rows = booking_rows($b);
+    $title = 'Your shoot is booked';
+    switch ($state) {
+        case 'quote':
+            $title = 'We received your booking request';
+            $intro = [$hi . 'thanks for booking with us. Part of the price needs our confirmation first, so we\'ll review your request and email you the final price and an invoice. Your time is held for you.'];
+            break;
+        case 'net30':
+            $title = 'We received your booking request';
+            $intro = [$hi . 'thanks for booking with us. You asked to pay within 30 days (Net 30). We\'ll look at that and email you our answer with your invoice. Your time is held for you.'];
+            break;
+        case 'paid':
+            $intro = [$hi . 'your payment went through and your shoot is confirmed. Here are the details' . ($inv ? ', and your paid invoice is attached.' : '.')];
+            break;
+        case 'deposit':
+            $intro = [$hi . 'your deposit of ' . h(money((int) $inv['paid_cents'], true)) . ' went through and your shoot is confirmed. ' . deposit_words($b, $inv) . ' You can pay it any time with the button below.'];
+            $button = ['Pay the rest', booking_link($b)];
+            break;
+        case 'processing':
+            $intro = [$hi . 'your shoot is confirmed, and your ' . ($b['payment_method'] === 'paypal' ? 'PayPal' : 'bank') . ' payment of ' . h(money(booking_due_now($b), true)) . ' is on its way. '
+                . ($b['payment_method'] === 'paypal' ? 'PayPal is still checking it.' : 'Banks take up to 4 business days.') . ' We\'ll email your receipt when it arrives.'
+                . (is_deposit($b) ? ' ' . deposit_words($b, null) : '')];
+            break;
+        case 'transfer':
+            $title = 'Your time is held. Please send your transfer';
+            $intro = [$hi . 'thanks for booking with us. Send ' . h(money((int) ($transfer['amount'] ?? 0), true)) . ' by bank or wire transfer to the account below' . ($b['pay_by'] ? ' by ' . h(short_day($b['pay_by'])) : '')
+                . ', with the reference, so we can match it. Your booking is confirmed when the money arrives.' . (is_deposit($b) ? ' ' . deposit_words($b, null) : '')];
+            if ($transfer) $rows = transfer_rows($transfer) + $rows;
+            break;
+        default:
+            $net30 = ($b['terms'] ?? '') === 'net30';
+            $intro = [$hi . 'your shoot is confirmed. ' . ($net30 ? 'We approved your request to pay within 30 days (Net 30). ' : (($b['terms_status'] ?? '') === 'declined' ? 'We can\'t offer 30 days on this order, so our usual terms apply. ' : ''))
+                . ($inv ? 'Your invoice ' . h($inv['number']) . ' is attached. It\'s due by ' . h(short_day($inv['due_on'])) . '.' : 'We\'ll email your invoice shortly.')];
+            if ($owed) { $intro = array_merge($intro, how_to_pay($b)); $button = ['View and pay invoice', booking_link($b)]; }
     }
     $after = ['Need to change something? Reply to this email or call ' . h(setting('phone')) . '.'];
-    $button = $owed ? ['View and pay invoice', booking_link($b)] : ['View your booking', booking_link($b)];
-    $rows = booking_rows($b);
-    if ($inv) $rows['Invoice'] = $inv['number'] . ($owed ? ', due ' . short_day($inv['due_on']) : ', paid');
+    if ($inv) $rows['Invoice'] = $inv['number'] . ($owed ? ($state === 'deposit' ? ', ' . money(invoice_balance($inv), true) . ' still to pay' : ', due ' . short_day($inv['due_on'])) : ', paid');
     $files = $inv ? [invoice_attachment($inv, $b)] : [];
+    // a transfer order gets two emails: where to send the money, then the confirmation
+    $key = 'customer:' . (in_array($state, ['transfer', 'net30', 'quote'], true) ? $state : 'confirmation') . ':' . $id;
     $ok = send_mail($b['email'], $title . ' (' . $b['ref'] . ')', email_text($title, $intro, $rows, $button, $after), email_html($title, $intro, $rows, $button, $after), setting('email'), $files,
-        ['kind' => 'customer', 'type' => 'confirmation', 'key' => 'customer:confirmation:' . (int) $b['id'], 'booking_id' => (int) $b['id'], 'files_ref' => $inv ? ['invoice' => (int) $inv['id']] : null]);
+        ['kind' => 'customer', 'type' => 'confirmation', 'key' => $key, 'booking_id' => $id, 'files_ref' => $inv ? ['invoice' => (int) $inv['id']] : null]);
     if ($ok && $inv && $owed) update('invoices', (int) $inv['id'], ['sent_at' => now_utc()]);
-    log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Confirmation' . ($inv ? ' and invoice ' . $inv['number'] : '') . ' emailed to ' : 'Could not email the confirmation to ') . $b['email'] . '.');
+    log_event($id, $ok ? 'email' : 'email_failed', ($ok ? 'Confirmation' . ($inv ? ' and invoice ' . $inv['number'] : '') . ' emailed to ' : 'Could not email the confirmation to ') . $b['email'] . '.');
 
     // the business's alert
-    $how = $quote ? 'price to confirm' : ($b['payment_status'] === 'paid' ? 'paid by card' : 'invoice requested');
-    $bsubject = 'New booking, ' . $how . ': ' . $b['service_name'] . ', ' . short_day($b['day']) . ' (' . $b['ref'] . ')';
-    $bintro = [h($b['name']) . ' booked ' . h($b['service_name']) . ' for ' . h(nice_date($b['day'])) . ' at ' . h(nice_time($b['start_time'])) . '. '
-        . ($quote ? 'Part of the price needs confirming: set it on the booking, then send the invoice.'
-            : ($b['payment_status'] === 'paid' ? 'They paid by card.' : 'They chose to pay by invoice' . ($inv ? ', and invoice ' . h($inv['number']) . ' was emailed to them.' : '.')))];
-    $state = $inv ? invoice_state($inv) : '';
-    $extra = $inv ? ['Invoice' => $inv['number'] . ', ' . ($owed && $state === 'open' ? 'due ' . short_day($inv['due_on'])
+    $way = pay_way_label($b['payment_method']);
+    $how = ['quote' => 'price to confirm', 'net30' => 'asks for Net 30', 'paid' => 'paid', 'deposit' => 'deposit paid', 'processing' => 'bank payment on its way',
+        'transfer' => 'waiting for a transfer', 'invoice' => 'invoice requested'][$state];
+    $say = [
+        'quote' => 'Part of the price needs confirming: set it on the order, then send the invoice.',
+        'net30' => 'They asked to pay within 30 days. Approve or decline that on the order; the invoice then goes out by itself.',
+        'paid' => 'They paid in full (' . h($way) . ').',
+        'deposit' => 'They paid the deposit (' . h($way) . '). ' . ($inv ? h(money(invoice_balance($inv), true)) . ' is due before you deliver the media.' : ''),
+        'processing' => 'They paid from their bank account. It can take up to 4 business days to arrive, so don\'t deliver the media until it\'s marked paid.',
+        'transfer' => 'They\'ll send a bank or wire transfer. The time is held until it arrives.',
+        'invoice' => 'They chose to pay by invoice' . ($inv ? ', and invoice ' . h($inv['number']) . ' was emailed to them.' : '.'),
+    ][$state];
+    $istate = $inv ? invoice_state($inv) : '';
+    $extra = $inv ? ['Invoice' => $inv['number'] . ', ' . ($owed && $istate === 'open' ? 'due ' . short_day($inv['due_on'])
         : strtolower(invoice_state_label($inv)) . ($owed ? ', was due ' . short_day($inv['due_on']) : ''))] : [];
-    notify_booking_alert('booking_new', 'booking_new:' . (int) $b['id'], $b, $bsubject, 'New booking from ' . $b['name'], $bintro, $extra);
+    notify_booking_alert('booking_new', 'booking_new:' . $id, $b, 'New order, ' . $how . ': ' . $b['service_name'] . ', ' . short_day($b['day']) . ' (' . $b['ref'] . ')', 'New order from ' . $b['name'],
+        [h($b['name']) . ' booked ' . h($b['service_name']) . ' for ' . h(nice_date($b['day'])) . ' at ' . h(nice_time($b['start_time'])) . '. ' . $say], $extra);
+}
+
+/* A bank payment failed after the booking was made: the customer pays again. */
+function send_payment_failed_email(array $b): void
+{
+    $title = 'Your bank payment didn\'t go through';
+    $intro = ['Hi ' . h(first_name($b['name'])) . ', your bank didn\'t complete the payment for booking ' . h($b['ref']) . '. Nothing was taken. Please pay again with the button below, from the same account, another account or a card.'];
+    $rows = ['Amount due' => money(booking_due_now($b), true)] + booking_rows($b);
+    $button = ['Pay now', booking_link($b)];
+    $ok = send_mail($b['email'], $title . ' (' . $b['ref'] . ')', email_text($title, $intro, $rows, $button), email_html($title, $intro, $rows, $button), setting('email'), [],
+        ['kind' => 'customer', 'type' => 'payment_failed', 'booking_id' => (int) $b['id']]);
+    log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Emailed the customer a link to pay again: ' : 'Could not email the customer about the failed payment: ') . $b['email'] . '.');
 }
 
 /* The customer's receipt for a payment (in full or in part). The business's alert is
@@ -721,7 +890,7 @@ function send_paid_receipt(array $b, ?array $inv, ?array $p = null): void
     $amount = $p ? (int) $p['amount_cents'] : (int) ($b['total_cents'] ?? 0);
     $title = 'Payment received';
     $intro = ['Hi ' . h(first_name($b['name'])) . ', thanks, we received your payment of ' . h(money($amount, true)) . ' for booking ' . h($b['ref']) . '.'
-        . ($inv ? ($full ? ' Your invoice is paid in full; a copy is attached.' : ' The rest, ' . h(money(invoice_balance($inv), true)) . ', is due by ' . h(short_day($inv['due_on'])) . '.') : '')];
+        . ($inv ? ($full ? ' Your invoice is paid in full; a copy is attached.' : (is_deposit($b) ? ' ' . deposit_words($b, $inv) : ' The rest, ' . h(money(invoice_balance($inv), true)) . ', is due by ' . h(short_day($inv['due_on'])) . '.')) : '')];
     $rows = ($inv ? invoice_rows($inv) : []) + ['Payment' => money($amount, true) . ($p ? ', ' . $p['method'] : '')] + booking_rows($b);
     $button = !$full ? ['View and pay invoice', booking_link($b)] : null;
     $files = $inv ? [invoice_attachment($inv, $b)] : [];
