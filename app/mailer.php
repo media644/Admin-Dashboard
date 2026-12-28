@@ -1,5 +1,5 @@
 <?php
-/* Sends email. MAIL_TRANSPORT picks how:
+/* Sends email. MAIL_TRANSPORT sets how:
      smtp  a mail server (Google Workspace, the hosting account, or a sending service)
      mail  PHP's built in mail() on the hosting account
      log   writes each email to storage/mail instead of sending it (testing)
@@ -124,20 +124,83 @@ function mail_status(): array
     $from = (string) cfg('MAIL_FROM', setting('email', ''));
     if ($transport === 'smtp') {
         $missing = [];
-        foreach (['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'] as $k) if ((string) cfg($k, '') === '') $missing[] = $k;
+        foreach (['SMTP_HOST', 'SMTP_USER'] as $k) if ((string) cfg($k, '') === '') $missing[] = $k;
+        $pass = smtp_pass_source();
         $host = (string) cfg('SMTP_HOST', '');
         $google = (bool) preg_match('/(^|\.)(gmail|google|googlemail)\.com$/i', $host);
+        $notes = [];
+        if ($missing) $notes[] = 'Add ' . implode(', ', $missing) . ' in the hosting environment.';
+        if ($pass === '') $notes[] = 'Add the ' . ($google ? 'Google app password' : 'email password') . ' for ' . cfg('SMTP_USER', $from) . ' under Email password on the Notifications page.';
+        if ($pass === 'unreadable') $notes[] = 'The saved email password can\'t be read any more (the server\'s secret changed). Paste it again under Email password on the Notifications page.';
+        if ($notes) $notes[] = 'Until then emails are logged as failed and can be sent again.';
+        if ($pass === '' || $pass === 'unreadable') $missing[] = 'SMTP_PASS';
         return [
             'ready' => !$missing && valid_email($from),
             'from' => $from,
             'how' => $google ? 'Google (Gmail SMTP)' : 'SMTP, ' . $host,
             'missing' => $missing,
-            'note' => $missing ? 'Add ' . implode(', ', $missing) . ' in the hosting environment' . (in_array('SMTP_PASS', $missing, true) && $google ? ' (SMTP_PASS is a Google app password for ' . cfg('SMTP_USER', $from) . ')' : '') . '. Until then emails are logged here as failed and can be sent again.' : '',
+            'pass' => $pass,
+            'note' => implode(' ', $notes),
         ];
     }
     if ($transport === 'mail') return ['ready' => valid_email($from), 'from' => $from, 'how' => 'the server\'s mail()', 'missing' => [], 'note' => ''];
     return ['ready' => false, 'from' => $from, 'how' => 'saved on the server only (testing)', 'missing' => ['MAIL_TRANSPORT'],
         'note' => 'MAIL_TRANSPORT is "log", so emails are saved in storage/mail and not delivered. Set it to smtp to send them.'];
+}
+
+/* ---------- the email password ----------
+   SMTP_PASS in the hosting environment wins. Without it, an admin can paste the app
+   password on the Notifications page. It is checked with the mail server, then stored
+   locked (AES-256-GCM) in the settings table. The key comes from a server secret that
+   isn't in the database (APP_KEY, or else the database's own address and password), so
+   a copy of the database alone doesn't reveal it. It is never shown again. */
+function smtp_secret_key(): string
+{
+    $secret = (string) cfg('APP_KEY', '');
+    if ($secret === '') $secret = implode('|', db_settings());
+    return hash_hmac('sha256', 'cdi smtp password v1', $secret, true);
+}
+
+function smtp_pass_lock(string $pass): string
+{
+    $iv = random_bytes(12);
+    $tag = '';
+    $box = openssl_encrypt($pass, 'aes-256-gcm', smtp_secret_key(), OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+    if ($box === false) throw new RuntimeException('Could not lock the password.');
+    return 'v1:' . base64_encode($iv . $tag . $box);
+}
+
+function smtp_pass_unlock(string $stored): ?string
+{
+    if (!str_starts_with($stored, 'v1:')) return null;
+    $raw = base64_decode(substr($stored, 3), true);
+    if ($raw === false || strlen($raw) < 29) return null;
+    $pass = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', smtp_secret_key(), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+    return $pass === false ? null : $pass;
+}
+
+/* Where the email password comes from: env, saved, unreadable or '' (none). */
+function smtp_pass_source(): string
+{
+    if ((string) cfg('SMTP_PASS', '') !== '') return 'env';
+    $stored = smtp_pass_stored();
+    if ($stored === '') return '';
+    return smtp_pass_unlock($stored) === null ? 'unreadable' : 'saved';
+}
+
+function smtp_password(): string
+{
+    $env = (string) cfg('SMTP_PASS', '');
+    if ($env !== '') return $env;
+    $stored = smtp_pass_stored();
+    return $stored === '' ? '' : (string) smtp_pass_unlock($stored);
+}
+
+// read fresh each time: a password saved earlier in the same request counts at once
+function smtp_pass_stored(): string
+{
+    try { return setting_now('smtp_pass_enc'); }
+    catch (Throwable $e) { return ''; }
 }
 
 /* ---------- the email log ---------- */
@@ -251,17 +314,30 @@ function log_mail(array $headers, string $body): bool
     return file_put_contents($name, implode("\r\n", $lines) . "\r\n\r\n" . $body) !== false;
 }
 
-function smtp_send(string $from, array $to, array $headers, string $body): bool
+/* Signs in to the mail server with $pass and stops there: checks a password before
+   it's saved. Throws with the reason when the sign in fails. */
+function smtp_login_test(string $pass): void
 {
+    smtp_send('', [], [], '', $pass);
+}
+
+/* $pass is only given by smtp_login_test(); then nothing is sent. */
+function smtp_send(string $from, array $to, array $headers, string $body, ?string $pass = null): bool
+{
+    $login_only = $pass !== null;
     $host = (string) cfg('SMTP_HOST', '');
     $port = (int) cfg('SMTP_PORT', 587);
     $secure = strtolower((string) cfg('SMTP_SECURE', 'tls'));
     $user = (string) cfg('SMTP_USER', '');
-    $pass = (string) cfg('SMTP_PASS', '');
+    $pass = $pass ?? smtp_password();
     // Google shows app passwords in groups of four; the spaces aren't part of it
     if (preg_match('/(^|\.)(gmail|google|googlemail)\.com$/i', $host)) $pass = preg_replace('/\s+/', '', $pass);
     if ($host === '') throw new RuntimeException('SMTP_HOST is not set');
-    if ($user !== '' && $pass === '') throw new RuntimeException('SMTP_PASS is not set, so the email account can\'t be signed in to. Add the app password in the hosting environment.');
+    if ($user !== '' && $pass === '') {
+        throw new RuntimeException(smtp_pass_source() === 'unreadable'
+            ? 'The saved email password can\'t be read any more. Paste it again under Email password on the Notifications page.'
+            : 'No email password yet, so the email account can\'t be signed in to. Paste the app password under Email password on the Notifications page.');
+    }
 
     $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $host]]);
     $remote = ($secure === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
@@ -308,10 +384,15 @@ function smtp_send(string $from, array $to, array $headers, string $body): bool
                 $cmd(base64_encode($pass), [235], 'password');
             } catch (RuntimeException $e) {
                 if (str_contains($e->getMessage(), ' 535')) {
-                    throw new RuntimeException('The email account refused the sign in for ' . $user . '. Check that SMTP_PASS is a current app password for it (SMTP 535).');
+                    throw new RuntimeException('The email account refused the sign in for ' . $user . '. Check that the app password is current and belongs to this account (SMTP 535).');
                 }
                 throw $e;
             }
+        }
+        if ($login_only) {
+            if ($user === '') throw new RuntimeException('SMTP_USER is not set, so there is no account to sign in to.');
+            $cmd('QUIT', [221]);
+            return true;
         }
         $cmd("MAIL FROM:<$from>", [250]);
         foreach ($to as $one) $cmd("RCPT TO:<$one>", [250, 251]);

@@ -39,7 +39,7 @@
      {
       "key": "index.who.text1",
       "kind": "Text",
-      "text": "One veteran owned team for aerials, real estate, events, sports, food and headshots, with the same attention to detail on every shoot."
+      "text": "One veteran owned team for real estate, events, sports, food and headshots, with the same attention to detail on every shoot."
      },
      {
       "key": "index.who.label2",
@@ -159,31 +159,31 @@
      {
       "key": "index.stack-residential.text1",
       "kind": "Text",
-      "text": "Photos, aerials, virtual tours and floor plans that show a home at its best and give buyers a sense of the neighborhood around it. Built for agents, brokers, builders and homeowners."
+      "text": "Photos, virtual tours and floor plans that show a home at its best. Built for agents, brokers, builders and homeowners."
      },
      {
       "key": "index.stack-residential.item1",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Interior and exterior photography"
      },
      {
       "key": "index.stack-residential.item2",
-      "kind": "List item",
-      "text": "Drone aerials of the property and surrounding area"
+      "kind": "Label",
+      "text": "Detail shots of finishes and features"
      },
      {
       "key": "index.stack-residential.item3",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Twilight exteriors"
      },
      {
       "key": "index.stack-residential.item4",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Virtual tours"
      },
      {
       "key": "index.stack-residential.item5",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Floor plans"
      }
     ]
@@ -199,21 +199,21 @@
      {
       "key": "index.stack-commercial.text1",
       "kind": "Text",
-      "text": "Show tenants, buyers and customers what a property offers, from the street, from the air and inside the finished space."
+      "text": "Show tenants, buyers and customers what a property offers, from the street to the finished space inside."
      },
      {
       "key": "index.stack-commercial.item1",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Exterior and street level photography"
      },
      {
       "key": "index.stack-commercial.item2",
-      "kind": "List item",
-      "text": "Aerial views of the site, parking and access"
+      "kind": "Label",
+      "text": "Photos of the site, parking and access"
      },
      {
       "key": "index.stack-commercial.item3",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Interior photography of finished spaces"
      }
     ]
@@ -229,21 +229,21 @@
      {
       "key": "index.stack-construction.text1",
       "kind": "Text",
-      "text": "Regular aerial photos from matching angles give owners, lenders and stakeholders a clear record of progress without a site visit."
+      "text": "Regular photos from matching angles give owners, lenders and stakeholders a clear record of progress without a site visit."
      },
      {
       "key": "index.stack-construction.item1",
-      "kind": "List item",
-      "text": "Baseline aerials on day one"
+      "kind": "Label",
+      "text": "Baseline photos on day one"
      },
      {
       "key": "index.stack-construction.item2",
-      "kind": "List item",
-      "text": "Recurring progress flights on a schedule that suits the build"
+      "kind": "Label",
+      "text": "Recurring site visits on a schedule that suits the build"
      },
      {
       "key": "index.stack-construction.item3",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Matching angles for side by side comparison"
      }
     ]
@@ -259,21 +259,21 @@
      {
       "key": "index.stack-events.text1",
       "kind": "Text",
-      "text": "Candid moments, crowds, vendors and the view from above, so organizers and sponsors have the photos they need afterwards."
+      "text": "Candid moments, crowds and vendors, so organizers and sponsors have the photos they need afterwards."
      },
      {
       "key": "index.stack-events.item1",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Candid and posed event photography"
      },
      {
       "key": "index.stack-events.item2",
-      "kind": "List item",
-      "text": "Aerial overviews of the venue and crowd"
+      "kind": "Label",
+      "text": "Coverage of the venue and crowd"
      },
      {
       "key": "index.stack-events.item3",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Sponsor, vendor and signage coverage"
      }
     ]
@@ -293,18 +293,18 @@
      },
      {
       "key": "index.stack-sports.item1",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Action photography from the sideline"
      },
      {
       "key": "index.stack-sports.item2",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Team and player photos"
      },
      {
       "key": "index.stack-sports.item3",
-      "kind": "List item",
-      "text": "Aerial views of fields and facilities"
+      "kind": "Label",
+      "text": "Highlight videos up to 2 minutes"
      }
     ]
    },
@@ -323,17 +323,17 @@
      },
      {
       "key": "index.stack-business.item1",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Storefront and interior photography"
      },
      {
       "key": "index.stack-business.item2",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Team and behind the scenes shots"
      },
      {
       "key": "index.stack-business.item3",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Content for your website and social media"
      }
     ]
@@ -353,17 +353,17 @@
      },
      {
       "key": "index.stack-food.item1",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Plated and overhead dish photography"
      },
      {
       "key": "index.stack-food.item2",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Full menu shoots"
      },
      {
       "key": "index.stack-food.item3",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Images sized for menus, delivery apps and social media"
      }
     ]
@@ -383,17 +383,17 @@
      },
      {
       "key": "index.stack-headshots.item1",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Individual headshots"
      },
      {
       "key": "index.stack-headshots.item2",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Team sessions with a consistent look"
      },
      {
       "key": "index.stack-headshots.item3",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Vertical and horizontal crops"
      }
     ]
@@ -413,43 +413,18 @@
      },
      {
       "key": "index.stack-web-development.item1",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Custom responsive design"
      },
      {
       "key": "index.stack-web-development.item2",
-      "kind": "List item",
+      "kind": "Label",
       "text": "A CMS to edit text and photos yourself"
      },
      {
       "key": "index.stack-web-development.item3",
-      "kind": "List item",
+      "kind": "Label",
       "text": "Online stores and web apps"
-     }
-    ]
-   },
-   {
-    "title": "Virtual tours and floor plans",
-    "fields": [
-     {
-      "key": "index.walkthrough.heading1",
-      "kind": "Heading",
-      "text": "Virtual tours and floor plans"
-     },
-     {
-      "key": "index.walkthrough.text1",
-      "kind": "Text",
-      "text": "Let buyers walk the home before they visit. A Zillow virtual tour takes them from room to room, and the floor plan shows how it all connects."
-     },
-     {
-      "key": "index.walkthrough.text2",
-      "kind": "Text",
-      "text": "Pick a room on this sample plan. The photos come from several homes we've shot."
-     },
-     {
-      "key": "index.walkthrough.text3",
-      "kind": "Text",
-      "text": "Both are included in our Essentials and Premium real estate packages."
      }
     ]
    },
@@ -502,6 +477,11 @@
       "text": "More schedules to line up for every shoot"
      },
      {
+      "key": "index.vs.heading3",
+      "kind": "Heading",
+      "text": "Working With Us"
+     },
+     {
       "key": "index.vs.label5",
       "kind": "List item",
       "text": "Drone, photo and video from one company"
@@ -515,11 +495,6 @@
       "key": "index.vs.label7",
       "kind": "List item",
       "text": "A consistent look across everything we shoot"
-     },
-     {
-      "key": "index.vs.label8",
-      "kind": "List item",
-      "text": "Retired disabled veteran owned and operated"
      }
     ]
    },
@@ -539,7 +514,7 @@
      {
       "key": "index.how.text1",
       "kind": "Text",
-      "text": "Pick a service on our order page, enter the property or event address and choose what you need."
+      "text": "Choose a service on our order page, enter the service address and choose what you need."
      },
      {
       "key": "index.how.heading3",
@@ -549,7 +524,17 @@
      {
       "key": "index.how.text2",
       "kind": "Text",
-      "text": "Choose a date and time in the same order form. We confirm the details and arrive ready to work."
+      "text": "Choose a date and time that works best for you."
+     },
+     {
+      "key": "index.how.heading5",
+      "kind": "Heading",
+      "text": "Pay securely"
+     },
+     {
+      "key": "index.how.text4",
+      "kind": "Text",
+      "text": "Pay the full amount when you order, or pay a 30% deposit now and the rest before we send your finished media."
      },
      {
       "key": "index.how.heading4",
@@ -559,7 +544,7 @@
      {
       "key": "index.how.text3",
       "kind": "Text",
-      "text": "We email you when your edited media is ready to download and share."
+      "text": "We will email you when your completed media is ready to download and share."
      }
     ]
    },
@@ -594,7 +579,7 @@
      {
       "key": "index.faq.text3",
       "kind": "Text",
-      "text": "Go to our [order page](order.html), choose the type of shoot, add the address and your details, and pick a preferred date and time. We'll confirm the details with you before the shoot."
+      "text": "Go to our [order page](order.html), choose a service and package, choose a date and time, then add the address and your details. Pay online and your order is placed. We'll confirm the details with you before the shoot."
      },
      {
       "key": "index.faq.question2",
@@ -605,6 +590,16 @@
       "key": "index.faq.text4",
       "kind": "Text",
       "text": "Our packages and prices are on the [pricing page](pricing.html). For anything custom, [contact us](contact.html) for a quote."
+     },
+     {
+      "key": "index.faq.question8",
+      "kind": "Question",
+      "text": "When do I pay?"
+     },
+     {
+      "key": "index.faq.text10",
+      "kind": "Text",
+      "text": "You pay online when you place your order, either the full amount or a 30% deposit. The deposit is not refundable. If you pay a deposit, we email you a secure link for the rest, and it is due before we send your finished media."
      },
      {
       "key": "index.faq.question3",
@@ -634,7 +629,7 @@
      {
       "key": "index.faq.text7",
       "kind": "Text",
-      "text": "Yes. A Zillow virtual tour and a floor plan are included in both our Essentials and Premium real estate packages. See them on the [pricing page](pricing.html#real-estate)."
+      "text": "Yes. A Zillow virtual tour and floor plan are included in both our Essentials and Premium real estate packages. See them on the [pricing page](pricing.html#real-estate)."
      },
      {
       "key": "index.faq.question6",
@@ -645,16 +640,6 @@
       "key": "index.faq.text8",
       "kind": "Text",
       "text": "Download our [residential pre shoot checklist](resources.html). It walks homeowners through getting each room camera ready."
-     },
-     {
-      "key": "index.faq.question7",
-      "kind": "Question",
-      "text": "Who runs Complete Drone Imagery?"
-     },
-     {
-      "key": "index.faq.text9",
-      "kind": "Text",
-      "text": "The company was founded in 2024 by Fadi, a retired Navy veteran. We're retired disabled veteran owned and operated. [Read our story](about.html)."
      }
     ]
    },
@@ -705,7 +690,7 @@
      {
       "key": "services.residential.text1",
       "kind": "Text",
-      "text": "Photos, aerials, virtual tours and floor plans that show a home at its best and give buyers a sense of the neighborhood around it."
+      "text": "Photos, virtual tours and floor plans that show a home at its best."
      },
      {
       "key": "services.residential.heading2",
@@ -716,11 +701,6 @@
       "key": "services.residential.label1",
       "kind": "List item",
       "text": "Interior and exterior photography"
-     },
-     {
-      "key": "services.residential.label2",
-      "kind": "List item",
-      "text": "Drone aerials of the property and surrounding area"
      },
      {
       "key": "services.residential.label3",
@@ -755,12 +735,22 @@
      {
       "key": "services.residential.heading4",
       "kind": "Heading",
-      "text": "Virtual tour and floor plan included"
+      "text": "Virtual tours and floor plans"
      },
      {
       "key": "services.residential.text3",
       "kind": "Text",
-      "text": "Every Essentials and Premium package comes with a Zillow virtual tour and a floor plan, so buyers can walk the home and see its layout online."
+      "text": "Let buyers walk the home before they visit. A Zillow virtual tour takes them from room to room, and the floor plan shows how it all connects."
+     },
+     {
+      "key": "services.residential.text4",
+      "kind": "Text",
+      "text": "Choose a room on this sample plan. The photos come from several homes we've shot."
+     },
+     {
+      "key": "services.residential.text5",
+      "kind": "Text",
+      "text": "Both are included in our Essentials and Premium real estate packages."
      },
      {
       "key": "services.residential.heading5",
@@ -775,7 +765,7 @@
      {
       "key": "services.residential.item2",
       "kind": "List item",
-      "text": "Add ons include amenity photos, virtual staging, object removal, AI generated video and 4K listing video."
+      "text": "Add ons include amenity photos, virtual staging, object removal, AI generated video and 4K listing video. Aerial photos are available separately, for an added price."
      },
      {
       "key": "services.residential.item3",
@@ -795,7 +785,7 @@
      {
       "key": "services.commercial.text1",
       "kind": "Text",
-      "text": "Show tenants, buyers and customers what a property offers, from the street, from the air and inside the finished space."
+      "text": "Show tenants, buyers and customers what a property offers, from the street to the finished space inside."
      },
      {
       "key": "services.commercial.heading2",
@@ -810,7 +800,7 @@
      {
       "key": "services.commercial.label2",
       "kind": "List item",
-      "text": "Aerial views of the site, parking and access"
+      "text": "Photos of the site, parking and access"
      },
      {
       "key": "services.commercial.label3",
@@ -860,7 +850,7 @@
      {
       "key": "services.construction.text1",
       "kind": "Text",
-      "text": "Regular aerial photos from matching angles give owners, lenders and stakeholders a clear record of progress without a site visit."
+      "text": "Regular photos from matching angles give owners, lenders and stakeholders a clear record of progress without a site visit."
      },
      {
       "key": "services.construction.heading2",
@@ -870,12 +860,12 @@
      {
       "key": "services.construction.label1",
       "kind": "List item",
-      "text": "Baseline aerials on day one"
+      "text": "Baseline photos on day one"
      },
      {
       "key": "services.construction.label2",
       "kind": "List item",
-      "text": "Recurring progress flights on a schedule that suits the build"
+      "text": "Recurring site visits on a schedule that suits the build"
      },
      {
       "key": "services.construction.label3",
@@ -910,7 +900,7 @@
      {
       "key": "services.construction.item3",
       "kind": "List item",
-      "text": "Aerial media is included in both packages."
+      "text": "Aerial photos and video are not part of the packages. Ask for them separately, for an added price."
      }
     ]
    },
@@ -925,7 +915,7 @@
      {
       "key": "services.events.text1",
       "kind": "Text",
-      "text": "Candid moments, crowds, vendors and the view from above, so organizers and sponsors have the photos they need afterwards."
+      "text": "Candid moments, crowds and vendors, so organizers and sponsors have the photos they need afterwards."
      },
      {
       "key": "services.events.heading2",
@@ -940,7 +930,7 @@
      {
       "key": "services.events.label2",
       "kind": "List item",
-      "text": "Aerial overviews of the venue and crowd"
+      "text": "Coverage of the venue and crowd"
      },
      {
       "key": "services.events.label3",
@@ -965,12 +955,12 @@
      {
       "key": "services.events.item1",
       "kind": "List item",
-      "text": "Drone coverage is included if the airspace allows it."
+      "text": "Aerial photos and video are not part of the packages. Ask for them separately, for an added price."
      },
      {
       "key": "services.events.item2",
       "kind": "List item",
-      "text": "Videos include aerial footage and are set to music."
+      "text": "Videos are set to music."
      },
      {
       "key": "services.events.item3",
@@ -1010,7 +1000,7 @@
      {
       "key": "services.sports.label3",
       "kind": "List item",
-      "text": "Aerial views of fields and facilities"
+      "text": "Highlight videos up to 2 minutes"
      },
      {
       "key": "services.sports.heading3",
@@ -1100,7 +1090,7 @@
      {
       "key": "services.business.item2",
       "kind": "List item",
-      "text": "Aerial video is included."
+      "text": "Aerial photos and video are not part of the packages. Ask for them separately, for an added price."
      },
      {
       "key": "services.business.item3",
@@ -1372,7 +1362,7 @@
      {
       "key": "about.page.text1",
       "kind": "Text",
-      "text": "Founded by a retired Navy veteran with a lifelong passion for visual storytelling."
+      "text": "The person behind the camera, and how we work with you."
      }
     ]
    },
@@ -1387,32 +1377,17 @@
      {
       "key": "about.story.text1",
       "kind": "Text",
-      "text": "Driven by a lifelong passion for visual storytelling cultivated through extensive global travel, Complete Drone Imagery, LLC was founded by Fadi, a retired Navy veteran. His experiences across 26 countries gave him a deep appreciation for diverse cultures and perspectives, which he consistently documented through his lens."
+      "text": "Complete Drone Imagery, LLC was founded in 2024 by Fadi, a retired U.S. Navy veteran with a lifelong passion for visual storytelling."
      },
      {
       "key": "about.story.text2",
       "kind": "Text",
-      "text": "After transitioning from military service in 2024, Fadi established the company to pursue his dedication to capturing exceptional imagery professionally. Today Complete Drone Imagery offers a full range of services and works with clients across many industries."
-     },
-     {
-      "key": "about.story.text3",
-      "kind": "Text",
-      "text": "We're committed to our craft, and we take pride in producing and delivering high quality visual assets that exceed our clients' expectations."
+      "text": "His Navy career took him across 26 countries, and he documented the cultures and people he met through his lens. Today we bring that same eye to homes, businesses, teams and events across Northeast Florida."
      },
      {
       "key": "about.story.heading2",
       "kind": "Label",
       "text": "Founded"
-     },
-     {
-      "key": "about.story.heading3",
-      "kind": "Label",
-      "text": "Founder"
-     },
-     {
-      "key": "about.story.heading4",
-      "kind": "Text",
-      "text": "Fadi, retired U.S. Navy"
      },
      {
       "key": "about.story.heading5",
@@ -1425,16 +1400,6 @@
       "text": "Retired disabled veteran owned and operated"
      },
      {
-      "key": "about.story.heading7",
-      "kind": "Label",
-      "text": "Photographed in"
-     },
-     {
-      "key": "about.story.heading8",
-      "kind": "Text",
-      "text": "26 countries"
-     },
-     {
       "key": "about.story.heading9",
       "kind": "Label",
       "text": "Based in"
@@ -1443,61 +1408,6 @@
       "key": "about.story.heading10",
       "kind": "Text",
       "text": "Northeast Florida"
-     }
-    ]
-   },
-   {
-    "title": "From the Navy to your next shoot",
-    "fields": [
-     {
-      "key": "about.journey.heading1",
-      "kind": "Heading",
-      "text": "From the Navy to your next shoot"
-     },
-     {
-      "key": "about.journey.text1",
-      "kind": "Text",
-      "text": "The eye that documented 26 countries now works for homes, businesses, teams and events across Northeast Florida."
-     },
-     {
-      "key": "about.journey.label1",
-      "kind": "List item",
-      "text": "Navy"
-     },
-     {
-      "key": "about.journey.heading2",
-      "kind": "Heading",
-      "text": "26 countries through one lens"
-     },
-     {
-      "key": "about.journey.text2",
-      "kind": "Text",
-      "text": "Fadi's Navy career took him across 26 countries, and he documented them through his lens, with a deep appreciation for the cultures and perspectives he met."
-     },
-     {
-      "key": "about.journey.heading3",
-      "kind": "Heading",
-      "text": "Complete Drone Imagery begins"
-     },
-     {
-      "key": "about.journey.text3",
-      "kind": "Text",
-      "text": "After retiring from the U.S. Navy, Fadi founded Complete Drone Imagery, LLC to pursue capturing exceptional imagery professionally."
-     },
-     {
-      "key": "about.journey.label2",
-      "kind": "List item",
-      "text": "Today"
-     },
-     {
-      "key": "about.journey.heading4",
-      "kind": "Heading",
-      "text": "One team for every project"
-     },
-     {
-      "key": "about.journey.text4",
-      "kind": "Text",
-      "text": "A retired disabled veteran owned and operated company for drone, photo, video and web development, all ordered from one page."
      }
     ]
    },
@@ -1515,16 +1425,6 @@
       "text": "We believe great results start with great relationships. We're easy to work with, passionate about what we do, and committed to capturing and delivering high end media that both our clients and our team can be proud of."
      },
      {
-      "key": "about.values.text2",
-      "kind": "Text",
-      "text": "Building trust, maintaining open communication, and creating a positive working relationship are at the heart of everything we do."
-     },
-     {
-      "key": "about.values.text3",
-      "kind": "Text",
-      "text": "Your vision matters to us, and we make sure every project represents your business authentically and professionally."
-     },
-     {
       "key": "about.values.heading2",
       "kind": "Heading",
       "text": "Respect and integrity"
@@ -1532,7 +1432,7 @@
      {
       "key": "about.values.text4",
       "kind": "Text",
-      "text": "We believe in treating everyone with respect and integrity, from the first email to final delivery."
+      "text": "We believe in treating everyone with respect and integrity, from first email or call to final delivery."
      },
      {
       "key": "about.values.heading3",
@@ -1597,7 +1497,7 @@
      {
       "key": "about.with.text3",
       "kind": "Text",
-      "text": "Pick a service on our [order page](order.html), add the property or event address and choose what you need."
+      "text": "Choose a service on our [order page](order.html), enter the service address and choose what you need. Pay in full, or with a 30% deposit."
      },
      {
       "key": "about.with.heading4",
@@ -1607,7 +1507,7 @@
      {
       "key": "about.with.text4",
       "kind": "Text",
-      "text": "Choose a date and time in the same order form. We confirm the details with you and arrive ready to work."
+      "text": "Choose a date and time that works best for you."
      },
      {
       "key": "about.with.heading5",
@@ -1617,7 +1517,7 @@
      {
       "key": "about.with.text5",
       "kind": "Text",
-      "text": "We email you when your edited media is ready to download and share."
+      "text": "We will email you when your completed media is ready to download and share."
      }
     ]
    },
@@ -1713,7 +1613,127 @@
      {
       "key": "order.page.text1",
       "kind": "Text",
-      "text": "Choose a service and package, pick an open date and time, then pay online or by invoice. It all happens on this page."
+      "text": "Choose a service or package, date and time, then pay online. It all happens on this page."
+     }
+    ]
+   },
+   {
+    "title": "How ordering and payment work",
+    "fields": [
+     {
+      "key": "order.how-ordering-works.heading1",
+      "kind": "Heading",
+      "text": "How ordering and payment work"
+     },
+     {
+      "key": "order.how-ordering-works.heading2",
+      "kind": "Heading",
+      "text": "Choose a service and package"
+     },
+     {
+      "key": "order.how-ordering-works.text1",
+      "kind": "Text",
+      "text": "Add any extras you need. Your current total changes as you choose."
+     },
+     {
+      "key": "order.how-ordering-works.heading3",
+      "kind": "Heading",
+      "text": "Choose a date and time"
+     },
+     {
+      "key": "order.how-ordering-works.text2",
+      "kind": "Text",
+      "text": "You see the open times on our calendar. Choose the one that works best for you."
+     },
+     {
+      "key": "order.how-ordering-works.heading4",
+      "kind": "Heading",
+      "text": "Check your order details"
+     },
+     {
+      "key": "order.how-ordering-works.text3",
+      "kind": "Text",
+      "text": "Add your contact details and the shoot address, then look over the summary and total."
+     },
+     {
+      "key": "order.how-ordering-works.heading5",
+      "kind": "Heading",
+      "text": "Pay"
+     },
+     {
+      "key": "order.how-ordering-works.heading6",
+      "kind": "Heading",
+      "text": "Get your confirmation"
+     },
+     {
+      "key": "order.how-ordering-works.text4",
+      "kind": "Text",
+      "text": "It shows on this page and comes by email, with your invoice."
+     },
+     {
+      "key": "order.how-ordering-works.heading7",
+      "kind": "Heading",
+      "text": "We shoot, edit and deliver"
+     },
+     {
+      "key": "order.how-ordering-works.text5",
+      "kind": "Text",
+      "text": "We will email you when your completed media is ready, once your order is paid in full."
+     },
+     {
+      "key": "order.how-ordering-works.heading8",
+      "kind": "Heading",
+      "text": "When you pay"
+     },
+     {
+      "key": "order.how-order.label1",
+      "kind": "Label",
+      "text": "Card"
+     },
+     {
+      "key": "order.how-order.label2",
+      "kind": "Label",
+      "text": ", Apple Pay, Google Pay"
+     },
+     {
+      "key": "order.how-order.label3",
+      "kind": "Label",
+      "text": "or PayPal"
+     },
+     {
+      "key": "order.how-order.heading1",
+      "kind": "Text",
+      "text": "When you place your order."
+     },
+     {
+      "key": "order.how-order.heading2",
+      "kind": "Label",
+      "text": "Bank account (ACH)"
+     },
+     {
+      "key": "order.how-order.heading3",
+      "kind": "Text",
+      "text": "When you place your order. The bank takes up to 4 business days."
+     },
+     {
+      "key": "order.how-order.heading4",
+      "kind": "Label",
+      "text": "Bank or wire transfer"
+     },
+     {
+      "key": "order.how-order.heading5",
+      "kind": "Label",
+      "text": "Invoice"
+     },
+     {
+      "key": "order.how-order.heading6",
+      "kind": "Label",
+      "text": "The rest after a deposit"
+     },
+     {
+      "key": "order.how-order.heading7",
+      "kind": "Text",
+      "text": "Before we deliver your finished media. We email you a secure payment link."
      }
     ]
    },
@@ -1810,7 +1830,7 @@
      {
       "key": "resources.ready-to-order.text1",
       "kind": "Text",
-      "text": "Choose your services and pick a time. Questions about a document? Email [media@completedroneimagery.com](mailto:media@completedroneimagery.com)."
+      "text": "Choose your service and a time. Questions about a document? Email [media@completedroneimagery.com](mailto:media@completedroneimagery.com)."
      }
     ]
    }

@@ -3,21 +3,27 @@
    (INV-2026-0001), a due date and a PDF. Payments (card through Stripe, or check, cash
    and others recorded in the admin) are kept one by one, so each booking has a payment
    history. A booking's payment status is one of:
-     unpaid    nothing invoiced or paid yet
-     pending   invoiced (or card payment started), waiting for the money
-     overdue   the invoice is past its due date
-     paid      paid in full
-     refunded, failed   as Stripe reports them */
+     unpaid             nothing invoiced or paid yet
+     pending            invoiced (or an online payment started), waiting for the money
+     processing         a bank account payment (ACH) is on its way
+     awaiting_transfer  the customer will send a bank or wire transfer
+     deposit_paid       the deposit is paid, the rest is due before delivery
+     paid               paid in full
+     overdue            the invoice is past its due date
+     failed, expired    the payment didn't go through, or never came in time
+     refunded, disputed money went back, or the customer's bank questions the payment */
 defined('CDI') || exit;
 
 require_once __DIR__ . '/pdf.php';
 
 const PAY_LABELS = [
-    'unpaid' => 'Unpaid', 'pending' => 'Pending', 'overdue' => 'Overdue', 'paid' => 'Paid',
-    'refunded' => 'Refunded', 'failed' => 'Payment failed',
+    'unpaid' => 'Unpaid', 'pending' => 'Pending', 'processing' => 'Processing', 'awaiting_transfer' => 'Awaiting transfer', 'deposit_paid' => 'Deposit paid', 'paid' => 'Paid',
+    'overdue' => 'Overdue', 'failed' => 'Payment failed', 'expired' => 'Expired', 'refunded' => 'Refunded', 'disputed' => 'Disputed',
 ];
+// payment statuses where the customer still owes something
+const PAY_OPEN = ['unpaid', 'pending', 'processing', 'awaiting_transfer', 'deposit_paid', 'overdue', 'failed', 'expired'];
 const PAY_METHODS = [
-    'check' => 'Check', 'cash' => 'Cash', 'bank transfer' => 'Bank transfer', 'card in person' => 'Card in person', 'other' => 'Other',
+    'check' => 'Check', 'cash' => 'Cash', 'bank transfer' => 'Bank transfer', 'wire transfer' => 'Wire transfer', 'card in person' => 'Card in person', 'other' => 'Other',
 ];
 
 function pay_label(string $status): string
@@ -71,7 +77,18 @@ function invoice_lines_for(array $b): array
     if ($b['travel_fee_cents'] !== null && (int) $b['travel_fee_cents'] > 0) {
         $lines[] = ['label' => 'Travel fee, ' . $b['area_name'], 'cents' => (int) $b['travel_fee_cents']];
     }
+    if ((int) ($b['tax_cents'] ?? 0) > 0) $lines[] = ['label' => 'Sales tax', 'cents' => (int) $b['tax_cents'], 'kind' => 'tax'];
     return $lines;
+}
+
+/* When an invoice made today is due: in 30 days once the owner approved Net 30, otherwise
+   after the days set in Settings. After a deposit the rest is due by the shoot at the
+   earliest. */
+function invoice_due_day(array $b, DateTimeImmutable $today): string
+{
+    $days = ($b['terms'] ?? '') === 'net30' ? 30 : max(1, (int) setting('invoice_days', '7'));
+    $due = $today->modify('+' . $days . ' days')->format('Y-m-d');
+    return is_deposit($b) ? max($due, $b['day']) : $due;
 }
 
 /* Makes a new invoice for the booking's current price. An earlier invoice is replaced
@@ -82,7 +99,7 @@ function create_invoice(array $b, string $by = 'the website'): array
     if ((int) $b['total_cents'] <= 0) throw new InvalidArgumentException('The total is $0, so there is nothing to invoice.');
     $today = now_local();
     $issued = $today->format('Y-m-d');
-    $due = $today->modify('+' . max(1, (int) setting('invoice_days', '7')) . ' days')->format('Y-m-d');
+    $due = invoice_due_day($b, $today);
     $prefix = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) setting('invoice_prefix', 'INV'))) ?: 'INV';
     $year = (int) $today->format('Y');
     $total = (int) $b['total_cents'];
@@ -109,6 +126,10 @@ function create_invoice(array $b, string $by = 'the website'): array
             'bill_email' => $b['email'],
             'bill_phone' => $b['phone'],
             'bill_address' => booking_address($b),
+            'bill_ein' => $b['company_ein'] ?? null,
+            'po_number' => $b['po_number'] ?? null,
+            'terms' => $b['terms'] ?? 'standard',
+            'tax_cents' => $b['tax_cents'] ?? null,
             'items' => json_encode(invoice_lines_for($b), JSON_UNESCAPED_UNICODE),
             'total_cents' => $total,
             'paid_cents' => $carry,
@@ -121,8 +142,8 @@ function create_invoice(array $b, string $by = 'the website'): array
     });
 
     $inv = invoice_by_id($inv_id);
-    if ($b['payment_status'] !== 'paid') {
-        update('bookings', $id, ['payment_status' => $inv['status'] === 'paid' ? 'paid' : 'pending', 'updated_at' => now_utc()]);
+    if (!in_array($b['payment_status'], ['processing', 'awaiting_transfer', 'refunded', 'disputed'], true)) {
+        update('bookings', $id, ['payment_status' => settled_status($b), 'updated_at' => now_utc()]);
     }
     log_event($id, 'invoice', 'Invoice ' . $inv['number'] . ' for ' . money($total, true) . ', due ' . short_day($due) . ', made by ' . $by
         . ($old ? ' (replaces ' . $old['number'] . ')' : '') . '.');
@@ -192,7 +213,7 @@ function sync_overdue(): void
     $done = true;
     $today = now_local()->format('Y-m-d');
     $late = rows("SELECT b.id, i.id AS invoice_id, i.number, i.due_on FROM bookings b JOIN invoices i ON i.booking_id = b.id AND i.status = 'open'
-                   WHERE b.payment_status IN ('unpaid', 'pending') AND b.status <> 'cancelled' AND i.due_on < ?", [$today]);
+                   WHERE b.payment_status IN ('unpaid', 'pending', 'deposit_paid') AND b.status <> 'cancelled' AND i.due_on < ?", [$today]);
     foreach ($late as $r) {
         q("UPDATE bookings SET payment_status = 'overdue' WHERE id = ?", [(int) $r['id']]);
         log_event((int) $r['id'], 'overdue', 'Invoice ' . $r['number'] . ' is past its due date.');
@@ -204,11 +225,10 @@ function sync_overdue(): void
                 ['Invoice' => $inv['number'] . ', due ' . short_day($inv['due_on']), 'Still owed' => money(invoice_balance($inv), true)]);
         }
     }
-    $back = rows("SELECT b.id FROM bookings b WHERE b.payment_status = 'overdue'
+    $back = rows("SELECT b.* FROM bookings b WHERE b.payment_status = 'overdue'
                    AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.booking_id = b.id AND i.status = 'open' AND i.due_on < ?)", [$today]);
     foreach ($back as $r) {
-        $open = row("SELECT id FROM invoices WHERE booking_id = ? AND status = 'open'", [(int) $r['id']]);
-        q('UPDATE bookings SET payment_status = ? WHERE id = ?', [$open ? 'pending' : 'unpaid', (int) $r['id']]);
+        q('UPDATE bookings SET payment_status = ? WHERE id = ?', [settled_status($r), (int) $r['id']]);
     }
 }
 
@@ -228,11 +248,19 @@ function invoice_rows(array $inv): array
     return $rows;
 }
 
+/* ", by card, bank account or PayPal" for the ways that are on. */
+function pay_online_words(array $pay): string
+{
+    $ways = array_values(array_filter([$pay['card'] ? 'card' : null, $pay['ach'] ? 'bank account' : null, $pay['paypal'] ? 'PayPal' : null]));
+    return $ways ? ', by ' . (count($ways) > 1 ? implode(', ', array_slice($ways, 0, -1)) . ' or ' . end($ways) : $ways[0]) : '';
+}
+
 /* How the customer can pay, as short paragraphs for emails. */
 function how_to_pay(array $b): array
 {
     $out = [];
-    if (stripe_on()) $out[] = 'Pay online by card with the button below.';
+    $pay = pay_options();
+    if ($pay['card'] || $pay['ach'] || $pay['paypal']) $out[] = 'Pay online with the button below' . pay_online_words($pay) . '.';
     $note = trim((string) setting('pay_instructions', ''));
     if ($note !== '') $out[] = nl2br(h($note));
     if (!$out) $out[] = 'To pay, reply to this email or call ' . h(setting('phone')) . '.';
@@ -244,7 +272,8 @@ function send_invoice_email(array $b, array $inv, string $kind = 'new'): bool
 {
     $first = h(first_name($b['name']));
     $titles = [
-        'new' => ['Your invoice ' . $inv['number'], "Hi $first, here is your invoice for booking " . h($b['ref']) . '. It\'s attached as a PDF.'],
+        'new' => ['Your invoice ' . $inv['number'], "Hi $first, " . (['approved' => 'we approved your request to pay within 30 days (Net 30), and your shoot is confirmed. ', 'declined' => 'we can\'t offer 30 days on this order, so our usual terms apply. Your shoot is confirmed. '][$b['terms_status'] ?? ''] ?? '')
+            . 'Here is your invoice for booking ' . h($b['ref']) . '. It\'s attached as a PDF.'],
         'again' => ['Your invoice ' . $inv['number'], "Hi $first, here is your invoice again for booking " . h($b['ref']) . '. It\'s attached as a PDF.'],
         'reminder' => ['Reminder: invoice ' . $inv['number'] . (invoice_state($inv) === 'overdue' ? ' is overdue' : ' is due soon'),
             "Hi $first, a friendly reminder that invoice " . h($inv['number']) . ' for booking ' . h($b['ref']) . (invoice_state($inv) === 'overdue' ? ' was due on ' . h(short_day($inv['due_on'])) . '.' : ' is due on ' . h(short_day($inv['due_on'])) . '.')],
@@ -290,7 +319,7 @@ function invoice_pdf(array $inv, array $b): string
     $by = $y + 17;
     $pdf->text($L, $by, $inv['bill_name'], 11, true);
     $by += 15;
-    foreach (array_filter([$inv['bill_company'], $inv['bill_email'], $inv['bill_phone']]) as $t) { $pdf->text($L, $by, $t, 10); $by += 14; }
+    foreach (array_filter([$inv['bill_company'], !empty($inv['bill_ein']) ? 'EIN ' . $inv['bill_ein'] : '', $inv['bill_email'], $inv['bill_phone']]) as $t) { $pdf->text($L, $by, $t, 10); $by += 14; }
     foreach ($pdf->wrap((string) $inv['bill_address'], 230, 10) as $t) { $pdf->text($L, $by, $t, 10); $by += 14; }
 
     $dx = 340;
@@ -301,8 +330,10 @@ function invoice_pdf(array $inv, array $b): string
     if ($state === 'paid') $details['Paid'] = local_day_of($inv['paid_at'] ?: $inv['updated_at']);
     else $details['Due'] = short_day($inv['due_on']);
     $details += [
+        'Terms' => ($inv['terms'] ?? '') === 'net30' ? 'Net 30' : (is_deposit($b) ? 'Deposit, rest before delivery' : 'Net ' . max(1, (int) ((strtotime($inv['due_on']) - strtotime($inv['issued_on'])) / 86400))),
         'Booking' => $b['ref'],
     ];
+    if (!empty($inv['po_number'])) $details['PO number'] = $inv['po_number'];
     $dy = $y;
     foreach ($details as $label => $value) {
         $pdf->text($dx, $dy, $label, 9, false, $grey);
@@ -383,7 +414,8 @@ function invoice_pdf(array $inv, array $b): string
     // How to pay
     if ($state === 'open' || $state === 'overdue') {
         $how = [];
-        if (stripe_on()) $how[] = 'Pay online by card: ' . booking_link($b);
+        $pay = pay_options();
+        if ($pay['card'] || $pay['ach'] || $pay['paypal']) $how[] = 'Pay online' . pay_online_words($pay) . ': ' . booking_link($b);
         $note = trim((string) setting('pay_instructions', ''));
         if ($note !== '') $how[] = $note;
         if (!$how) $how[] = 'To pay, contact us at ' . setting('email') . ' or ' . setting('phone') . '.';
