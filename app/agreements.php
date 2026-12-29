@@ -155,11 +155,12 @@ function agreement_facts(array $b): array
 }
 
 /* Who signs, for an order that isn't signed yet: the customer, with a signature once there
-   is one, and the business as it will sign, with today's date. Nobody while the price isn't
-   final, or before we know who, where and when: the business's signature is for real orders. */
+   is one, and the business as it will sign, with today's date. Also while a part of the
+   price still has to be confirmed: the customer signs after that. Nobody before we know
+   who, where and when: the business's signature is for real orders. */
 function agreement_sides(array $b, ?array $sig = null): array
 {
-    if ((int) $b['total_cents'] <= 0 || trim((string) $b['name']) === '' || ($b['street'] ?? '') === '' || !$b['day'] || !$b['start_time']) return [];
+    if ($b['total_cents'] !== null && (int) $b['total_cents'] <= 0 || trim((string) $b['name']) === '' || ($b['street'] ?? '') === '' || !$b['day'] || !$b['start_time']) return [];
     $today = now_local()->format('m/d/Y');
     return [
         'business' => agreement_problem() === '' && auto_on('agreement_sign') ? ['name' => trim((string) setting('signer_name')), 'title' => trim((string) setting('signer_title')), 'png' => (string) company_signature(), 'date' => $today] : null,
