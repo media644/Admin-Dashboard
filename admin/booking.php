@@ -230,6 +230,7 @@ $events = rows('SELECT * FROM events WHERE booking_id = ? ORDER BY id DESC', [$i
 $agreement = agreement_of($b);
 [$agreed, , $agreement_say] = agreement_state($b, $agreement);
 $agreement_changed = $agreement && in_array($agreement['status'], ['client_signed', 'signed'], true) ? agreement_changes($b, $agreement) : '';
+$signed_open = $agreement && (json_decode((string) $agreement['facts'], true)['amount'] ?? '') === AMOUNT_OPEN; // signed while part of the price was still to confirm
 $agreements_before = rows("SELECT id, signed_at FROM agreements WHERE booking_id = ? AND status = 'signed' AND id <> ? ORDER BY id DESC", [$id, (int) ($agreement['id'] ?? 0)]);
 $can_deliver = in_array($b['status'], ['confirmed', 'completed'], true);
 $runs = rows("SELECT r.*, e.status AS mail_status, e.recipient, e.kind AS mail_kind FROM automation_runs r LEFT JOIN email_log e ON e.id = r.email_id WHERE r.booking_id = ? ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, CASE WHEN r.status = 'pending' THEN r.due_at ELSE '' END, r.finished_at DESC, r.id DESC LIMIT 120", [$id]);
@@ -403,7 +404,7 @@ admin_head($b['ref'], 'bookings');
       <?php endif; ?>
       <?php if ($agreement['signed_at']): ?><div><dt>You</dt><dd><?= h($agreement['signer_name'] . ', ' . $agreement['signer_title']) ?><br><span class="muted"><?= h(local_stamp($agreement['signed_at'])) ?></span></dd></div><?php endif; ?>
     </dl>
-    <?php if ($agreement['status'] === 'signed' && $agreement_changed !== '' && $b['status'] !== 'cancelled'): ?><p class="flash flash-info">Since it was signed, <?= h($agreement_changed) ?> changed on the order. Ask for a new signature if the agreement has to show that.</p><?php endif; ?>
+    <?php if ($agreement['status'] === 'signed' && $agreement_changed !== '' && $b['status'] !== 'cancelled'): ?><p class="flash flash-info"><?php if ($agreement_changed === 'the amount' && $signed_open): ?>It was signed before the price was final, so it says "To be confirmed". Ask for a new signature to have the final price in it.<?php else: ?>Since it was signed, <?= h($agreement_changed) ?> changed on the order. Ask for a new signature if the agreement has to show that.<?php endif; ?></p><?php endif; ?>
     <?php endif; ?>
     <div class="btn-row">
       <?php if ($sign ?? null): ?><a class="btn" href="agreement.php?id=<?= (int) $agreement['id'] ?>&amp;view=1" target="_blank" rel="noopener"><?= $agreed === 'signed' ? 'Open the signed copy' : 'Open it' ?></a>
