@@ -11,7 +11,7 @@ $paid = (int) (row('SELECT SUM(amount_cents) AS s FROM payments WHERE created_at
 $whole = fn(int $cents) => '$' . number_format((int) round($cents / 100)); // whole dollars fit the tiles
 $stats = [
     ['Orders waiting for you', $n('SELECT COUNT(*) AS n FROM bookings WHERE ' . NEEDS_OWNER), 'orders.php?show=you'],
-    ['Upcoming shoots', $n("SELECT COUNT(*) AS n FROM bookings WHERE day >= ? AND status = 'confirmed'", [$today]), 'bookings.php'],
+    ['Upcoming shoots', $n("SELECT COUNT(*) AS n FROM bookings WHERE day >= ? AND status IN ('pending', 'confirmed')", [$today]), 'bookings.php'],
     ['New messages', $n("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'"), 'inquiries.php'],
     ['Agreements to sign', $n("SELECT COUNT(*) AS n FROM agreements a JOIN bookings b ON b.id = a.booking_id WHERE a.status = 'sent' AND b.status IN ('pending', 'confirmed')"), 'orders.php?show=sign'],
     ['Still owed on invoices', $whole($owed), 'invoices.php?show=owed'],
@@ -21,16 +21,19 @@ $upcoming = rows("SELECT * FROM bookings WHERE day >= ? AND status IN ('pending'
 $recent = rows('SELECT * FROM bookings ORDER BY id DESC LIMIT 8');
 $news = rows('SELECT * FROM alerts WHERE read_at IS NULL ORDER BY id DESC LIMIT 6');
 
+// a login named after the business has no first name to greet
+$hello = $me['name'] && strcasecmp(first_name($me['name']), first_name(setting('business_name', ''))) !== 0 ? ', ' . first_name($me['name']) : '';
+
 admin_head('Overview', 'index');
 ?>
 <div class="page-head">
-  <h1>Hello<?= $me['name'] ? ', ' . h(first_name($me['name'])) : '' ?></h1>
+  <h1>Hello<?= h($hello) ?></h1>
   <p class="muted"><?= h(now_local()->format('l, F j')) ?></p>
 </div>
 <?php if (!stripe_on()): ?>
   <div class="card notice">
     <h2>Online payment is off</h2>
-    <p>Card and bank payments start working once the Stripe keys are added. Until then customers can still order: their invoice is made and emailed by itself, and you record payments on the order.</p>
+    <p>Card and bank payments start working once the Stripe keys are added. Until then customers can still order. Contact them to take the payment, then record it on the order.</p>
     <a class="text-link" href="settings.php">Open settings</a>
   </div>
 <?php endif; ?>

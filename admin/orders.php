@@ -55,7 +55,7 @@ admin_head('Orders', 'orders');
         <td><?= h($b['name']) ?><br><span class="muted"><?= h($b['company'] ?: $b['email']) ?></span></td>
         <td><?= h($b['service_name']) ?><br><span class="muted"><?= h($b['package_name'] ?? '') ?></span></td>
         <td class="num"><?= $b['total_cents'] === null ? '<strong>Set the price</strong>' : h(money((int) $b['total_cents'], true)) ?></td>
-        <td><?= ($b['terms_status'] ?? '') === 'requested' ? '<span class="badge badge-new">Asks for Net 30</span>' : badge($b['payment_status']) ?><br><span class="muted"><?= h(pay_way_label($b['payment_method'])) ?><?= is_deposit($b) ? ', deposit' : '' ?></span></td>
+        <td><?= ($b['terms_status'] ?? '') === 'requested' ? '<span class="badge badge-new">Asks for Net 30</span>' : badge($b['payment_status']) ?><br><span class="muted"><?= h(pay_way_of($b)) ?><?= is_deposit($b) ? ', deposit' : '' ?></span></td>
         <td><?= isset($signing[(int) $b['id']]) ? agreement_badge($b, $signing[(int) $b['id']]) : ($b['status'] === 'cancelled' ? '' : badge('agreement-none', 'Not signed')) ?></td>
         <td><?= stage_badge($b) ?></td>
       </tr>

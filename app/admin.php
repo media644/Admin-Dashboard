@@ -153,7 +153,7 @@ function admin_head(string $title, string $nav = ''): void
     if ($me) { sync_overdue(); release_stale_holds(); run_due_jobs_later(); }
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' | Admin</title>'
-        . '<link rel="icon" href="img/favicon.png"><link rel="stylesheet" href="admin.css?v=9">' . ($title === 'Settings' ? '<script src="sign.js?v=9" defer></script>' : '') . '<script src="admin.js?v=9" defer></script></head><body' . ($me ? ' class="app"' : '') . '>';
+        . '<link rel="icon" href="img/favicon.png"><link rel="stylesheet" href="admin.css?v=10">' . ($title === 'Settings' ? '<script src="sign.js?v=10" defer></script>' : '') . '<script src="admin.js?v=10" defer></script></head><body' . ($me ? ' class="app"' : '') . '>';
     if ($me) {
         $counts = menu_counts();
         $waiting = array_sum(array_column($counts, 0));
