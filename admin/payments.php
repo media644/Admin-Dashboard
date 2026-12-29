@@ -37,7 +37,7 @@ admin_head('Payments', 'payments');
       <tr>
         <td><a href="booking.php?id=<?= (int) $b['id'] ?>#invoice"><?= h($b['ref']) ?></a></td>
         <td><?= h($b['name']) ?></td>
-        <td><?= h(pay_way_label($b['payment_method'])) ?></td>
+        <td><?= h(pay_way_of($b)) ?></td>
         <td><?= badge($b['payment_status']) ?></td>
         <td><?= h($next[$b['payment_status']]) ?></td>
         <td class="num"><?= h(money($inv ? invoice_balance($inv) : (int) $b['total_cents'], true)) ?></td>

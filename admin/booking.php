@@ -140,7 +140,7 @@ if (is_post()) {
                 ['Changed by' => $who, 'Invoice' => $inv['number'], 'Total' => money((int) $inv['total_cents'], true), 'Due' => short_day($inv['due_on'])]);
             flash($inv['status'] === 'paid'
                 ? 'Invoice ' . $inv['number'] . ' made. It\'s already paid in full, so it wasn\'t emailed.'
-                : ($sent ? 'Invoice ' . $inv['number'] . ' made and emailed to ' . $b['email'] . '.' : 'Invoice ' . $inv['number'] . ' made, but the email didn\'t send. Check the email settings, then use "Email it again".'),
+                : ($sent ? 'Invoice ' . $inv['number'] . ' made and emailed to ' . $b['email'] . '.' : 'Invoice ' . $inv['number'] . ' made, but the email didn\'t send. Check the email settings, then use "Email the invoice".'),
                 $sent || $inv['status'] === 'paid' ? 'ok' : 'error');
         } elseif ($action === 'resend' || $action === 'remind') {
             $inv = current_invoice($b);
@@ -183,7 +183,7 @@ if (is_post()) {
             [$nb, $inv, $sent] = decide_net30($b, $yes, $who);
             notify_booking_alert('admin_invoice', 'net30:' . $id, $nb, 'Net 30 ' . ($yes ? 'approved' : 'declined') . ': ' . $nb['ref'] . ', ' . $nb['name'], 'Net 30 was ' . ($yes ? 'approved' : 'declined') . ' for ' . $nb['ref'],
                 [h($who) . ($yes ? ' approved' : ' declined') . ' it in the dashboard.'], ['Changed by' => $who, 'Invoice' => $inv['number'] . ', due ' . short_day($inv['due_on'])]);
-            flash(($yes ? 'Net 30 approved. ' : 'Net 30 declined. ') . 'Invoice ' . $inv['number'] . ', due ' . short_day($inv['due_on']) . ($sent ? ', was emailed to ' . $b['email'] . '.' : ' was made, but the email didn\'t send. Check the email settings, then use "Email it again".'), $sent ? 'ok' : 'error');
+            flash(($yes ? 'Net 30 approved. ' : 'Net 30 declined. ') . 'Invoice ' . $inv['number'] . ', due ' . short_day($inv['due_on']) . ($sent ? ', was emailed to ' . $b['email'] . '.' : ' was made, but the email didn\'t send. Check the email settings, then use "Email the invoice".'), $sent ? 'ok' : 'error');
         } elseif ($action === 'agreement') {
             $refs = ['booking' => $b, 'trigger' => 'You asked for it on the order'];
             $ok = auto_now('agreement_send', 'by_hand:' . $id . ':' . gmdate('YmdHi'), $refs, fn() => agreement_ask($b, $who), true);
@@ -241,7 +241,7 @@ admin_head($b['ref'], 'bookings');
 <p class="crumbs"><a class="text-link" href="orders.php">Orders</a> <a class="text-link" href="bookings.php">Bookings</a></p>
 <div class="page-head">
   <h1><?= h($b['ref']) ?> <?= stage_badge($b) ?></h1>
-  <p class="muted">Ordered <?= h(local_stamp($b['created_at'])) ?>, <?= $b['payment_method'] === 'paylater' ? 'with Book now, pay later' : 'paying by ' . h(lcfirst(pay_way_label($b['payment_method']))) ?><?= is_deposit($b) ? ', deposit first' : '' ?></p>
+  <p class="muted">Ordered <?= h(local_stamp($b['created_at'])) ?>, <?= $b['payment_method'] === 'paylater' ? 'with Book now, pay later' : (pay_to_arrange($b) ? 'contact them to take the payment' : 'paying by ' . h(lcfirst(pay_way_label($b['payment_method'])))) ?><?= is_deposit($b) ? ', deposit first' : '' ?></p>
 </div>
 
 <?php if ($asks_net30): ?>
@@ -311,7 +311,7 @@ admin_head($b['ref'], 'bookings');
 <section class="card" id="invoice">
   <div class="card-head"><h2>Invoice and payments</h2><span><?= badge($b['payment_status']) ?></span></div>
   <dl class="facts">
-    <div><dt>Paying by</dt><dd><?= h(pay_way_label($b['payment_method'])) ?><?= ['requested' => ', asks for Net 30', 'approved' => ', Net 30 approved', 'declined' => ', Net 30 declined'][$b['terms_status'] ?? ''] ?? '' ?></dd></div>
+    <div><dt>Paying by</dt><dd><?= h(pay_way_of($b)) ?><?= ['requested' => ', asks for Net 30', 'approved' => ', Net 30 approved', 'declined' => ', Net 30 declined'][$b['terms_status'] ?? ''] ?? '' ?></dd></div>
     <?php if (is_deposit($b)): ?><div><dt>Deposit</dt><dd><?= h(money((int) $b['deposit_cents'], true)) ?>, <?= paid_so_far($b) >= (int) $b['deposit_cents'] ? 'paid' : 'not paid yet' ?>. Not refundable.</dd></div><?php endif; ?>
     <?php if ($b['total_cents'] === null && $b['pay_wish']): ?><div><dt>Would like to pay by</dt><dd><?= h(ucfirst(WISH_WAYS[$b['pay_wish']] ?? '')) ?>, once the price is final. The invoice email has the link.</dd></div><?php endif; ?>
     <?php if ($b['bill_email']): ?><div><dt>Billing email</dt><dd><?= h($b['bill_email']) ?></dd></div><?php endif; ?>
@@ -338,7 +338,7 @@ admin_head($b['ref'], 'bookings');
       <a class="btn btn-line" href="invoice.php?id=<?= (int) $inv['id'] ?>&amp;download=1">Download PDF</a>
       <?php if ($owed > 0): ?>
         <button class="btn btn-line" type="button" data-copy="<?= h(booking_link($b)) ?>">Copy the payment link</button>
-        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="resend"><button class="btn btn-line" type="submit" data-confirm="Email invoice <?= h($inv['number']) ?> to <?= h($b['email']) ?> again?">Email it again</button></form>
+        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="resend"><button class="btn btn-line" type="submit" data-confirm="Email invoice <?= h($inv['number']) ?> to <?= h($b['email']) ?><?= $inv['sent_at'] ? ' again' : '' ?>?"><?= $inv['sent_at'] ? 'Email it again' : 'Email the invoice' ?></button></form>
         <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="remind"><button class="btn btn-line" type="submit" data-confirm="Email a payment reminder to <?= h($b['email']) ?>?">Send a reminder</button></form>
       <?php endif; ?>
       <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="invoice"><button class="btn btn-line" type="submit" <?= $b['total_cents'] === null ? 'disabled' : '' ?> data-confirm="Replace <?= h($inv['number']) ?> with a new invoice for <?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'], true)) ?> and email it to <?= h($b['email']) ?>?">Send a new invoice</button></form>

@@ -142,7 +142,7 @@ admin_head('Settings', 'settings');
 
 <section class="card" id="business">
   <h2>Business details</h2>
-  <form method="post" class="grid-form">
+  <form method="post" class="grid-form is-wide">
     <?= csrf_field() ?><input type="hidden" name="action" value="business">
     <?= input('business_name', setting('business_name'), 'Business name', ['required' => true]) ?>
     <?= input('phone', setting('phone'), 'Phone') ?>
