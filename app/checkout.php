@@ -33,6 +33,17 @@ const HOLD_SECONDS = 40 * 60;
 
 function pay_way_label(string $way): string { return PAY_WAYS[$way] ?? ucfirst($way); }
 
+/* Was this order placed without a way to pay, because none works on the website yet? Then
+   the business contacts the customer. Orders from before the agreement step chose Invoice. */
+function pay_to_arrange(array $b): bool
+{
+    return $b['payment_method'] === 'invoice' && in_array($b['payment_status'], ['unpaid', 'pending', 'overdue'], true)
+        && ($b['terms_status'] ?? '') === '' && $b['created_at'] >= (string) setting('sign_since', '9');
+}
+
+/* How an order is paid, for the business. */
+function pay_way_of(array $b): string { return pay_to_arrange($b) ? 'Contact them for payment' : pay_way_label($b['payment_method']); }
+
 /* ---------- what is on ---------- */
 function deposit_percent(): int { return max(0, min(90, (int) setting('deposit_percent', '0'))); }
 

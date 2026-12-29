@@ -468,7 +468,7 @@ function create_booking(array $in): array
     });
 
     $b = booking_by_id($id);
-    log_event($id, 'created', 'Ordered online, ' . ($b['total_cents'] === null ? 'price to confirm' . ($wish ? ', would like to pay by ' . WISH_WAYS[$wish] : '') : 'paying by ' . lcfirst(pay_way_label($method)) . ($plan === 'deposit' ? ', ' . deposit_percent() . '% deposit' : '') . ($net30 ? ', asked for Net 30' : '')) . '.');
+    log_event($id, 'created', 'Ordered online, ' . ($b['total_cents'] === null ? 'price to confirm' . ($wish ? ', would like to pay by ' . WISH_WAYS[$wish] : '') : (pay_to_arrange($b) ? 'contact them to take the payment' : 'paying by ' . lcfirst(pay_way_label($method))) . ($plan === 'deposit' ? ', ' . deposit_percent() . '% deposit' : '') . ($net30 ? ', asked for Net 30' : '')) . '.');
     log_event($id, 'policies', $name . ' ticked "I have read and agree to the website policies" and "I have read and agree to the payment policies".');
     if ($tax && $tax['cents'] === null) log_event($id, 'attention', 'Sales tax couldn\'t be worked out for this order, so none was added.');
     $b = contact_for_booking($b);
@@ -836,7 +836,7 @@ function booking_rows(array $b, bool $for_business = false): array
 function payment_label(array $b): string
 {
     $terms = ['requested' => ', Net 30 asked for', 'approved' => ', Net 30'][$b['terms_status'] ?? ''] ?? '';
-    return pay_way_label($b['payment_method']) . $terms . ', ' . strtolower(pay_label($b['payment_status']));
+    return pay_way_of($b) . $terms . ', ' . strtolower(pay_label($b['payment_status']));
 }
 
 function booking_link(array $b): string
@@ -954,8 +954,11 @@ function notify_booking(array $b, ?array $inv = null): int
     $state = booking_state($b);
     $owed = $inv && invoice_balance($inv) > 0;
     $way = pay_way_label($b['payment_method']);
+    // the invoice went with the customer's email, so only say it arrived when that email did
+    $number = $inv ? 'Invoice ' . h($inv['number']) : '';
+    $mailed = $sent ? ' was emailed to them' : ' is made, but the email to them didn\'t send';
     $how = ['quote' => 'price to confirm', 'net30' => 'asks for Net 30', 'paid' => 'paid', 'deposit' => 'deposit paid', 'processing' => 'bank payment on its way',
-        'transfer' => 'waiting for a transfer', 'invoice' => 'invoice sent', 'later' => 'book now, pay later', 'unpaid' => 'contact them to take the payment'][$state];
+        'transfer' => 'waiting for a transfer', 'invoice' => $sent ? 'invoice sent' : 'invoice made', 'later' => 'book now, pay later', 'unpaid' => 'contact them to take the payment'][$state];
     $say = [
         'quote' => 'Part of the price needs confirming: set it on the order, then send the invoice.' . ($b['payment_method'] === 'paylater' ? ' They chose Book now, pay later.' : '')
             . ($b['pay_wish'] ? ' They would like to pay by ' . (WISH_WAYS[$b['pay_wish']] ?? 'card') . '.' : ''),
@@ -964,9 +967,9 @@ function notify_booking(array $b, ?array $inv = null): int
         'deposit' => 'They paid the deposit (' . h($way) . '). ' . ($inv ? h(money(invoice_balance($inv), true)) . ' is due before you deliver the media.' : ''),
         'processing' => 'They paid from their bank account. It can take up to 4 business days to arrive, so don\'t deliver the media until it\'s marked paid.',
         'transfer' => 'They\'ll send a bank or wire transfer. The time is held until it arrives.',
-        'invoice' => 'They pay by invoice' . ($inv ? ', and invoice ' . h($inv['number']) . ' was emailed to them.' : '.'),
-        'later' => 'They chose Book now, pay later' . ($inv ? '. Invoice ' . h($inv['number']) . ' was emailed to them and is due by ' . h(short_day($inv['due_on'])) . '.' : '.') . ' The booking is confirmed.',
-        'unpaid' => 'Online payment isn\'t connected yet, so contact them to take the payment, then record it on the order: that confirms the booking.' . ($inv ? ' Invoice ' . h($inv['number']) . ' was emailed to them.' : ''),
+        'invoice' => 'They pay by invoice.' . ($inv ? ' ' . $number . $mailed . '.' : ''),
+        'later' => 'They chose Book now, pay later' . ($inv ? '. ' . $number . $mailed . '. It\'s due by ' . h(short_day($inv['due_on'])) . '.' : '.') . ' The booking is confirmed.',
+        'unpaid' => 'Online payment isn\'t connected yet, so contact them to take the payment, then record it on the order: that confirms the booking.' . ($inv ? ' ' . $number . $mailed . '.' : ''),
     ][$state];
     $istate = $inv ? invoice_state($inv) : '';
     $extra = $inv ? ['Invoice' => $inv['number'] . ', ' . ($owed && $istate === 'open' ? 'due ' . short_day($inv['due_on'])
