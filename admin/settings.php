@@ -12,8 +12,6 @@ const PAY_SWITCHES = [
     'allow_ach' => 'Bank account (ACH), paid online',
     'allow_transfer' => 'Bank or wire transfer, sent by the customer',
     'allow_paylater' => 'Book now, pay later, for residential real estate only',
-    'allow_invoice' => 'Invoice',
-    'allow_net30' => 'Customers can ask for Net 30 (you approve each one)',
     'stripe_tax' => 'Add sales tax with Stripe Tax',
 ];
 
@@ -35,8 +33,8 @@ if (is_post()) {
             flash('Business details saved.');
         } elseif ($action === 'payments') {
             $names = PAY_SWITCHES + ['paylater_days' => 'Days to pay with Book now, pay later', 'deposit_percent' => 'Deposit (percent)', 'transfer_via' => 'Transfers go to', 'transfer_days' => 'Wait for a transfer (business days)', 'bank_details' => 'Your bank details',
-                'stripe_tax_code' => 'Stripe tax code', 'invoice_days' => 'Invoice due after (days)', 'invoice_prefix' => 'Invoice numbers start with', 'pay_instructions' => 'Other ways to pay an invoice', 'invoice_address' => 'Address on invoices'];
-            $defaults = PAY_DEFAULTS + CRM_DEFAULTS + ['allow_invoice' => '0', 'invoice_days' => '7', 'invoice_prefix' => 'INV', 'transfer_via' => 'stripe']; // what the form shows when never saved
+                'stripe_tax_code' => 'Stripe tax code', 'invoice_prefix' => 'Invoice numbers start with', 'pay_instructions' => 'Other ways to pay an invoice', 'invoice_address' => 'Address on invoices'];
+            $defaults = PAY_DEFAULTS + CRM_DEFAULTS + ['invoice_prefix' => 'INV', 'transfer_via' => 'stripe']; // what the form shows when never saved
             $before = [];
             foreach ($names as $k => $label) $before[$k] = setting($k, $defaults[$k] ?? '');
             $code = trim((string) ($_POST['stripe_tax_code'] ?? ''));
@@ -48,7 +46,6 @@ if (is_post()) {
             save_setting('transfer_days', (string) max(1, min(30, (int) ($_POST['transfer_days'] ?? 5))));
             save_setting('bank_details', clean($_POST['bank_details'] ?? '', 800));
             save_setting('stripe_tax_code', $code);
-            save_setting('invoice_days', (string) max(1, min(90, (int) ($_POST['invoice_days'] ?? 7))));
             $prefix = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($_POST['invoice_prefix'] ?? '')));
             save_setting('invoice_prefix', substr($prefix, 0, 8) ?: 'INV');
             save_setting('pay_instructions', clean($_POST['pay_instructions'] ?? '', 800));
@@ -60,33 +57,28 @@ if (is_post()) {
             if ($what) notify_admin_change('admin_account', 'Payment settings changed', 'Payment settings changed', admin_who($me), $what, 'settings.php');
             flash('Payment settings saved.');
         } elseif ($action === 'agreements') {
-            $names = ['signer_name' => 'Who signs for you', 'signer_title' => 'Their title', 'signer_email' => 'Their email', 'signwell_live' => 'Legally binding agreements'];
+            $names = ['signer_name' => 'Who signs for you', 'signer_title' => 'Their title'];
             $before = [];
             foreach ($names as $k => $label) $before[$k] = setting($k);
-            $email = strtolower(clean_line($_POST['signer_email'] ?? '', 190));
             $name = clean_line($_POST['signer_name'] ?? '', 160);
-            if (($name !== '' || $email !== '') && ($name === '' || !valid_email($email))) throw new InvalidArgumentException('Enter the full name and a valid email address of the person who signs.');
-            $live = !empty($_POST['signwell_live']);
-            if ($live && ($name === '' || !signwell_on())) throw new InvalidArgumentException('Connect SignWell and say who signs before you turn on legally binding agreements.');
+            $title = clean_line($_POST['signer_title'] ?? '', 120);
+            if ($name === '' || $title === '') throw new InvalidArgumentException('Enter the full name and the title of the person who signs.');
+            $new = (string) ($_POST['signature'] ?? '');
+            $png = $new !== '' ? signature_read($new) : null;
+            if ($png === null && company_signature() === null) throw new InvalidArgumentException('Draw the signature, or choose a picture of it.');
             save_setting('signer_name', $name);
-            save_setting('signer_title', clean_line($_POST['signer_title'] ?? '', 120));
-            save_setting('signer_email', $email);
-            save_setting('signwell_live', $live ? '1' : '0');
+            save_setting('signer_title', $title);
+            if ($png !== null) save_company_signature($png);
             $after = [];
             foreach ($names as $k => $label) $after[$k] = setting_now($k);
-            agreements_release(); // the ones that waited for this go out now
-            if ($what = change_lines($before, $after, $names)) notify_admin_change('admin_account', 'Agreement settings changed', 'Agreement settings changed', admin_who($me), $what, 'settings.php#agreements');
-            flash('Agreement settings saved.');
-        } elseif ($action === 'signwell') {
-            if (!signwell_on()) throw new InvalidArgumentException('Add the SignWell key first.');
-            try {
-                signwell_connect();
-            } catch (Throwable $e) {
-                throw new InvalidArgumentException($e->getMessage());
-            }
-            agreements_release();
-            notify_admin_change('admin_account', 'SignWell connected', 'SignWell was connected', admin_who($me), ['SignWell now reports signed agreements by itself.'], 'settings.php#agreements');
-            flash('SignWell is connected and reports each signature by itself.');
+            agreements_release(); // the ones that waited for this are signed now
+            $what = array_merge(change_lines($before, $after, $names), $png !== null ? ['The signature on your agreements was changed'] : []);
+            if ($what) notify_admin_change('admin_account', 'Agreement settings changed', 'Agreement settings changed', admin_who($me), $what, 'settings.php#agreements');
+            flash('Saved. New agreements get this name, title and signature.');
+        } elseif ($action === 'signature_remove') {
+            save_company_signature(null);
+            notify_admin_change('admin_account', 'Signature removed', 'The signature on your agreements was removed', admin_who($me), ['Agreements wait for a new signature before they are finished.'], 'settings.php#agreements');
+            flash('The signature is removed. Agreements wait until you add a new one.');
         } elseif ($action === 'wallets') {
             // Apple Pay and Google Pay only show on websites registered with Stripe
             $host = (string) parse_url(site_url(''), PHP_URL_HOST);
@@ -169,13 +161,12 @@ admin_head('Settings', 'settings');
     <fieldset class="field switches"><legend>Ways to pay</legend>
       <?php foreach (PAY_SWITCHES as $k => $label):
         $ready = ['allow_card' => stripe_on(), 'allow_scan' => stripe_on(), 'allow_wallets' => stripe_on() && stripe_publishable_key() !== '', 'allow_paypal' => paypal_on(), 'allow_ach' => stripe_on(), 'allow_transfer' => stripe_on() || (bool) own_bank_rows(), 'stripe_tax' => stripe_on()][$k] ?? true; ?>
-        <div class="switch"><?= checkbox($k, setting($k, PAY_DEFAULTS[$k] ?? CRM_DEFAULTS[$k] ?? ($k === 'allow_invoice' ? '0' : '1')) === '1', $label) ?><?php if (!$ready): ?><span class="muted"><?= $k === 'allow_paypal' ? 'Needs PayPal\'s keys' : ($k === 'allow_transfer' ? 'Needs Stripe or your bank details below' : 'Needs the Stripe keys') ?></span><?php endif; ?></div>
+        <div class="switch"><?= checkbox($k, setting($k, PAY_DEFAULTS[$k] ?? CRM_DEFAULTS[$k] ?? '1') === '1', $label) ?><?php if (!$ready): ?><span class="muted"><?= $k === 'allow_paypal' ? 'Needs PayPal\'s keys' : ($k === 'allow_transfer' ? 'Needs Stripe or your bank details below' : 'Needs the Stripe keys') ?></span><?php endif; ?></div>
       <?php endforeach; ?>
     </fieldset>
     <div class="grid-form">
-      <?= input('paylater_days', paylater_days(), 'Days to pay with Book now, pay later', ['type' => 'number', 'min' => '1', 'max' => '90', 'hint' => 'The invoice goes out with the booking and is due after this many days.']) ?>
+      <?= input('paylater_days', paylater_days(), 'Days to pay with Book now, pay later', ['type' => 'number', 'min' => '1', 'max' => '90', 'hint' => 'Only for residential real estate. The invoice goes out with the booking and is due after this many days. Every other payment is due at booking.']) ?>
       <?= input('deposit_percent', deposit_percent(), 'Deposit (percent)', ['type' => 'number', 'min' => '0', 'max' => '90', 'hint' => 'Customers can pay this first and the rest before delivery. It isn\'t refundable, and the checkout says so. 0 turns deposits off.']) ?>
-      <?= input('invoice_days', setting('invoice_days', '7'), 'Invoices are due after (days)', ['type' => 'number', 'min' => '1', 'max' => '90']) ?>
       <?= input('invoice_prefix', setting('invoice_prefix', 'INV'), 'Invoice numbers start with', ['maxlength' => '8', 'hint' => 'INV makes INV-2026-0001. Numbers count up by themselves.']) ?>
       <?= select('transfer_via', setting('transfer_via', 'stripe'), 'Bank transfers go to', ['stripe' => 'Stripe, which matches them by itself', 'own' => 'Your own bank account']) ?>
       <?= input('transfer_days', transfer_days(), 'Wait for a transfer (business days)', ['type' => 'number', 'min' => '1', 'max' => '30']) ?>
@@ -190,18 +181,26 @@ admin_head('Settings', 'settings');
 
 <section class="card" id="agreements">
   <h2>Agreements</h2>
-  <p>Each paid order gets the Media Services Agreement to sign, filled in with its details. The customer signs first, then you. SignWell emails you both, and the signed copy is saved with the order.</p>
-  <form method="post">
-    <?= csrf_field() ?><input type="hidden" name="action" value="agreements">
+  <p>Customers read and sign the Media Services Agreement on the order page before they pay. This name, title and signature are on it, with the date of the order. Once the booking is confirmed, you both get the signed PDF by email.</p>
+  <?php $mine = company_signature(); $missing = agreement_problem(); ?>
+  <?php if ($missing !== ''): ?><p class="flash flash-error"><?= h($missing) ?> Until then agreements wait with only the customer's signature.</p><?php endif; ?>
+  <form method="post" data-sign-form>
+    <?= csrf_field() ?><input type="hidden" name="action" value="agreements"><input type="hidden" name="signature" value="">
     <div class="grid-form">
-      <?= input('signer_name', setting('signer_name'), 'Who signs for you', ['placeholder' => 'Full name', 'maxlength' => '160']) ?>
-      <?= input('signer_title', setting('signer_title'), 'Their title', ['placeholder' => 'Owner', 'maxlength' => '120']) ?>
-      <?= input('signer_email', setting('signer_email'), 'Their email', ['type' => 'email', 'maxlength' => '190', 'hint' => 'SignWell sends each agreement here once the customer has signed.']) ?>
+      <?= input('signer_name', setting('signer_name'), 'Who signs for you', ['required' => true, 'placeholder' => 'Full name', 'maxlength' => '160']) ?>
+      <?= input('signer_title', setting('signer_title'), 'Their title', ['required' => true, 'placeholder' => 'Owner', 'maxlength' => '120']) ?>
     </div>
-    <div class="switches"><div class="switch"><?= checkbox('signwell_live', !signwell_test(), 'Send legally binding agreements') ?><?php if (signwell_test()): ?><span class="muted">Off: agreements go out as free test documents that are not legally binding</span><?php endif; ?></div></div>
+    <?php if ($mine): ?>
+    <div class="field"><span class="field-name">Signature now</span>
+      <img class="signature" src="<?= h(signature_src($mine)) ?>" alt="The signature on your agreements"></div>
+    <?php endif; ?>
+    <div class="field"><span class="field-name"><?= $mine ? 'Replace it' : 'Signature' ?></span>
+      <div class="sign" data-sign-pad></div>
+      <p class="hint">Only use the signature of the person named above, with their permission. It's kept privately: a customer sees it on their own agreement, once they've filled in their order.</p></div>
     <button class="btn" type="submit">Save agreement settings</button>
   </form>
-  <p class="hint">The document itself is under <a href="documents.php?use=agreement">Documents</a>. When it's sent is under <a href="automations.php?view=timing">Automations, Timing</a>.</p>
+  <?php if ($mine): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="signature_remove"><button class="linkish" type="submit" data-confirm="Remove the signature? Agreements wait until you add a new one.">Remove the signature</button></form><?php endif; ?>
+  <p class="hint">The document itself is under <a href="documents.php?use=agreement">Documents</a>.</p>
 </section>
 
 <section class="card" id="connections">
@@ -224,12 +223,6 @@ admin_head('Settings', 'settings');
       <?php if (!paypal_on()): ?><?= $on(false, '', 'Not connected') ?>Needs the company's own PayPal business account: Stripe can't take PayPal for businesses in the United States. Add PAYPAL_CLIENT_ID and PAYPAL_SECRET.
       <?php else: ?><?= $on(true, paypal_live() ? 'Live' : 'Sandbox (test)', '') ?><?= cfg('PAYPAL_WEBHOOK_ID', '') ? 'Webhook set.' : 'Add a webhook for <code>' . h(app_url('api/paypal-webhook.php')) . '</code> and put its id in PAYPAL_WEBHOOK_ID.' ?>
       <details><summary>Events to choose</summary><p class="codes"><?php foreach (PAYPAL_EVENTS as $e): ?><code><?= h($e) ?></code> <?php endforeach; ?></p></details><?php endif; ?>
-    </dd></div>
-    <div><dt>SignWell</dt><dd>
-      <?php $hook = signwell_hook_id() !== ''; ?>
-      <?php if (!signwell_on()): ?><?= $on(false, '', 'Not connected') ?>Signs the agreements. Make an account at signwell.com in the company's name and add its API key as SIGNWELL_API_KEY.
-      <?php else: ?><?= $on(true, signwell_test() ? 'Test mode' : 'Live', '') ?><?= $hook ? 'It reports each signature by itself.' : 'One more step: let it report signatures by itself. Until then they\'re checked every half hour.' ?>
-      <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="signwell"><button class="btn btn-line" type="submit"><?= $hook ? 'Check the connection' : 'Finish the connection' ?></button></form><?php endif; ?>
     </dd></div>
     <div><dt>Sales tax</dt><dd>
       <?php if ($tax === null): ?><?= $on(false, '', 'Off') ?><?= stripe_on() ? 'Orders have no sales tax.' : 'Needs the Stripe keys.' ?>

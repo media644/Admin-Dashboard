@@ -185,26 +185,18 @@ if (is_post()) {
                 [h($who) . ($yes ? ' approved' : ' declined') . ' it in the dashboard.'], ['Changed by' => $who, 'Invoice' => $inv['number'] . ', due ' . short_day($inv['due_on'])]);
             flash(($yes ? 'Net 30 approved. ' : 'Net 30 declined. ') . 'Invoice ' . $inv['number'] . ', due ' . short_day($inv['due_on']) . ($sent ? ', was emailed to ' . $b['email'] . '.' : ' was made, but the email didn\'t send. Check the email settings, then use "Email it again".'), $sent ? 'ok' : 'error');
         } elseif ($action === 'agreement') {
-            $refs = ['booking' => $b, 'trigger' => 'You sent it from the order'];
-            try {
-                $a = agreement_send($b, $who);
-            } catch (RuntimeException $e) {
-                run_note('agreement_send', 'by_hand:' . $id . ':' . now_utc(), $refs, 'failed', '', $e->getMessage());
-                throw $e;
-            }
-            run_note('agreement_send', 'agreement:' . (int) $a['id'], $refs, 'successful', 'Sent to ' . $a['client_email'] . ((int) $a['test'] ? ', as a test document' : '') . '.');
-            flash('Agreement sent to ' . $a['client_email'] . ' through SignWell.' . ((int) $a['test'] ? ' It\'s a test document, so it isn\'t legally binding.' : ''));
-        } elseif ($action === 'agreement_check') {
+            $refs = ['booking' => $b, 'trigger' => 'You asked for it on the order'];
+            $ok = auto_now('agreement_send', 'by_hand:' . $id . ':' . gmdate('YmdHi'), $refs, fn() => agreement_ask($b, $who), true);
+            flash($ok ? $b['email'] . ' got a link to read and sign the agreement.' : 'The link is ready on the customer\'s order page, but the email didn\'t send. Check the email settings, then ask again.', $ok ? 'ok' : 'error');
+        } elseif ($action === 'agreement_sign') {
             $a = agreement_of($b);
-            if (!$a) throw new InvalidArgumentException('No agreement was sent yet.');
-            agreement_check($a);
-            flash('Checked with SignWell: ' . lcfirst(agreement_state($b)[1]) . '.');
+            if (!$a) throw new InvalidArgumentException('The customer has to sign first.');
+            agreement_business_signs($b, $a, $who);
+            flash('Your signature was added. The finished agreement is saved here and goes to ' . $b['email'] . '.');
         } elseif ($action === 'agreement_cancel') {
             $a = agreement_of($b);
-            if (!$a || !in_array($a['status'], AGREEMENT_OPEN, true)) throw new InvalidArgumentException('There is no open agreement to take back.');
-            agreement_cancel($a, 'Taken back by ' . $who . '.');
-            $now = agreement_of($b);
-            flash($now['status'] === 'cancelled' ? 'The agreement was taken back. It can\'t be signed any more.' : 'It couldn\'t be taken back: it\'s ' . lcfirst(agreement_state($b)[1]) . '.', $now['status'] === 'cancelled' ? 'ok' : 'error');
+            if (!$a || !agreement_cancel($b, $a, 'Taken back by ' . $who . '.')) throw new InvalidArgumentException('There is no open agreement to take back.');
+            flash('The agreement was taken back. Its link no longer asks for a signature.');
         } elseif ($action === 'deliver') {
             $sent = deliver_booking($b, trim((string) ($_POST['delivery_url'] ?? '')), clean($_POST['delivery_note'] ?? '', 2000), $who, !empty($_POST['deliver_anyway']));
             flash($sent ? 'Delivered. The order is completed and ' . $b['email'] . ' got the download link.'
@@ -221,7 +213,7 @@ if (is_post()) {
         flash('That didn\'t work: ' . $e->getMessage(), 'error');
     }
     crm_sync($id); // its order status, reminders and agreement follow the change
-    redirect($self . (in_array($_POST['action'] ?? '', ['agreement', 'agreement_check', 'agreement_cancel'], true) ? '#agreement' : ''));
+    redirect($self . (in_array($_POST['action'] ?? '', ['agreement', 'agreement_sign', 'agreement_cancel'], true) ? '#agreement' : ''));
 }
 
 sync_overdue();
@@ -237,7 +229,8 @@ $payments = payments_of($id);
 $events = rows('SELECT * FROM events WHERE booking_id = ? ORDER BY id DESC', [$id]);
 $agreement = agreement_of($b);
 [$agreed, , $agreement_say] = agreement_state($b, $agreement);
-$agreement_open = $agreement && in_array($agreement['status'], AGREEMENT_OPEN, true);
+$agreement_changed = $agreement && in_array($agreement['status'], ['client_signed', 'signed'], true) ? agreement_changes($b, $agreement) : '';
+$agreements_before = rows("SELECT id, signed_at FROM agreements WHERE booking_id = ? AND status = 'signed' AND id <> ? ORDER BY id DESC", [$id, (int) ($agreement['id'] ?? 0)]);
 $can_deliver = in_array($b['status'], ['confirmed', 'completed'], true);
 $runs = rows("SELECT r.*, e.status AS mail_status, e.recipient, e.kind AS mail_kind FROM automation_runs r LEFT JOIN email_log e ON e.id = r.email_id WHERE r.booking_id = ? ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, CASE WHEN r.status = 'pending' THEN r.due_at ELSE '' END, r.finished_at DESC, r.id DESC LIMIT 120", [$id]);
 $address = booking_address($b);
@@ -254,7 +247,7 @@ admin_head($b['ref'], 'bookings');
 <?php if ($asks_net30): ?>
 <section class="card notice">
   <h2>Asks to pay within 30 days</h2>
-  <p><strong><?= h($b['company'] ?: $b['name']) ?></strong> asked for Net 30. Approve it to send an invoice due in 30 days, or decline it to send one on your usual terms (<?= (int) setting('invoice_days', '7') ?> days).<?= $b['total_cents'] === null ? ' Set every amount in the price first.' : '' ?></p>
+  <p><strong><?= h($b['company'] ?: $b['name']) ?></strong> asked for Net 30. Approve it to send an invoice due in 30 days, or decline it to send one on your usual terms (due at booking).<?= $b['total_cents'] === null ? ' Set every amount in the price first.' : '' ?></p>
   <div class="btn-row">
     <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="net30"><button class="btn" name="answer" value="approve" <?= $b['total_cents'] === null ? 'disabled' : '' ?> data-confirm="Approve Net 30 and email <?= h($b['email']) ?> an invoice for <?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'], true)) ?>, due in 30 days?">Approve Net 30</button></form>
     <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="net30"><button class="btn btn-line" name="answer" value="decline" <?= $b['total_cents'] === null ? 'disabled' : '' ?> data-confirm="Decline Net 30 and email <?= h($b['email']) ?> an invoice on your usual terms?">Decline</button></form>
@@ -358,7 +351,7 @@ admin_head($b['ref'], 'bookings');
       </form>
     <?php endif; ?>
   <?php else: ?>
-    <p><?= $b['total_cents'] === null ? 'No invoice yet. Set every amount in the price above, then make the invoice.' : 'No invoice yet.' ?></p>
+    <p><?= $b['total_cents'] === null ? 'No invoice yet. Set every amount in the price above, then make the invoice.' : (agreement_due($b) ? 'No invoice yet. The customer hasn\'t signed the agreement, so it\'s best to wait for that.' : 'No invoice yet.') ?></p>
     <form method="post">
       <?= csrf_field() ?><input type="hidden" name="action" value="invoice">
       <button class="btn" type="submit" <?= $b['total_cents'] === null || (int) $b['total_cents'] <= 0 ? 'disabled' : '' ?> data-confirm="Make an invoice for <?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'], true)) ?> and email it to <?= h($b['email']) ?>?">Make and email the invoice</button>
@@ -400,27 +393,29 @@ admin_head($b['ref'], 'bookings');
     <div class="card-head"><h2>Agreement</h2><?= agreement_badge($b, $agreement) ?></div>
     <?php if ($agreement_say !== ''): ?><p><?= h($agreement_say) ?></p><?php endif; ?>
     <?php if ($agreement): ?>
+    <?php $sign = in_array($agreement['status'], ['client_signed', 'signed'], true) ? row('SELECT client_sign, file_pdf FROM agreements WHERE id = ?', [(int) $agreement['id']]) : null; ?>
     <dl class="facts">
       <div><dt>Document</dt><dd><?= h((string) $agreement['file_name']) ?></dd></div>
-      <?php if ($agreement['sent_at']): ?><div><dt>Sent</dt><dd><?= h(local_stamp($agreement['sent_at'])) ?> to <?= h($agreement['client_email']) ?></dd></div><?php endif; ?>
-      <?php if ($agreement['viewed_at']): ?><div><dt>Opened</dt><dd><?= h(local_stamp($agreement['viewed_at'])) ?></dd></div><?php endif; ?>
-      <?php if ($agreement['client_signed_at']): ?><div><dt>Customer</dt><dd>Signed <?= h(local_stamp($agreement['client_signed_at'])) ?></dd></div><?php endif; ?>
-      <?php if ($agreement['signed_at']): ?><div><dt>You</dt><dd>Signed <?= h(local_stamp($agreement['signed_at'])) ?></dd></div>
-      <?php elseif ($agreement_open && $agreement['expires_on']): ?><div><dt>Open until</dt><dd><?= h(short_day($agreement['expires_on'])) ?></dd></div><?php endif; ?>
+      <?php if ($agreement['sent_at']): ?><div><dt>Link sent</dt><dd><?= h(local_stamp($agreement['sent_at'])) ?> to <?= h($agreement['client_email']) ?></dd></div><?php endif; ?>
+      <?php if ($sign): ?>
+      <div><dt>Customer</dt><dd><?php if ($sign['client_sign']): ?><img class="signature" src="<?= h('data:image/png;base64,' . $sign['client_sign']) ?>" alt="Signature of <?= h($agreement['client_name']) ?>"><?php endif; ?>
+        <?= h($agreement['client_name'] . ($agreement['client_title'] ? ', ' . $agreement['client_title'] : '')) ?><br><span class="muted"><?= $agreement['sign_way'] === 'upload' ? 'Photo of the signature' : 'Drawn on the screen' ?>, <?= h(local_stamp($agreement['client_signed_at'])) ?></span></dd></div>
+      <?php endif; ?>
+      <?php if ($agreement['signed_at']): ?><div><dt>You</dt><dd><?= h($agreement['signer_name'] . ', ' . $agreement['signer_title']) ?><br><span class="muted"><?= h(local_stamp($agreement['signed_at'])) ?></span></dd></div><?php endif; ?>
     </dl>
-    <?php if ($agreement['slot'] && $agreement['slot'] !== $b['day'] . ' ' . $b['start_time'] && $b['status'] !== 'cancelled'): ?><p class="flash flash-info">The shoot moved after this agreement was made, so it still shows <?= h(short_day(substr($agreement['slot'], 0, 10))) ?> at <?= h(nice_time(substr($agreement['slot'], 11, 5))) ?>.<?= $agreement_open ? ' Take it back and send a new one to correct it.' : '' ?></p><?php endif; ?>
+    <?php if ($agreement['status'] === 'signed' && $agreement_changed !== '' && $b['status'] !== 'cancelled'): ?><p class="flash flash-info">Since it was signed, <?= h($agreement_changed) ?> changed on the order. Ask for a new signature if the agreement has to show that.</p><?php endif; ?>
     <?php endif; ?>
     <div class="btn-row">
-      <?php if ($agreed === 'signed' && (int) $agreement['signed_size'] > 0): ?><a class="btn" href="agreement.php?id=<?= (int) $agreement['id'] ?>">Download the signed copy</a><?php endif; ?>
-      <?php if ($agreed === 'signed' && (int) $agreement['signed_size'] === 0): ?><p class="hint">SignWell is still sealing the signed copy. It's saved here within a few minutes.</p><?php endif; ?>
-      <?php if (!$agreement_open && $b['status'] !== 'cancelled' && $agreed !== 'signed'): ?>
-        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="agreement"><button class="btn<?= $agreement ? '' : ' btn-line' ?>" type="submit" <?= agreement_problem() !== '' || $b['total_cents'] === null ? 'disabled' : '' ?> data-confirm="Send the agreement to <?= h($b['email']) ?> to sign?"><?= $agreement ? 'Send a new one' : 'Send it now' ?></button></form>
-      <?php endif; ?>
-      <?php if ($agreement && $agreement['provider_id'] && ($agreement_open || $agreed === 'signed' && (int) $agreement['signed_size'] === 0)): ?>
-        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="agreement_check"><button class="btn btn-line" type="submit">Check now</button></form><?php endif; ?>
-      <?php if ($agreement_open): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="agreement_cancel"><button class="btn btn-line" type="submit" data-confirm="Take this agreement back? The customer can't sign it any more.">Take it back</button></form><?php endif; ?>
+      <?php if ($sign ?? null): ?><a class="btn" href="agreement.php?id=<?= (int) $agreement['id'] ?>&amp;view=1" target="_blank" rel="noopener"><?= $agreed === 'signed' ? 'Open the signed copy' : 'Open it' ?></a>
+        <?php if ($sign['file_pdf']): ?><a class="btn btn-line" href="agreement.php?id=<?= (int) $agreement['id'] ?>&amp;part=1">The document</a><?php endif; ?><?php endif; ?>
+      <?php if ($agreed === 'client_signed' && $b['status'] !== 'cancelled'): ?>
+        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="agreement_sign"><button class="btn btn-line" type="submit" <?= agreement_problem() !== '' ? 'disabled' : '' ?> data-confirm="<?= $b['status'] === 'pending' ? 'The booking isn\'t confirmed yet. ' : '' ?>Add your signature now and email <?= h($b['email']) ?> the finished agreement?">Add your signature now</button></form><?php endif; ?>
+      <?php if (in_array($b['status'], ['pending', 'confirmed'], true) && ($agreed !== 'client_signed' && $agreed !== 'signed' || $agreement_changed !== '')): ?>
+        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="agreement"><button class="btn btn-line" type="submit" <?= (int) $b['total_cents'] <= 0 ? 'disabled' : '' ?> data-confirm="Email <?= h($b['email']) ?> a link to read and sign the agreement?"><?= $agreed === 'sent' ? 'Email the link again' : ($agreement_changed !== '' ? 'Ask for a new signature' : 'Ask for a signature') ?></button></form><?php endif; ?>
+      <?php if ($agreed === 'sent'): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="agreement_cancel"><button class="btn btn-line" type="submit" data-confirm="Take this agreement back? Its link no longer asks for a signature.">Take it back</button></form><?php endif; ?>
     </div>
-    <?php if (agreement_problem() !== '' && !$agreement): ?><p class="hint"><?= h(agreement_problem()) ?> <a href="settings.php#agreements">Settings</a></p><?php endif; ?>
+    <?php foreach ($agreements_before as $old): ?><p><a class="text-link" href="agreement.php?id=<?= (int) $old['id'] ?>&amp;view=1" target="_blank" rel="noopener">Earlier signed copy, <?= h(local_stamp($old['signed_at'])) ?></a></p><?php endforeach; ?>
+    <?php if (agreement_problem() !== '' && $agreed !== 'signed'): ?><p class="hint"><?= h(agreement_problem()) ?> <a href="settings.php#agreements">Settings</a></p><?php endif; ?>
   </section>
   <section class="card" id="deliver">
     <div class="card-head"><h2>Deliver the media</h2><?= $b['delivered_at'] ? badge('completed', 'Delivered') : '' ?></div>

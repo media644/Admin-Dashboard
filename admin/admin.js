@@ -96,6 +96,16 @@
   var target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
   if (target && target.tagName === "SECTION" && target.id === "doc-new") { var d = target.querySelector("details"); if (d) d.open = true; }
 
+  // Settings: the signature for agreements, drawn or from a picture
+  document.querySelectorAll("[data-sign-form]").forEach(function (form) {
+    if (!window.SignPad) return;
+    var pad = SignPad(form.querySelector("[data-sign-pad]"));
+    form.addEventListener("submit", function () {
+      var s = pad.get();
+      form.elements.signature.value = s ? s.image : "";
+    });
+  });
+
   // Documents: a file that is too big is caught here, before it's sent
   document.querySelectorAll("input[type=file][data-max]").forEach(function (f) {
     f.addEventListener("change", function () {

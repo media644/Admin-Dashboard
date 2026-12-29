@@ -17,14 +17,9 @@ function template_example(array $t): array
     if ($t['key'] === 'inquiry_confirmation') $rows = ['Service' => $vars['service'], 'Your message' => 'What they wrote to you.'];
     elseif (in_array('invoice', $w, true)) $rows = ['Invoice' => $vars['invoice'], 'Due' => $vars['due_date'], 'Amount due' => $vars['balance']];
     elseif ($t['key'] !== 'completed') $rows = ['Booking' => $vars['booking'], 'Service' => $vars['service'], 'Date' => $vars['date'], 'Time' => $vars['time'] . ' Eastern Time', 'Address' => $vars['address']];
-    $words = ['payment_failed' => 'Pay securely', 'delivery' => 'Download your media'][$t['key']]
+    $words = ['agreement_request' => 'Read and sign', 'payment_failed' => 'Pay securely', 'delivery' => 'Download your media'][$t['key']]
         ?? (str_starts_with($t['key'], 'invoice_') ? 'View and pay invoice' : (in_array($t['key'], ['inquiry_confirmation', 'status_cancelled', 'completed', 'payment_confirmation', 'preshoot'], true) ? '' : 'View your booking'));
     [$subject, $title, $before, $after] = fill_template($t, $vars);
-    if ($t['key'] === 'agreement_request') { // SignWell sends it in its own layout, as plain text
-        $title = $subject;
-        $words = 'Review and sign';
-        $rows = [];
-    }
     return [$subject, $title, $before, $rows, $words !== '' ? [$words, site_url('')] : null, $after];
 }
 
@@ -33,7 +28,7 @@ function template_sent(string $key): array
 {
     $t = email_template($key);
     $t['subject'] = clean_line($_POST['subject'] ?? '', 200);
-    $t['title'] = $key === 'agreement_request' ? '' : clean_line($_POST['title'] ?? '', 200);
+    $t['title'] = clean_line($_POST['title'] ?? '', 200);
     $t['body'] = trim(str_replace("\r\n", "\n", clean($_POST['body'] ?? '', 6000)));
     return $t;
 }
@@ -61,13 +56,12 @@ if (is_post()) {
             if (!isset(AUTOMATIONS[$key]) || !empty(AUTOMATIONS[$key]['locked'])) throw new InvalidArgumentException('That automation is always on.');
             $on = !empty($_POST['on']);
             save_setting(auto_switch($key), $on ? '1' : '0');
-            if ($on && $key === 'agreement_send') agreements_release();
+            if ($on && $key === 'agreement_sign') agreements_release();
             notify_admin_change('admin_account', 'Automation switched ' . ($on ? 'on' : 'off') . ': ' . AUTOMATIONS[$key]['name'], 'An automation was switched ' . ($on ? 'on' : 'off'), $who, [AUTOMATIONS[$key]['name'] . ': ' . ($on ? 'on' : 'off')], 'automations.php');
             flash(AUTOMATIONS[$key]['name'] . ' is ' . ($on ? 'on.' : 'off. Nothing goes out until you switch it on again.'));
             $back = 'automations.php#a-' . $key;
         } elseif ($action === 'timing') {
-            $names = ['remind_before' => 'Remind before the due date (days)', 'remind_after' => 'Remind after the due date (days)', 'preshoot_days' => 'Pre shoot instructions (days before)',
-                'agreement_paylater' => 'Agreement for Book now, pay later', 'agreement_days' => 'Days to sign an agreement'];
+            $names = ['remind_before' => 'Remind before the due date (days)', 'remind_after' => 'Remind after the due date (days)', 'preshoot_days' => 'Pre shoot instructions (days before)'];
             $before = [];
             foreach ($names as $k => $label) $before[$k] = setting($k, CRM_DEFAULTS[$k]);
             save_setting('remind_before', implode(', ', day_list((string) ($_POST['remind_before'] ?? ''))));
@@ -75,8 +69,6 @@ if (is_post()) {
             sort($after);
             save_setting('remind_after', implode(', ', $after));
             save_setting('preshoot_days', (string) max(0, min(60, (int) ($_POST['preshoot_days'] ?? 0))));
-            save_setting('agreement_paylater', ($_POST['agreement_paylater'] ?? '') === 'payment' ? 'payment' : 'booking');
-            save_setting('agreement_days', (string) max(1, min(365, (int) ($_POST['agreement_days'] ?? 30))));
             save_setting('crm_full', '0'); // every open order is planned again within minutes
             $now = [];
             foreach ($names as $k => $label) $now[$k] = setting_now($k);
@@ -102,7 +94,7 @@ if (is_post()) {
             } else {
                 $t = template_sent($key);
                 $lines = $action === 'template' ? 'Saved. Customers get the new text from now on.' : '';
-                if ($t['subject'] === '' || $t['body'] === '' || ($key !== 'agreement_request' && $t['title'] === '')) throw new InvalidArgumentException('Fill in the subject, the heading and the text.');
+                if ($t['subject'] === '' || $t['body'] === '' || $t['title'] === '') throw new InvalidArgumentException('Fill in the subject, the heading and the text.');
                 $unknown = template_unknown_words($t, $t['subject'] . ' ' . $t['title'] . ' ' . $t['body']);
                 if ($unknown) throw new InvalidArgumentException('This email can\'t fill in ' . implode(', ', array_map(fn($w) => '{' . $w . '}', $unknown)) . '. Use the words listed under the form.');
                 if ($bad = link_problem($t['body'])) throw new InvalidArgumentException($bad);
@@ -169,7 +161,7 @@ if ($view === ''):
         $c = $count[$key] ?? [];
         $last = max(array_merge([''], array_map(fn($s) => (string) ($c[$s]['last'] ?? ''), ['successful', 'failed'])));
         $note = '';
-        if ($on && in_array($key, ['agreement_send', 'agreement_signed'], true) && $waits !== '') $note = 'Not set up yet. ' . $waits;
+        if ($on && in_array($key, ['agreement_sign', 'agreement_signed'], true) && $waits !== '') $note = 'Not set up yet. ' . $waits;
         if ($on && $key === 'preshoot' && !array_filter($docs, fn($d) => document_has($d, 'preshoot') && document_path($d) !== '')) $note = 'No document is marked as pre shoot instructions yet, so nothing goes out.'; ?>
         <li class="flow<?= $on ? '' : ' is-off' ?>" id="a-<?= h($key) ?>">
           <div class="flow-what">
@@ -201,8 +193,6 @@ elseif ($view === 'timing'): ?>
         <?= input('remind_before', setting('remind_before', CRM_DEFAULTS['remind_before']), 'Invoice reminders before the due date', ['hint' => 'Days before, separated by commas. 7, 2 sends one a week before and one two days before. Empty sends none.', 'pattern' => '[0-9 ,]*', 'inputmode' => 'numeric']) ?>
         <?= input('remind_after', setting('remind_after', CRM_DEFAULTS['remind_after']), 'Invoice reminders after the due date', ['hint' => 'Days after. They stop as soon as the invoice is paid or cancelled.', 'pattern' => '[0-9 ,]*', 'inputmode' => 'numeric']) ?>
         <?= input('preshoot_days', setting('preshoot_days', '0'), 'Pre shoot instructions (days before the shoot)', ['type' => 'number', 'min' => '0', 'max' => '60', 'hint' => '0 sends them as soon as the booking is confirmed.']) ?>
-        <?= select('agreement_paylater', setting('agreement_paylater', 'booking'), 'Agreement for Book now, pay later orders', ['booking' => 'Send right after booking', 'payment' => 'Send after payment']) ?>
-        <?= input('agreement_days', setting('agreement_days', '30'), 'Days a customer has to sign', ['type' => 'number', 'min' => '1', 'max' => '365']) ?>
       </div>
       <p class="hint">Reminders go out at 9 AM Eastern Time. A reminder on the due date itself and the ones 24 hours and 1 hour before a shoot have their own switches under Workflows.</p>
       <button class="btn" type="submit">Save timing</button>
@@ -233,9 +223,9 @@ elseif ($view === 'emails'):
       <form method="post" action="automations.php?view=emails">
         <?= csrf_field() ?><input type="hidden" name="key" value="<?= h($key) ?>">
         <?= input('subject', $t['subject'], 'Subject', ['required' => true, 'maxlength' => '200']) ?>
-        <?php if ($key !== 'agreement_request'): ?><?= input('title', $t['title'], 'Heading', ['required' => true, 'maxlength' => '200']) ?><?php endif; ?>
+        <?= input('title', $t['title'], 'Heading', ['required' => true, 'maxlength' => '200']) ?>
         <?= input('body', $t['body'], 'Text', ['type' => 'textarea', 'rows' => '12', 'required' => true, 'maxlength' => '6000',
-            'hint' => 'Leave an empty line to start a new paragraph.' . ($key === 'agreement_request' ? '' : ' [words](https://address) makes a link.')]) ?>
+            'hint' => 'Leave an empty line to start a new paragraph. [words](https://address) makes a link.']) ?>
         <div class="form-actions">
           <button class="btn" type="submit" name="action" value="template">Save</button>
           <button class="btn btn-line" type="submit" name="action" value="preview" formaction="automations.php?preview=<?= h($key) ?>" formtarget="mail-preview">Preview</button>
@@ -250,7 +240,7 @@ elseif ($view === 'emails'):
         </dl>
       </details>
       <h3>Preview</h3>
-      <p class="hint"><?= $key === 'agreement_request' ? 'SignWell sends this in its own layout, with its own signing button. Only the text is yours.' : 'With example details.' ?></p>
+      <p class="hint">With example details.</p>
       <iframe class="mail-preview" name="mail-preview" title="Preview of the email" src="automations.php?preview=<?= h($key) ?>"></iframe>
     </section>
   </div>
