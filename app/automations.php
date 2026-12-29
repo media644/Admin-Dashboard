@@ -34,16 +34,16 @@ const AUTOMATIONS = [
         'what' => 'Emails the customer the details, with their invoice.', 'template' => 'booking_confirmation'],
     'alert_booking_new' => ['group' => 'bookings', 'name' => 'Tell you about a new order', 'trigger' => 'An order is placed',
         'what' => 'Emails you the order.', 'switch' => 'notify_on_booking_new'],
-    'reminder_24' => ['group' => 'bookings', 'name' => 'Reminder, 24 hours before', 'trigger' => '24 hours before a confirmed shoot',
-        'what' => 'Emails the customer a reminder. A moved shoot gets a new time, a cancelled one gets none.', 'template' => 'reminder_24h'],
-    'reminder_1' => ['group' => 'bookings', 'name' => 'Reminder, 1 hour before', 'trigger' => '1 hour before a confirmed shoot',
+    'reminder_24' => ['group' => 'bookings', 'name' => 'Reminder, 24 hours before', 'trigger' => '24 hours before a confirmed shoot, or the first meeting for a website',
+        'what' => 'Emails the customer a reminder. A moved one gets a new time, a cancelled one gets none.', 'template' => 'reminder_24h'],
+    'reminder_1' => ['group' => 'bookings', 'name' => 'Reminder, 1 hour before', 'trigger' => '1 hour before a confirmed shoot, or the first meeting for a website',
         'what' => 'Emails the customer a last reminder.', 'template' => 'reminder_1h'],
     'alert_booking_reminder' => ['group' => 'bookings', 'name' => 'Remind you of a shoot', 'trigger' => '24 hours and 1 hour before a shoot',
         'what' => 'Emails you a reminder.', 'switch' => 'notify_on_booking_reminder'],
     'status_update' => ['group' => 'bookings', 'name' => 'Order updates', 'trigger' => 'You confirm, move, cancel or complete an order and choose to email the customer',
         'what' => 'Emails the customer what changed.', 'template' => 'status_rescheduled'],
-    'delivery_email' => ['group' => 'bookings', 'name' => 'Media delivery', 'trigger' => 'You deliver the finished media on an order',
-        'what' => 'Emails the customer the download link and marks the order completed.', 'template' => 'delivery'],
+    'delivery_email' => ['group' => 'bookings', 'name' => 'Media delivery', 'trigger' => 'You deliver the finished media, or put a website live, on an order',
+        'what' => 'Emails the customer the link and marks the order completed.', 'template' => 'delivery'],
     'alert_booking_cancelled' => ['group' => 'bookings', 'name' => 'Tell you about a released time', 'trigger' => 'An unpaid order runs out',
         'what' => 'Emails you that its time is free again.', 'switch' => 'notify_on_booking_cancelled'],
 
@@ -69,7 +69,7 @@ const AUTOMATIONS = [
         'what' => 'Emails you which invoice it is.', 'switch' => 'notify_on_invoice_overdue'],
 
     'agreement_send' => ['group' => 'documents', 'name' => 'Ask for a signature', 'trigger' => 'You set the price of an order that was placed without a signature. Every new order is signed on the website before it\'s placed',
-        'what' => 'Emails the customer a secure link to read and sign the Media Services Agreement.', 'template' => 'agreement_request'],
+        'what' => 'Emails the customer a secure link to read and sign their agreement.', 'template' => 'agreement_request'],
     'agreement_sign' => ['group' => 'documents', 'name' => 'Add your signature', 'trigger' => 'The customer signs on the website',
         'what' => 'Adds your name, title and signature from Settings with the same date, and saves the finished PDF with the order.'],
     'agreement_signed' => ['group' => 'documents', 'name' => 'Signed agreement', 'trigger' => 'The booking is confirmed and the agreement is signed by both',
@@ -341,7 +341,7 @@ function plan_booking(array $b): void
             }
         }
     }
-    runs_plan($b, ['reminder_24', 'reminder_1', 'preshoot'], $want, 'the shoot was moved, cancelled or finished.');
+    runs_plan($b, ['reminder_24', 'reminder_1', 'preshoot'], $want, 'the ' . event_word($b) . ' was moved, cancelled or finished.');
 }
 
 /* "7, 2" as [7, 2]: up to six numbers of days. */
@@ -356,7 +356,7 @@ function plan_invoice(array $b): void
 {
     $want = [];
     $inv = current_invoice($b);
-    if ($inv && $inv['status'] === 'open' && $b['status'] !== 'cancelled' && since_crm($inv['created_at']) && $b['payment_method'] !== 'transfer') {
+    if ($inv && $inv['status'] === 'open' && !rest_open($inv) && $b['status'] !== 'cancelled' && since_crm($inv['created_at']) && $b['payment_method'] !== 'transfer') {
         $due = new DateTimeImmutable($inv['due_on'], business_tz());
         $id = (int) $inv['id'];
         foreach (day_list((string) setting('remind_before', '')) as $d) {
@@ -415,6 +415,7 @@ function order_stage(array $b): string
     if ($b['status'] === 'completed') return 'completed';
     if ($b['status'] === 'confirmed') {
         $start = booking_starts($b)->getTimestamp();
+        if (time() >= $start && is_web($b)) return 'in_progress'; // from the first meeting until it's live
         if (time() >= $start) return time() < $start + 60 * (int) $b['duration_minutes'] ? 'in_progress' : 'awaiting_delivery';
     }
     if ($b['total_cents'] === null || ($b['terms_status'] ?? '') === 'requested') return 'new';
@@ -523,14 +524,14 @@ function send_customer_reminder(array $b, array $r, int $hours): bool|string
 {
     if ($b['status'] !== 'confirmed') return 'Not sent: the booking is ' . $b['status'] . '.';
     $slot = $b['day'] . 'T' . $b['start_time'];
-    if (!str_ends_with($r['event_key'], ':' . $slot)) return 'Not sent: the shoot was moved.';
+    if (!str_ends_with($r['event_key'], ':' . $slot)) return 'Not sent: the ' . event_word($b) . ' was moved.';
     $left = booking_starts($b)->getTimestamp() - time();
-    if ($left <= 0) return 'Not sent: the shoot had already started.';
-    if ($hours === 24 && $left < 2 * 3600) return 'Not sent: the shoot was less than 2 hours away.';
+    if ($left <= 0) return 'Not sent: the ' . event_word($b) . ' had already started.';
+    if ($hours === 24 && $left < 2 * 3600) return 'Not sent: the ' . event_word($b) . ' was less than 2 hours away.';
     $name = $hours === 24 ? 'reminder_24h' : 'reminder_1h';
-    $rows = array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Time', 'Address']));
+    $rows = booking_rows_short($b);
     $ok = send_template($name, ['booking' => $b, 'vars' => booking_vars($b), 'rows' => $rows, 'button' => ['View your booking', booking_link($b)], 'key' => 'customer:' . $name . ':' . $b['id'] . ':' . $slot]);
-    log_event((int) $b['id'], $ok ? 'reminder' : 'email_failed', ($ok ? 'Reminder ' . REMINDERS[$hours] . ' before the shoot emailed to ' : 'Could not email the ' . REMINDERS[$hours] . ' reminder to ') . $b['email'] . '.');
+    log_event((int) $b['id'], $ok ? 'reminder' : 'email_failed', ($ok ? 'Reminder ' . REMINDERS[$hours] . ' before the ' . event_word($b) . ' emailed to ' : 'Could not email the ' . REMINDERS[$hours] . ' reminder to ') . $b['email'] . '.');
     return $ok;
 }
 
@@ -541,7 +542,7 @@ function send_preshoot(array $b): bool|string
     if (booking_starts($b)->getTimestamp() <= time()) return 'Not sent: the shoot had already started.';
     $docs = documents_for('preshoot', $b);
     if (!$docs) return 'No pre shoot document is set for ' . $b['service_name'] . '.';
-    $rows = array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Time', 'Address']));
+    $rows = booking_rows_short($b);
     $names = implode(', ', array_column($docs, 'title'));
     $ok = send_template('preshoot', ['booking' => $b, 'vars' => booking_vars($b) + ['documents' => $names], 'rows' => $rows,
         'files' => ['docs' => array_map('intval', array_column($docs, 'id'))], 'key' => 'customer:preshoot:' . $b['id']]);

@@ -35,7 +35,7 @@ function stripe_publishable_key(): string
 /* What the payment is for, as the customer's bank and Stripe show it. */
 function stripe_description(array $b): string
 {
-    return (is_deposit($b) && paid_so_far($b) <= 0 ? 'Deposit for booking ' : 'Booking ') . $b['ref'] . ', ' . $b['service_name'];
+    return (is_deposit($b) && paid_so_far($b) <= 0 ? kind_word($b, 'Deposit', 'First payment') . ' for booking ' : 'Booking ') . $b['ref'] . ', ' . $b['service_name'];
 }
 
 /* A bank account is confirmed at once by signing in to the bank (Financial Connections),
@@ -226,7 +226,7 @@ function stripe_checkout_for(array $b, int $attempt = 1, ?array $inv = null): ar
     $whole = !$inv && !is_deposit($b) && $due === (int) $b['total_cents'];
     $lines = $whole ? booking_lines($b)
         : [[$inv ? 'Invoice ' . $inv['number'] . ' for booking ' . $b['ref'] . ((int) $inv['paid_cents'] > 0 ? ', amount still due' : '')
-                 : deposit_percent() . '% deposit for booking ' . $b['ref'] . ', ' . $b['service_name'], $due]];
+                 : deposit_percent(is_web($b)) . '% ' . kind_word($b, 'deposit', 'first payment') . ' for booking ' . $b['ref'] . ', ' . $b['service_name'], $due]];
     foreach ($lines as $i => [$label, $cents]) {
         $params['line_items'][$i] = [
             'quantity' => 1,

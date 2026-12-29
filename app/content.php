@@ -130,13 +130,15 @@ function documents_public(string $purpose = 'resources'): array
 }
 
 /* Documents with a purpose that are for this order's service and customer, ones made for
-   just this service first. */
+   just this service first. The ones for every service are about shoots, so an order for a
+   website only gets those that name web development. */
 function documents_for(string $purpose, array $b): array
 {
     static $slugs = [];
     $sid = (int) $b['service_id'];
     $slug = $slugs[$sid] ??= (string) (row('SELECT slug FROM services WHERE id = ?', [$sid])['slug'] ?? '');
-    $list = array_values(array_filter(documents(), fn($d) => document_has($d, $purpose) && document_path($d) !== '' && (csv_list($d['services']) === [] || in_array($slug, csv_list($d['services']), true)) && document_fits($d['audience'], $b)));
+    $every = !is_web($b);
+    $list = array_values(array_filter(documents(), fn($d) => document_has($d, $purpose) && document_path($d) !== '' && ($every && csv_list($d['services']) === [] || in_array($slug, csv_list($d['services']), true)) && document_fits($d['audience'], $b)));
     usort($list, fn($x, $y) => ((int) ($x['services'] === '') <=> (int) ($y['services'] === '')) ?: ((int) $x['sort'] <=> (int) $y['sort']));
     return $list;
 }

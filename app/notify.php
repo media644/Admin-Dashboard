@@ -14,7 +14,7 @@ defined('CDI') || exit;
 const NOTIFY_TYPES = [
     'website' => [
         'booking_new' => ['New order or booking', 'A customer places an order on the website, however they pay, or with a price to confirm or a Net 30 request.', 'New order'],
-        'booking_reminder' => ['Booking reminders', 'A shoot starts in 24 hours, and again 1 hour before.', 'Reminder'],
+        'booking_reminder' => ['Booking reminders', 'A shoot or a first meeting starts in 24 hours, and again 1 hour before.', 'Reminder'],
         'payment_online' => ['Online payment received', 'A payment made on the website goes through, in full, a deposit or part.', 'Payment received'],
         'payment_problem' => ['Payment failed, late, refunded or disputed', 'A payment fails, a transfer doesn\'t arrive, money is refunded or disputed, or money arrives for a cancelled booking.', 'Payment problem'],
         'booking_cancelled' => ['Booking cancelled on the website', 'A booking is cancelled because its payment was never finished or the time was taken.', 'Booking cancelled'],
@@ -192,7 +192,7 @@ function change_value(string $k, $v): string
     if ($v === null || $v === '') return 'empty';
     if (str_ends_with($k, '_cents')) return money((int) $v);
     if ($k === 'tiers') return implode(', ', array_map(fn($x) => $x === '' ? 'to confirm' : money((int) $x), explode(',', (string) $v)));
-    if ((in_array($k, ['active', 'dark', 'stripe_tax'], true) || str_starts_with($k, 'allow_'))) return (string) $v === '1' ? 'on' : 'off';
+    if ((in_array($k, ['active', 'dark', 'starting_at', 'stripe_tax'], true) || str_starts_with($k, 'allow_'))) return (string) $v === '1' ? 'on' : 'off';
     $s = preg_replace('/\s*\n\s*/', ', ', trim((string) $v));
     return mb_strlen($s) > 90 ? mb_substr($s, 0, 87) . '...' : $s;
 }

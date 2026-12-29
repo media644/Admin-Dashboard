@@ -1,6 +1,6 @@
 <?php
 /* Work that has to happen by the clock: booking reminders 24 hours and 1 hour before a
-   shoot, late invoices and transfers, unfinished payments, the automations that are due
+   shoot or the first meeting for a website, late invoices and transfers, unfinished payments, the automations that are due
    (automations.php), and sending failed emails again. api/cron.php runs
    it every few minutes; the dashboard and the website's own visitors run it too, so a late
    scheduler only delays a reminder, never loses it.
@@ -51,10 +51,10 @@ function send_reminders(DateTimeImmutable $now): int
         [, $signed, $signed_say] = agreement_state($fresh);
         notify_booking_alert('booking_reminder', $key, $fresh,
             'Reminder, ' . ($hours === 1 ? 'in 1 hour' : 'tomorrow') . ': ' . $b['service_name'] . ' at ' . nice_time($b['start_time']) . ' (' . $b['ref'] . ')',
-            'Shoot in ' . REMINDERS[$hours] . ': ' . $b['name'],
-            ['Your ' . h($b['service_name']) . ' shoot for ' . h($b['name']) . ' starts at ' . h($when) . ' Eastern Time.' . ($fresh['status'] === 'pending' ? ' This booking isn\'t confirmed yet.' : '')],
-            ['Starts' => $when, 'Payment' => pay_label($fresh['payment_status']) . ($block ? '. ' . $block : ''), 'Agreement' => $signed . ($signed_say !== '' ? '. ' . $signed_say : '')]);
-        log_event((int) $b['id'], 'reminder', 'Reminder ' . REMINDERS[$hours] . ' before the shoot.');
+            kind_word($b, 'Shoot', 'First meeting') . ' in ' . REMINDERS[$hours] . ': ' . $b['name'],
+            ['Your ' . h($b['service_name']) . ' ' . kind_word($b, 'shoot for ', 'meeting with ') . h($b['name']) . ' starts at ' . h($when) . ' Eastern Time.' . ($fresh['status'] === 'pending' ? ' This booking isn\'t confirmed yet.' : '')],
+            ['Starts' => $when, 'Payment' => pay_state($fresh) . ($block ? '. ' . $block : ''), 'Agreement' => $signed . ($signed_say !== '' ? '. ' . $signed_say : '')]);
+        log_event((int) $b['id'], 'reminder', 'Reminder ' . REMINDERS[$hours] . ' before the ' . event_word($b) . '.');
         $sent++;
     }
     return $sent;

@@ -1,5 +1,6 @@
 <?php
-/* The Media Services Agreement, signed on the website.
+/* The agreement of each order, signed on the website: the Media Services Agreement, or the
+   Web Development Agreement for a website.
 
    The customer reads the document's own pages on the order page, with their order's details
    and the business's name, title, signature and date written on them, and signs there
@@ -20,11 +21,25 @@ defined('CDI') || exit;
 
 require_once __DIR__ . '/signature.php';
 
-const AGREEMENT_SLUG = 'media-services-agreement';
-const AGREEMENT_FILE = __DIR__ . '/docs/Media-Services-Agreement.pdf'; // version 20, December 2026
-const AGREEMENT_SHA = '16c3f01d2331d3ea0b317090b5b9b4c52595e557e4aac1687360cb5d1a689b7c'; // its blanks are known to agreement_marks(); its pages are pictures in assets/docs/pages of the website, its text is in order.html
-const PROCESS_SLUG = 'creative-process'; // version 16; its text is in order.html too
-const PROCESS_SHA = '0ec5dc53324de03eb7ccc3e0b000e2022964e99e9a4b4abc085b6afcdff965a1';
+/* The agreements whose blanks we know, for each kind of order, with the document about how
+   we work that is agreed to next to it. at: where the blanks are, for agreement_marks().
+   Their pages are pictures in assets/docs/pages of the website, their text is in order.html. */
+const AGREEMENTS = [
+    'shoot' => [
+        'name' => 'Media Services Agreement', 'slug' => 'media-services-agreement', 'file' => __DIR__ . '/docs/Media-Services-Agreement.pdf', // version 20, December 2026
+        'sha' => '16c3f01d2331d3ea0b317090b5b9b4c52595e557e4aac1687360cb5d1a689b7c',
+        'at' => ['place' => [[185, 294.4, 364], [63, 278.9, 334]], 'day' => [419.5, 278.9], 'time' => [492.5, 278.9], 'amount' => [377, 227.4]],
+        'process' => ['name' => 'Creative Process', 'slug' => 'creative-process', 'file' => __DIR__ . '/docs/Creative-Process.pdf', // version 16
+            'sha' => '0ec5dc53324de03eb7ccc3e0b000e2022964e99e9a4b4abc085b6afcdff965a1'],
+    ],
+    'web' => [
+        'name' => 'Web Development Agreement', 'slug' => 'web-development-agreement', 'file' => __DIR__ . '/docs/Web-Development-Agreement.pdf', // December 2026
+        'sha' => '183731e9ce3e4d50b0a6dd1b0cb7de739ddc8522a2f96a397cd660920fa6b205',
+        'at' => ['place' => [[150, 294.4, 392], [63, 278.9, 478]], 'day' => [267, 263.4], 'time' => [340, 263.4], 'amount' => [178.3, 211.9]],
+        'process' => ['name' => 'Web Development Process', 'slug' => 'web-development-process', 'file' => __DIR__ . '/docs/Web-Development-Process.pdf',
+            'sha' => 'd6ec1f10ea1da2e04ec15f820587e2ea80c853d87fb4aaabb1b765c326d7aa7e'],
+    ],
+];
 
 const AMOUNT_OPEN = 'To be confirmed'; // the amount on it while part of the price isn't final
 
@@ -36,6 +51,16 @@ const AGREEMENT_LABELS = [
     'cancelled' => ['Taken back', 'It can\'t be signed any more.'],
 ];
 const AGREEMENT_COLUMNS = 'id, booking_id, status, provider, file_name, file_hash, client_name, client_title, client_email, signer_name, signer_title, sign_way, sign_ip, sign_agent, facts, slot, sent_at, viewed_at, client_signed_at, signed_at, error, signed_size, signed_hash, created_at, updated_at';
+
+/* The agreement for this kind of order. */
+function agreement_kind(array $b): array { return AGREEMENTS[is_web($b) ? 'web' : 'shoot']; }
+
+/* The one a saved signature belongs to, by its file. Null for a file we don't know. */
+function agreement_known(?string $sha): ?array
+{
+    foreach (AGREEMENTS as $k) if ($k['sha'] === $sha) return $k;
+    return null;
+}
 
 /* ---------- when ---------- */
 /* What still has to be set up before the business can sign, or ''. */
@@ -68,7 +93,7 @@ function agreement_changes(array $b, array $a): string
     $was = json_decode((string) $a['facts'], true) ?: [];
     $now = agreement_facts($b);
     $out = [];
-    foreach (['services' => 'the services', 'place' => 'the location', 'day' => 'the date', 'time' => 'the time', 'amount' => 'the amount'] as $k => $word) {
+    foreach (['services' => 'the services', 'place' => kind_word($b, 'the location', 'the address'), 'day' => 'the date', 'time' => 'the time', 'amount' => 'the amount'] as $k => $word) {
         if (isset($was[$k]) && $was[$k] !== $now[$k]) $out[] = $word;
     }
     return count($out) > 1 ? implode(', ', array_slice($out, 0, -1)) . ' and ' . end($out) : ($out[0] ?? '');
@@ -125,17 +150,18 @@ function plan_agreement(array $b): void
 function agreement_document(array $b, bool $with_file = false): ?array
 {
     $d = documents_for('agreement', $b)[0] ?? null;
-    return $d ? signable_document($d, AGREEMENT_SLUG, AGREEMENT_SHA, AGREEMENT_FILE, $with_file) : null;
+    return $d ? signable_document($d, agreement_kind($b), $with_file) : null;
 }
 
-function signable_document(array $d, string $slug, string $sha, string $file, bool $with_file = false): array
+/* $k: the version we know, with its slug, file and sha. */
+function signable_document(array $d, array $k, bool $with_file = false): array
 {
     $path = document_path($d);
-    $out = ['title' => $d['title'], 'url' => str_starts_with($path, 'api/') ? app_url($path) : $path, 'known' => $d['slug'] === $slug && (int) $d['size_bytes'] === 0];
+    $out = ['title' => $d['title'], 'url' => str_starts_with($path, 'api/') ? app_url($path) : $path, 'known' => $d['slug'] === $k['slug'] && (int) $d['size_bytes'] === 0];
     if ($out['known'] && !$with_file) return $out;
-    $data = $out['known'] ? (string) @file_get_contents($file)
+    $data = $out['known'] ? (string) @file_get_contents($k['file'])
         : ((int) $d['size_bytes'] > 0 ? (string) base64_decode((string) row('SELECT data FROM documents WHERE id = ?', [(int) $d['id']])['data'], true) : '');
-    $out['known'] = hash('sha256', $data) === $sha;
+    $out['known'] = hash('sha256', $data) === $k['sha'];
     if (!$with_file) return $out;
     if (!str_starts_with($data, '%PDF-')) throw new RuntimeException('"' . $d['title'] . '" has no PDF on the Documents page, so it can\'t be signed.');
     return $out + ['data' => $data];
@@ -178,21 +204,24 @@ function agreement_page(array $b): ?array
 {
     $doc = agreement_document($b);
     if (!$doc) return null;
-    $process = agreement_process();
+    $k = agreement_kind($b);
+    $process = agreement_process($k);
     $facts = agreement_facts($b);
-    $marks = $doc['known'] ? agreement_marks($facts, agreement_sides($b)) : null;
+    $marks = $doc['known'] ? agreement_marks($facts, agreement_sides($b), $k['at']) : null;
     return $doc + [
+        'kind' => is_web($b) ? 'web' : 'shoot',
         'facts' => $facts,
         'marks' => $marks ? ['words' => $marks['words'], 'signs' => array_map(fn($s) => ['png' => $s['png'] === '' ? null : signature_src($s['png'])] + $s, $marks['signs'])] : null,
-        'process' => $process ? signable_document($process, PROCESS_SLUG, PROCESS_SHA, __DIR__ . '/docs/Creative-Process.pdf') : null,
+        'process' => $process ? signable_document($process, $k['process']) : null,
     ];
 }
 
-/* The Creative Process, shown and agreed to next to the agreement while it's public. */
-function agreement_process(): ?array
+/* How we work, shown and agreed to next to the agreement: the Creative Process while it's
+   public, or the one for websites while it's switched on. $k: the agreement's kind. */
+function agreement_process(array $k): ?array
 {
-    $d = row('SELECT ' . DOC_COLUMNS . ' FROM documents WHERE slug = ?', [PROCESS_SLUG]);
-    return $d && document_public($d) ? $d : null;
+    $d = row('SELECT ' . DOC_COLUMNS . ' FROM documents WHERE slug = ?', [$k['process']['slug']]);
+    return $d && ($k === AGREEMENTS['web'] ? (int) $d['active'] === 1 && !document_has($d, 'internal') : document_public($d)) ? $d : null;
 }
 
 /* The same for an order that isn't placed yet, from the choices on the page. */
@@ -206,7 +235,7 @@ function agreement_order(array $in, array $priced, ?int $total): array
 {
     $text = fn(string $k, int $max) => clean($in[$k] ?? '', $max);
     return address_of($in) + [
-        'id' => 2147483647, 'service_id' => (int) $priced['service']['id'], 'service_name' => $priced['service']['name'],
+        'id' => 2147483647, 'service_id' => (int) $priced['service']['id'], 'service_name' => $priced['service']['name'], 'kind' => $priced['service']['kind'],
         'items' => json_encode($priced['items'], JSON_UNESCAPED_UNICODE), 'name' => $text('name', 160), 'email' => $text('email', 190), 'company' => $text('company', 160),
         'unit' => $text('unit', 60), 'payment_method' => (string) ($in['payment'] ?? ''), 'total_cents' => $total,
         'day' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($in['date'] ?? '')) ? $in['date'] : '',
@@ -219,7 +248,7 @@ function agreement_order(array $in, array $priced, ?int $total): array
 function agreement_draft(array $b, ?array $sig): ?string
 {
     $doc = agreement_document($b, true);
-    return $doc && $doc['known'] ? agreement_fill($doc['data'], agreement_facts($b), agreement_sides($b, $sig), null, 'Preview, not submitted yet') : null;
+    return $doc && $doc['known'] ? agreement_fill($doc['data'], agreement_facts($b), agreement_sides($b, $sig), null, agreement_kind($b)['at'], 'Preview, not submitted yet') : null;
 }
 
 /* What that copy is made from is kept for ten minutes (api/agreement-draft.php). */
@@ -233,11 +262,12 @@ function agreement_drafts_clean(): void
 /* The signature in what the browser sent ({sign: {image, way, title, agree}}), checked.
    agree has a box for each document, {process, agreement}: "I have read and agree to ...".
    They come with every signature, never instead of one; a preview is made before them. */
-function signature_from(array $in, bool $agreed = true): array
+function signature_from(array $in, bool $agreed = true, bool $web = false): array
 {
+    $k = AGREEMENTS[$web ? 'web' : 'shoot'];
     $s = $in['sign'] ?? null;
-    if (!is_array($s) || !is_string($s['image'] ?? null) || $s['image'] === '') throw new InvalidArgumentException('Please sign the Media Services Agreement first.');
-    $need = agreement_process() ? ['process', 'agreement'] : ['agreement'];
+    if (!is_array($s) || !is_string($s['image'] ?? null) || $s['image'] === '') throw new InvalidArgumentException('Please sign the ' . $k['name'] . ' first.');
+    $need = agreement_process($k) ? ['process', 'agreement'] : ['agreement'];
     foreach ($agreed ? $need : [] as $doc) {
         if (!is_array($s['agree'] ?? null) || ($s['agree'][$doc] ?? null) !== true) throw new InvalidArgumentException('Tick that you have read and agree to ' . (count($need) > 1 ? 'both documents' : 'the agreement') . ' first.');
     }
@@ -318,7 +348,8 @@ function agreement_pdf(array $a, array $b, ?array $us = null): string
         'client' => $signed ? ['name' => $a['client_name'], 'title' => (string) $a['client_title'], 'png' => (string) base64_decode((string) $a['client_sign'], true), 'date' => $date($a['client_signed_at'])] : null,
     ];
     $record = $signed ? agreement_record($a, $b, $facts, $us) : null;
-    if (empty($a['file_pdf']) && ($a['file_hash'] ?? AGREEMENT_SHA) === AGREEMENT_SHA) return agreement_fill((string) file_get_contents(AGREEMENT_FILE), $facts, $sides, $record);
+    $k = agreement_known($a['file_hash'] ?? AGREEMENTS['shoot']['sha']);
+    if (empty($a['file_pdf']) && $k) return agreement_fill((string) file_get_contents($k['file']), $facts, $sides, $record, $k['at']);
     return agreement_details_page($b, $facts, (string) $a['file_name'], $sides, $record);
 }
 
@@ -326,6 +357,7 @@ function agreement_pdf(array $a, array $b, ?array $us = null): string
 function agreement_record(array $a, array $b, array $f, ?array $us): Pdf
 {
     $when = fn(string $utc) => (new DateTimeImmutable($utc, new DateTimeZone('UTC')))->setTimezone(business_tz())->format('F j, Y, g:i A') . ' Eastern Time';
+    $k = agreement_known($a['file_hash'] ?? AGREEMENTS['shoot']['sha']);
     $pdf = new Pdf();
     $pdf->text(60, 92, 'Signature record', 22, true, [23, 33, 43]);
     $pdf->text(60, 114, 'Belongs to the ' . $a['file_name'] . ' for booking ' . $b['ref'] . '.', 10.5, false, [90, 100, 110]);
@@ -341,13 +373,13 @@ function agreement_record(array $a, array $b, array $f, ?array $us): Pdf
         }
         $y += 16;
     };
-    $part('Order', ['Booking' => $b['ref'], 'Services' => $f['services'], 'Location' => $f['place'], 'Date and time' => $f['day'] . ' at ' . $f['time'] . ' Eastern Time', 'Amount' => $f['amount']]);
+    $part('Order', ['Booking' => $b['ref'], 'Services' => $f['services'], kind_word($b, 'Location', 'Address') => $f['place'], kind_word($b, 'Date and time', 'First meeting') => $f['day'] . ' at ' . $f['time'] . ' Eastern Time', 'Amount' => $f['amount']]);
     $part('Client', [
         'Name' => $a['client_name'] . ($a['client_title'] ? ', ' . $a['client_title'] : ''), 'Email' => $a['client_email'], 'Signed' => $when($a['client_signed_at']),
         'How' => $a['sign_way'] === 'upload' ? 'Added a photo of the signature on the website' : 'Drew the signature on the website',
         'Internet address' => $a['sign_ip'], 'Browser' => $a['sign_agent'],
-        'Agreed to' => 'Ticked "I have read and agree to the ' . (in_array('process', $f['agreed'] ?? [], true) ? 'Creative Process" and "I have read and agree to the ' : '')
-            . (($a['file_hash'] ?? AGREEMENT_SHA) === AGREEMENT_SHA ? 'Media Services Agreement' : $a['file_name']) . '", then signed electronically. The agreement was shown with the details of the order.',
+        'Agreed to' => 'Ticked "I have read and agree to the ' . (in_array('process', $f['agreed'] ?? [], true) ? agreement_kind($b)['process']['name'] . '" and "I have read and agree to the ' : '')
+            . ($k['name'] ?? $a['file_name']) . '", then signed electronically. The agreement was shown with the details of the order.',
     ]);
     if ($us) $part((string) setting('business_name'), ['Name' => $us['name'] . ', ' . $us['title'], 'Signed' => $when($us['at']),
         'How' => 'Signature on file, added ' . ($us['by'] !== '' ? 'in the dashboard by ' . $us['by'] : 'by the booking system' . ($us['together'] ? ' when the client signed' : ''))]);
@@ -356,10 +388,10 @@ function agreement_record(array $a, array $b, array $f, ?array $us): Pdf
     return $pdf;
 }
 
-/* What is written on version 20 of the agreement, and where: words as [page, x, y, size,
+/* What is written on an agreement, and where ($at, from AGREEMENTS): words as [page, x, y, size,
    text, key] and signatures as [page, x, y, w, h, png, key], in points from the bottom left
    of a page of 612 by 792. The PDF and the pages on the order page both use this list. */
-function agreement_marks(array $f, array $sides): array
+function agreement_marks(array $f, array $sides, array $places): array
 {
     $m = new Pdf(); // measures text
     $words = $signs = [];
@@ -382,14 +414,13 @@ function agreement_marks(array $f, array $sides): array
     };
     $put(1, 231.5, 512.4, $f['today'], $fit($f['today'], 56));
     $put(1, 63, 496.9, $f['client'], $fit($f['client'], 438));
-    foreach ([[$f['services'], [488, 488, 488], [[62, 401.2], [62, 375.2], [62, 349.2]]], [$f['place'], [364, 334], [[185, 294.4], [63, 278.9]]]] as [$text, $widths, $at]) {
+    foreach ([[$f['services'], [[62, 401.2, 488], [62, 375.2, 488], [62, 349.2, 488]]], [$f['place'], $places['place']]] as [$text, $at]) {
         $size = 10.5;
+        $widths = array_column($at, 2);
         while (count($rows = $lines($text, $widths, $size)) > count($at) && $size > 6.5) $size -= 0.25;
         foreach ($at as $i => [$x, $y]) if (isset($rows[$i])) $put(1, $x, $y, $rows[$i], $size);
     }
-    $put(1, 419.5, 278.9, $f['day'], $fit($f['day'], 56));
-    $put(1, 492.5, 278.9, $f['time'], $fit($f['time'], 56));
-    $put(1, 377, 227.4, $f['amount'], $fit($f['amount'], 56));
+    foreach (['day', 'time', 'amount'] as $one) $put(1, $places[$one][0], $places[$one][1], $f[$one], $fit($f[$one], 56));
 
     // page 3: name, title, signature and date of each side
     foreach (['business' => 120.0, 'client' => 378.0] as $who => $x) {
@@ -405,9 +436,9 @@ function agreement_marks(array $f, array $sides): array
 /* Writes all of that into the agreement's own file. The original pages stay as they are:
    the words, the signatures and the record page are added on top, the way PDF calls an
    incremental update, and the empty form fields are taken out. */
-function agreement_fill(string $pdf, array $f, array $sides, ?Pdf $record, string $foot = ''): string
+function agreement_fill(string $pdf, array $f, array $sides, ?Pdf $record, array $at, string $foot = ''): string
 {
-    $marks = agreement_marks($f, $sides);
+    $marks = agreement_marks($f, $sides, $at);
     $on = [1 => '', 3 => ''];
     $put = function (int $page, float $x, float $y, string $s, float $size, string $rgb = '0 0 0') use (&$on): void {
         if ($s !== '') $on[$page] .= sprintf("BT %s rg /F1 %.2F Tf %.2F %.2F Td (%s) Tj ET\n", $rgb, $size, $x, $y, Pdf::escape($s));
@@ -513,7 +544,7 @@ function agreement_ask(array $b, string $by = ''): bool
         return insert('agreements', ['booking_id' => (int) $b['id'], 'status' => 'sent', 'provider' => 'website', 'file_name' => mb_substr($doc['title'], 0, 160), 'file_hash' => hash('sha256', $doc['data']),
             'file_pdf' => $doc['known'] ? null : base64_encode($doc['data']), 'client_name' => $b['name'], 'client_email' => $b['email'], 'sent_at' => now_utc(), 'created_at' => now_utc(), 'updated_at' => now_utc()]);
     });
-    $rows = array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Time', 'Address', 'Total']));
+    $rows = booking_rows_short($b, ['Total']);
     $ok = send_template('agreement_request', ['booking' => $b, 'vars' => booking_vars($b), 'rows' => $rows, 'button' => ['Read and sign', booking_link($b) . '&sign=1'],
         'key' => $by === '' ? 'customer:agreement_request:' . $id : null]);
     log_event((int) $b['id'], $ok ? 'agreement' : 'email_failed', ($ok ? 'Link to sign the agreement emailed to ' : 'Could not email the link to sign the agreement to ') . $b['email'] . ($by !== '' ? ', by ' . $by : '') . '.');
@@ -561,7 +592,7 @@ function send_signed_agreement(array $b): bool|string
     $a = agreement_of($b);
     if (!$a || $a['status'] !== 'signed' || (int) $a['signed_size'] === 0) return 'Not sent: the agreement isn\'t signed.';
     agreement_alert($b, $a);
-    $rows = array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Time', 'Address']));
+    $rows = booking_rows_short($b);
     $ok = send_template('agreement_signed', ['booking' => $b, 'vars' => booking_vars($b), 'rows' => $rows, 'button' => ['View your booking', booking_link($b)],
         'files' => ['agreement' => (int) $a['id']], 'key' => 'customer:agreement_signed:' . $a['id']]);
     log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Signed agreement emailed to ' : 'Could not email the signed agreement to ') . $b['email'] . '.');

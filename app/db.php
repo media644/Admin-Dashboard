@@ -5,11 +5,12 @@
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 10; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
+const SCHEMA_VERSION = 11; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
                           // 7: US payment methods, deposits, sales tax, Net 30, dashboard alerts, aerials as an add on,
                           // 8: contacts, automations with their log, email templates, agreement signing, document purposes, residential pay later,
                           // 9: the way a customer wants to pay when the price isn't final yet, a separate billing email and address,
-                          // 10: agreements signed on the website, with both signatures
+                          // 10: agreements signed on the website, with both signatures,
+                          // 11: web development ordered like every other service: its packages, first meeting, agreement and first payment
 
 /* Payment choices when the booking system starts, and for a database that is upgraded
    to version 7. All of them are changed on the admin's Settings page. Orders are paid in
@@ -34,6 +35,13 @@ const CRM_DEFAULTS = [
     'remind_before' => '7, 2',          // days before an invoice is due
     'remind_after' => '3, 7, 14',       // days after it was due
     'preshoot_days' => '0',             // 0: when the booking is confirmed; else days before the shoot
+];
+
+/* What web development orders start with (version 11). Changed on the Settings page. */
+const WEB_DEFAULTS = [
+    'web_deposit_percent' => '50',      // the first payment; 0 turns it off and websites are paid in full at booking
+    'web_meeting_link' => '',           // where video meetings happen; empty: the owner emails a link for each one
+    'web_tax_code' => '',               // the Stripe tax code for websites
 ];
 
 function migrate(PDO $pdo): void
@@ -308,6 +316,15 @@ function migrate(PDO $pdo): void
         $pdo->prepare("UPDATE automation_runs SET status = 'skipped', detail = ?, finished_at = ?, updated_at = ? WHERE automation = 'agreement_send' AND status = 'pending'")
             ->execute(['Not sent: agreements are now signed on the website. You can ask for a signature on the order.', $now, $now]);
     };
+    /* Version 11: web development as a service of its own. kind: "web" on the service, and
+       kept on each order. A package can be a starting price, with a monthly price for
+       maintenance; web: what the customer said about the website and the meeting. */
+    $web_upgrade = function () use ($pdo): void {
+        foreach (["services ADD COLUMN kind VARCHAR(10) NOT NULL DEFAULT 'shoot'", 'packages ADD COLUMN starting_at INT NOT NULL DEFAULT 0', 'packages ADD COLUMN monthly_cents INT NULL',
+            "bookings ADD COLUMN kind VARCHAR(10) NOT NULL DEFAULT 'shoot'", 'bookings ADD COLUMN web TEXT NULL'] as $sql) $pdo->exec('ALTER TABLE ' . $sql);
+        require_once __DIR__ . '/seed.php';
+        web_start($pdo);
+    };
     $email_log_indexes = [
         'CREATE INDEX email_log_status ON email_log (status, id)',
         'CREATE INDEX email_log_booking ON email_log (booking_id)',
@@ -366,6 +383,7 @@ function migrate(PDO $pdo): void
             }
             if ($v < 9) $bill_upgrade();
             if ($v < 10) $sign_upgrade();
+            if ($v < 11) $web_upgrade();
             $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
             if ($pdo->inTransaction()) $pdo->commit();
         } catch (Throwable $e) {
@@ -533,6 +551,7 @@ function migrate(PDO $pdo): void
         seed_documents($pdo);
         crm_start($pdo);
         $sign_upgrade();
+        $web_upgrade();
         $st = $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)');
         $st->execute(['schema_version', (string) SCHEMA_VERSION]);
         if ($pdo->inTransaction()) $pdo->commit();

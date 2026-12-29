@@ -76,6 +76,12 @@ function money_input(?int $cents): string
     return $cents % 100 ? number_format($cents / 100, 2, '.', '') : (string) intdiv($cents, 100);
 }
 
+/* Where an order's payment is; a website has a first payment instead of a deposit. */
+function pay_badge(array $b): string
+{
+    return badge($b['payment_status'], pay_state($b));
+}
+
 function badge(string $value, ?string $label = null): string
 {
     $labels = [
@@ -89,7 +95,7 @@ function badge(string $value, ?string $label = null): string
 function stage_badge(array $b): string
 {
     $s = order_stage($b);
-    return badge('stage-' . $s, ORDER_STAGES[$s]);
+    return badge('stage-' . $s, (is_web($b) ? ['deposit_paid' => 'First payment paid', 'awaiting_delivery' => 'Awaiting launch'][$s] ?? null : null) ?? ORDER_STAGES[$s]);
 }
 
 /* How far an order's agreement is. */

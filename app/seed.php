@@ -866,6 +866,47 @@ function crm_start(PDO $pdo): void
     }
 }
 
+/* Version 11, on new and existing databases: web development with its three packages, the
+   agreement and the process for it, and its settings. The prices, the monthly maintenance
+   and what is included are the client's, December 18, 2026. */
+function web_start(PDO $pdo): void
+{
+    $run = function (string $sql, array $args = []) use ($pdo): PDOStatement { $st = $pdo->prepare($sql); $st->execute($args); return $st; };
+    foreach (WEB_DEFAULTS as $k => $v) {
+        if ($run('SELECT v FROM settings WHERE k = ?', [$k])->fetchColumn() === false) $run('INSERT INTO settings (k, v) VALUES (?, ?)', [$k, $v]);
+    }
+    if ($run("SELECT id FROM services WHERE slug = 'web-development'")->fetchColumn() === false) {
+        $sort = 1 + (int) $run('SELECT MAX(sort) FROM services')->fetchColumn();
+        $run('INSERT INTO services (slug, name, description, image, duration_minutes, sort, active, kind) VALUES (?, ?, ?, ?, 30, ?, 1, ?)', ['web-development', 'Web development',
+            'Custom websites, online stores and web apps, from a five page site to a full web app.', 'assets/img/web/showcase/store-06.webp', $sort, 'web']);
+        $sid = (int) $run("SELECT id FROM services WHERE slug = 'web-development'")->fetchColumn();
+        $run('INSERT INTO categories (slug, service_id, title, intro, sizes, cols, sort, active) VALUES (?, ?, ?, ?, ?, 3, ?, 1)', ['web-development', $sid, 'Web Development',
+            'Custom websites, online stores and web apps, from a five page site to a full web app. Each package has optional monthly maintenance once your site is live.', '',
+            1 + (int) $run('SELECT MAX(sort) FROM categories')->fetchColumn()]);
+        $cid = (int) $run("SELECT id FROM categories WHERE slug = 'web-development'")->fetchColumn();
+        foreach ([
+            ['Stand Out', 300000, 10000, 0, ['5 to 10 pages: home, about, services, contact and more', 'Custom responsive design, mobile friendly', 'Contact form and basic SEO setup',
+                'Simple CMS for editing text and images', 'Timeline: 3 to 6 weeks']],
+            ['Blow Them Away', 800000, 25000, 1, ['11 to 20 pages with custom layouts', 'Blog or resource section, full CMS', 'Integrations: CRM, email marketing, payments, booking',
+                'Animations, advanced SEO and analytics setup', 'Performance and accessibility optimization', 'Timeline: 2 to 4 months']],
+            ['Out of This World', 1500000, 50000, 0, ['Custom web app features: user accounts, dashboards, portals', 'Ecommerce with custom checkout or inventory logic', 'Complex API integrations and a custom backend',
+                'Advanced animations, 3D and interactive elements', 'Multi language, security hardening and load testing', 'Ongoing support and maintenance plan', 'Timeline: 4 to 6 months or more']],
+        ] as $i => [$title, $price, $monthly, $dark, $bullets]) {
+            $run('INSERT INTO packages (category_id, title, full_name, price_cents, bullets, dark, sort, active, starting_at, monthly_cents) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)',
+                [$cid, $title, $title . ' website', $price, implode("\n", $bullets), $dark, $i + 1, $monthly]);
+        }
+    }
+    foreach ([
+        // both are read on the order page only; the process also goes out with the confirmation
+        ['web-development-agreement', 'Web development agreement', 'Sets out the work, the price and the payments for a website, so we\'re both clear on what\'s included.', 'assets/docs/Web-Development-Agreement.pdf', 'agreement', 'all', '', 5],
+        ['web-development-process', 'Our web development process', 'What to expect when we build your website, in nine steps, from choosing your package to your launch.', 'assets/docs/Web-Development-Process.pdf', 'attachment', 'new', 'booking_confirmation', 6],
+    ] as [$slug, $title, $about, $file, $use, $who, $to, $sort]) {
+        if ($run('SELECT id FROM documents WHERE slug = ?', [$slug])->fetchColumn() !== false) continue;
+        $run('INSERT INTO documents (slug, title, description, file_url, sort, active, section, purposes, services, audience, attach_to, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)',
+            [$slug, $title, $about, $file, $sort, 'Before you book', $use, 'web-development', $who, $to, gmdate('Y-m-d H:i:s')]);
+    }
+}
+
 /* Takes aerials out of the packages already in a database and adds them as an add on
    (client's changes, December 2026). Only the exact words from the price sheet are
    changed, so anything edited in the admin stays as it is. */
