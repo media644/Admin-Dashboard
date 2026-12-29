@@ -325,8 +325,8 @@ td.ref { max-width: 230px; overflow-wrap: anywhere; }
 .badge-stage-paid, .badge-invoice-paid, .badge-agreement-signed, .badge-run-successful, .badge-stage-in_progress { background: #000; color: #fff; }
 .badge-stage-processing, .badge-stage-deposit_paid, .badge-invoice-partial, .badge-agreement-client_signed, .badge-converted { background: #e9e9e9; }
 .badge-stage-completed, .badge-closed { background: #e9e9e9; border-color: #e9e9e9; }
-.badge-stage-cancelled, .badge-invoice-cancelled, .badge-invoice-draft, .badge-agreement-none, .badge-agreement-sending, .badge-agreement-cancelled, .badge-run-skipped { border-color: #bbb; color: var(--muted); }
-.badge-agreement-failed, .badge-agreement-declined, .badge-agreement-expired, .badge-run-failed { border-color: var(--red); color: var(--red); }
+.badge-stage-cancelled, .badge-invoice-cancelled, .badge-invoice-draft, .badge-agreement-none, .badge-agreement-cancelled, .badge-run-skipped { border-color: #bbb; color: var(--muted); }
+.badge-run-failed { border-color: var(--red); color: var(--red); }
 .badge-invoice-overdue { border-color: var(--red); background: var(--red); color: #fff; }
 
 /* automations */
@@ -390,3 +390,28 @@ details[open] > .doc-add { margin-bottom: 18px; }
   .mail-list ul { grid-template-columns: minmax(0, 1fr); }
   .mail-preview { height: 560px; }
 }
+
+/* signatures: the saved one, and the box to draw or add one (sign.js) */
+.signature { display: block; max-width: 260px; max-height: 90px; margin: 4px 0 8px; }
+.field-name { display: block; margin-bottom: 5px; font-weight: 650; font-size: 0.92rem; }
+.sign { max-width: 560px; }
+.sign [hidden] { display: none; }
+.sign-ways { display: flex; gap: 4px; width: fit-content; margin-bottom: 10px; padding: 4px; border-radius: 999px; background: var(--bg); }
+.sign-way { min-height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.sign-way[aria-pressed="true"] { background: #000; color: #fff; }
+.sign-sheet { position: relative; height: 190px; border: 1.5px solid #cfcfcf; border-radius: 12px; background: #fff; }
+.sign-canvas { display: block; width: 100%; height: 100%; border-radius: 12px; cursor: crosshair; touch-action: none; }
+.sign-hint { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 20px; color: var(--muted); text-align: center; pointer-events: none; }
+.field label.sign-drop { position: relative; display: grid; place-items: center; min-height: 190px; margin: 0; padding: 20px; border: 1.5px dashed #9a9a9a; border-radius: 12px; background: #fff; font-weight: 400; text-align: center; cursor: pointer; }
+.sign-drop.is-over, .sign-drop:hover { border-color: #000; }
+.sign-drop[aria-busy="true"] { opacity: 0.5; }
+.sign-file { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; }
+.sign-drop:focus-within { outline: 2px solid #000; outline-offset: 3px; }
+.sign-drop-text { display: grid; gap: 4px; max-width: 34ch; }
+.sign-drop-text span { color: var(--muted); }
+.sign-photo { max-width: 100%; max-height: 150px; }
+.sign-error { margin: 8px 0 0; color: var(--red); font-weight: 600; }
+.sign-tools { display: flex; gap: 16px; margin-top: 8px; }
+.sign-tool { min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.sign-tool:disabled { color: #9a9a9a; text-decoration: none; cursor: default; }
+.sign-way:focus-visible, .sign-tool:focus-visible { outline: 2px solid #000; outline-offset: 2px; }

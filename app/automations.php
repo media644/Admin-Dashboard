@@ -68,12 +68,14 @@ const AUTOMATIONS = [
     'alert_invoice_overdue' => ['group' => 'payments', 'name' => 'Tell you about an overdue invoice', 'trigger' => 'An unpaid invoice passes its due date',
         'what' => 'Emails you which invoice it is.', 'switch' => 'notify_on_invoice_overdue'],
 
-    'agreement_send' => ['group' => 'documents', 'name' => 'Send the agreement to sign', 'trigger' => 'An order is paid. For Book now, pay later you choose: right after booking, or after payment',
-        'what' => 'Fills in the Media Services Agreement and sends it for signature through SignWell.', 'template' => 'agreement_request'],
-    'agreement_signed' => ['group' => 'documents', 'name' => 'Signed agreement', 'trigger' => 'The customer and you have both signed',
-        'what' => 'Saves the signed copy with the order and emails it to the customer.', 'template' => 'agreement_signed'],
-    'alert_agreement' => ['group' => 'documents', 'name' => 'Tell you about an agreement', 'trigger' => 'An agreement is signed, declined, expired or can\'t be sent',
-        'what' => 'Emails you what happened.', 'switch' => 'notify_on_agreement'],
+    'agreement_send' => ['group' => 'documents', 'name' => 'Ask for a signature', 'trigger' => 'You set the price of an order that was placed without one. Every other order is signed on the website before it\'s placed',
+        'what' => 'Emails the customer a secure link to read and sign the Media Services Agreement.', 'template' => 'agreement_request'],
+    'agreement_sign' => ['group' => 'documents', 'name' => 'Add your signature', 'trigger' => 'The customer signs on the website',
+        'what' => 'Adds your name, title and signature from Settings with the same date, and saves the finished PDF with the order.'],
+    'agreement_signed' => ['group' => 'documents', 'name' => 'Signed agreement', 'trigger' => 'The booking is confirmed and the agreement is signed by both',
+        'what' => 'Emails the customer the signed copy.', 'template' => 'agreement_signed'],
+    'alert_agreement' => ['group' => 'documents', 'name' => 'Tell you about an agreement', 'trigger' => 'A confirmed booking has its signed agreement, or a customer signs one from their link',
+        'what' => 'Emails you, with the signed copy.', 'switch' => 'notify_on_agreement'],
     'preshoot' => ['group' => 'documents', 'name' => 'Pre shoot instructions', 'trigger' => 'A booking is confirmed, or some days before the shoot',
         'what' => 'Emails the documents marked as pre shoot instructions for that service.', 'template' => 'preshoot'],
 ];
@@ -277,7 +279,8 @@ function run_handler(string $key): ?callable
             return $p ? send_receipt_email($b, current_invoice($b), $p) : 'That payment was deleted.';
         }),
         'invoice_before', 'invoice_due', 'invoice_overdue' => $booking(fn($b, $r) => send_invoice_reminder($b, $r)),
-        'agreement_send' => $booking(fn($b, $r) => agreement_send_due($b, $r)),
+        'agreement_send' => $booking(fn($b) => agreement_send_due($b)),
+        'agreement_sign' => $booking(fn($b) => agreement_sign_due($b)),
         'agreement_signed' => $booking(fn($b) => send_signed_agreement($b)),
         'delivery_email' => $booking(fn($b) => send_delivery_email($b)),
         'invoice_send' => $booking(function ($b, $r) {

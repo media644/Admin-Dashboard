@@ -5,10 +5,11 @@
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 9; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
+const SCHEMA_VERSION = 10; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
                           // 7: US payment methods, deposits, sales tax, Net 30, dashboard alerts, aerials as an add on,
                           // 8: contacts, automations with their log, email templates, agreement signing, document purposes, residential pay later,
-                          // 9: the way a customer wants to pay when the price isn't final yet, a separate billing email and address
+                          // 9: the way a customer wants to pay when the price isn't final yet, a separate billing email and address,
+                          // 10: agreements signed on the website, with both signatures
 
 /* Payment choices when the booking system starts, and for a database that is upgraded
    to version 7. All of them are changed on the admin's Settings page. Orders are paid in
@@ -19,7 +20,6 @@ const PAY_DEFAULTS = [
     'allow_ach' => '1',          // bank account, ACH Direct Debit through Stripe
     'allow_transfer' => '1',     // bank or wire transfer
     'allow_paypal' => '1',       // needs PayPal's keys
-    'allow_net30' => '0',        // customers can ask for 30 days; the owner approves each one
     'deposit_percent' => '0',    // 0 turns deposits off
     'transfer_days' => '5',      // how long a transfer is waited for
     'stripe_tax' => '1',         // Stripe Tax works out sales tax from the address
@@ -29,11 +29,8 @@ const PAY_DEFAULTS = [
 const CRM_DEFAULTS = [
     'allow_paylater' => '1',            // Book now, pay later: residential real estate only
     'paylater_days' => '30',
-    'agreement_paylater' => 'booking',  // when a pay later order gets its agreement: booking or payment
-    'agreement_days' => '30',           // how long a customer has to sign
     'signer_name' => '',                // who signs for the business; the owner fills these in
     'signer_title' => '',
-    'signer_email' => '',
     'remind_before' => '7, 2',          // days before an invoice is due
     'remind_after' => '3, 7, 14',       // days after it was due
     'preshoot_days' => '0',             // 0: when the booking is confirmed; else days before the shoot
@@ -290,6 +287,23 @@ function migrate(PDO $pdo): void
     $bill_upgrade = function () use ($pdo, $bill_columns): void {
         foreach ($bill_columns as $col) $pdo->exec("ALTER TABLE bookings ADD COLUMN $col");
     };
+    /* Version 10. Agreements are signed on the website: the customer's signature and how it
+       was made, and the business's own signature (private_files, for signed in admins only).
+       Orders from before keep the way they were agreed: nobody is asked to sign by itself. */
+    $sign_columns = ['client_title VARCHAR(120) NULL', "client_sign $long NULL", 'sign_way VARCHAR(10) NULL', 'sign_ip VARCHAR(45) NULL', 'sign_agent VARCHAR(300) NULL',
+        'signer_title VARCHAR(120) NULL', 'facts TEXT NULL', "file_pdf $long NULL"];
+    $sign_upgrade = function () use ($pdo, $sign_columns, $long, $end): void {
+        foreach ($sign_columns as $col) $pdo->exec("ALTER TABLE agreements ADD COLUMN $col");
+        $pdo->exec("CREATE TABLE private_files (
+            k VARCHAR(40) NOT NULL PRIMARY KEY,
+            data $long,
+            updated_at VARCHAR(19) NOT NULL
+        )" . $end);
+        $now = gmdate('Y-m-d H:i:s');
+        $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)')->execute(['sign_since', $now]);
+        $pdo->prepare("UPDATE automation_runs SET status = 'skipped', detail = ?, finished_at = ?, updated_at = ? WHERE automation = 'agreement_send' AND status = 'pending'")
+            ->execute(['Not sent: agreements are now signed on the website. You can ask for a signature on the order.', $now, $now]);
+    };
     $email_log_indexes = [
         'CREATE INDEX email_log_status ON email_log (status, id)',
         'CREATE INDEX email_log_booking ON email_log (booking_id)',
@@ -347,6 +361,7 @@ function migrate(PDO $pdo): void
                 crm_start($pdo);
             }
             if ($v < 9) $bill_upgrade();
+            if ($v < 10) $sign_upgrade();
             $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
             if ($pdo->inTransaction()) $pdo->commit();
         } catch (Throwable $e) {
@@ -513,6 +528,7 @@ function migrate(PDO $pdo): void
         seed($pdo);
         seed_documents($pdo);
         crm_start($pdo);
+        $sign_upgrade();
         $st = $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)');
         $st->execute(['schema_version', (string) SCHEMA_VERSION]);
         if ($pdo->inTransaction()) $pdo->commit();

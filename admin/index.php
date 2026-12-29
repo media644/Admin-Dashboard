@@ -13,7 +13,7 @@ $stats = [
     ['Orders waiting for you', $n('SELECT COUNT(*) AS n FROM bookings WHERE ' . NEEDS_OWNER), 'orders.php?show=you'],
     ['Upcoming shoots', $n("SELECT COUNT(*) AS n FROM bookings WHERE day >= ? AND status = 'confirmed'", [$today]), 'bookings.php'],
     ['New messages', $n("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'"), 'inquiries.php'],
-    ['Agreements to sign', $n("SELECT COUNT(*) AS n FROM agreements a JOIN bookings b ON b.id = a.booking_id WHERE a.status IN ('sent', 'viewed', 'client_signed') AND b.status <> 'cancelled'"), 'orders.php?show=sign'],
+    ['Agreements to sign', $n("SELECT COUNT(*) AS n FROM agreements a JOIN bookings b ON b.id = a.booking_id WHERE a.status = 'sent' AND b.status IN ('pending', 'confirmed')"), 'orders.php?show=sign'],
     ['Still owed on invoices', $whole($owed), 'invoices.php?show=owed'],
     ['Received this month', $whole($paid), 'payments.php'],
 ];

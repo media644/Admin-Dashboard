@@ -119,8 +119,6 @@ function catalog(): array
         'areas' => $areas,
         'payments' => pay_options(),
         'agreement' => agreement_link(),
-        // is the agreement sent by email to sign? Then the order page says so
-        'signing' => auto_on('agreement_send') && agreement_problem() === '',
         // documents to read before ordering, each for some services or for all
         'requirements' => array_map(fn($d) => ['title' => $d['title'], 'url' => str_starts_with($d['url'], 'api/') ? app_url($d['url']) : $d['url'], 'services' => $d['services']], documents_public('requirements')),
         'lead_hours' => max(0, (int) setting('lead_hours', '48')),
@@ -367,7 +365,13 @@ function create_booking(array $in): array
     if (strlen(preg_replace('/\D/', '', $phone)) < 10) throw new InvalidArgumentException('Enter a phone number we can reach you on.');
     if ($street === '' || $city === '' || $state === '') throw new InvalidArgumentException('Enter the shoot address.');
     if (!preg_match('/^\d{5}(-\d{4})?$/', $zip)) throw new InvalidArgumentException('Enter a 5 digit ZIP code.');
-    if (empty($in['agree'])) throw new InvalidArgumentException('Please agree to the Media Services Agreement.');
+    // A price that is final goes into the agreement, so it's signed with the order. Any other
+    // order gets a link to sign once the owner has set its price.
+    $sig = $priced['total'] !== null && $priced['total'] > 0 && agreement_for_quote($in, $priced, null) ? signature_from($in) : null;
+
+    foreach (['website', 'payment'] as $p) { // the boxes before the last button, for every way to pay
+        if (!is_array($in['policies'] ?? null) || ($in['policies'][$p] ?? null) !== true) throw new InvalidArgumentException('Tick that you have read and agree to the website policies and the payment policies first.');
+    }
 
     $pay = pay_options();
     $method = (string) ($in['payment'] ?? '');
@@ -436,15 +440,15 @@ function create_booking(array $in): array
         'terms' => $later ? 'paylater' : 'standard',
         'request_id' => preg_match('/^[A-Za-z0-9-]{16,64}$/', (string) ($in['request_id'] ?? '')) ? (string) $in['request_id'] : null,
         'payment_status' => 'unpaid',
-        // pay later (and invoices, when they're on in Settings) confirm the booking right away;
+        // pay later confirms the booking right away;
         // everything else waits for money, a price or the owner
-        'status' => $total !== null && ($later || ($method === 'invoice' && !$net30 && setting_on('allow_invoice', '0'))) ? 'confirmed' : 'pending',
+        'status' => $total !== null && $later ? 'confirmed' : 'pending',
         'hold_until' => in_array($method, HELD_WAYS, true) ? gmdate('Y-m-d H:i:s', time() + HOLD_SECONDS) : null,
         'created_at' => $now,
         'updated_at' => $now,
     ];
 
-    $id = with_booking_lock(function () use ($data, $day, $time, $priced) {
+    $id = with_booking_lock(function () use ($data, $day, $time, $priced, $sig) {
         if (!in_array($time, open_times($day, $priced['duration']), true)) {
             throw new InvalidArgumentException('That time was just taken or is no longer open. Please choose another time.');
         }
@@ -452,11 +456,20 @@ function create_booking(array $in): array
             if (!row('SELECT id FROM bookings WHERE ref = ?', [$data['ref']])) break;
             $data['ref'] = 'CDI-' . random_code(6);
         }
-        return insert('bookings', $data);
+        $id = insert('bookings', $data);
+        try {
+            // with the company name as it was on the agreement: a brokerage typed at the payment comes after
+            if ($sig) agreement_client_signs(array_merge(booking_by_id($id), $sig['company'] !== null ? ['company' => $sig['company']] : []), $sig);
+        } catch (Throwable $e) { // never an order without its signature
+            q('DELETE FROM bookings WHERE id = ?', [$id]);
+            throw $e;
+        }
+        return $id;
     });
 
     $b = booking_by_id($id);
     log_event($id, 'created', 'Ordered online, ' . ($b['total_cents'] === null ? 'price to confirm' . ($wish ? ', would like to pay by ' . WISH_WAYS[$wish] : '') : 'paying by ' . lcfirst(pay_way_label($method)) . ($plan === 'deposit' ? ', ' . deposit_percent() . '% deposit' : '') . ($net30 ? ', asked for Net 30' : '')) . '.');
+    log_event($id, 'policies', $name . ' ticked "I have read and agree to the website policies" and "I have read and agree to the payment policies".');
     if ($tax && $tax['cents'] === null) log_event($id, 'attention', 'Sales tax couldn\'t be worked out for this order, so none was added.');
     $b = contact_for_booking($b);
     crm_sync($id);
@@ -560,7 +573,7 @@ function issue_invoice(array $b, string $by): array
     if (($b['terms_status'] ?? '') === 'requested') throw new InvalidArgumentException('This customer asked for Net 30. Approve or decline that first; the invoice then goes out by itself.');
     $inv = create_invoice($b, $by);
     $b = booking_by_id((int) $b['id']);
-    if ($b['status'] === 'pending' && (is_pay_after($b) || setting_on('allow_invoice', '0'))) {
+    if ($b['status'] === 'pending' && is_pay_after($b)) {
         update('bookings', (int) $b['id'], ['status' => 'confirmed', 'hold_until' => null, 'updated_at' => now_utc()]);
         $b = booking_by_id((int) $b['id']);
     }
@@ -733,7 +746,6 @@ function booking_public(array $b): array
     $busy = in_array($b['payment_status'], ['processing', 'refunded', 'disputed'], true);
     // what is still owed can be paid here: an invoice, or the rest after a deposit
     $can_owe = $live && !$waiting && !$busy && $due > 0 && ($inv || $b['payment_status'] === 'awaiting_transfer' || $b['payment_status'] === 'expired' || $b['payment_status'] === 'failed');
-    $signing = agreement_of($b);
     $bank = $live && in_array($b['payment_status'], ['awaiting_transfer', 'expired'], true) ? transfer_of($b) : null;
     return [
         'ref' => $b['ref'],
@@ -741,7 +753,7 @@ function booking_public(array $b): array
         'payment_status' => $b['payment_status'],
         'payment_label' => pay_label($b['payment_status']),
         'payment_method' => $b['payment_method'],
-        'payment_way' => pay_way_label($b['payment_method']),
+        'payment_way' => $b['payment_method'] === 'invoice' && $live && $b['status'] === 'pending' && $pay['invoice'] ? 'We contact you to take the payment' : pay_way_label($b['payment_method']),
         'pay_wish' => $b['total_cents'] === null && $b['pay_wish'] ? WISH_WAYS[$b['pay_wish']] ?? null : null,
         'plan' => $b['pay_plan'],
         'deposit' => is_deposit($b) ? money((int) $b['deposit_cents'], true) : null,
@@ -750,15 +762,8 @@ function booking_public(array $b): array
         'due_now' => $due > 0 ? money($due, true) : null,
         'terms' => ['request' => $b['terms_status'] ?? null, 'net30' => ($b['terms'] ?? '') === 'net30', 'later' => $b['payment_method'] === 'paylater', 'days' => paylater_days()],
         'confirmed' => $b['status'] === 'confirmed',
-        // the agreement to sign, once it was sent; its secure link is only for this customer
-        'agreement' => $live && $signing && $signing['status'] !== 'sending' && $signing['status'] !== 'cancelled' && $signing['status'] !== 'failed' ? [
-            'status' => $signing['status'],
-            'label' => ['sent' => 'Waiting for your signature', 'viewed' => 'Waiting for your signature', 'client_signed' => 'Signed by you, waiting for ours', 'signed' => 'Signed', 'declined' => 'Declined', 'expired' => 'Expired'][$signing['status']] ?? '',
-            'url' => in_array($signing['status'], ['sent', 'viewed'], true) ? (string) $signing['sign_url'] : '',
-            'test' => (int) $signing['test'] === 1,
-        ] : null,
-        // it's on its way by email: the page looks again in a moment
-        'agreement_soon' => $live && (!$signing || $signing['status'] === 'sending') && agreement_wanted($b) && auto_on('agreement_send') && agreement_problem() === '',
+        // the agreement: to sign here, or the signed copy to open
+        'agreement' => $live ? agreement_public($b) : null,
         'delivery' => $b['status'] === 'completed' ? (string) $b['delivery_url'] : '',
         'service' => $b['service_name'],
         'package' => $b['package_name'],
@@ -873,13 +878,12 @@ function booking_state(array $b): string
 /* What the customer should know about the payment, for {payment} in the order emails. */
 function booking_payment_words(array $b, ?array $inv, string $state): string
 {
-    $due = $inv ? h(short_day($inv['due_on'])) : '';
     $number = $inv ? h($inv['number']) : '';
     switch ($state) {
         case 'quote':
             return 'Part of the price needs our confirmation first, so we\'ll review your order and email you the final price with an invoice.'
                 . ($b['payment_method'] === 'paylater' ? ' You\'ll have ' . paylater_days() . ' days to pay it.' : '')
-                . ($b['pay_wish'] ? ' It has a secure link to pay by ' . (WISH_WAYS[$b['pay_wish']] ?? 'card') . '. Nothing is charged before that.' : '') . ' Your time is held for you.';
+                . ($b['pay_wish'] ? ' It has a secure link to pay by ' . (WISH_WAYS[$b['pay_wish']] ?? 'card') . '. Nothing is charged before that.' : '') . ($b['payment_method'] === 'paylater' ? '' : ' Payment is due when the invoice arrives.') . ' Your time is held for you.';
         case 'net30':
             return 'You asked to pay within 30 days (Net 30). We\'ll look at that and email you our answer with your invoice. Your time is held for you.';
         case 'paid':
@@ -894,11 +898,11 @@ function booking_payment_words(array $b, ?array $inv, string $state): string
             return 'Send ' . h(money((int) ($t['amount'] ?? 0), true)) . ' by bank or wire transfer to the account below' . ($b['pay_by'] ? ' by ' . h(short_day($b['pay_by'])) : '')
                 . ', with the reference, so we can match it. Your booking is confirmed when the money arrives.' . (is_deposit($b) ? ' ' . deposit_words($b, null) : '');
         case 'later':
-            return 'With Book now, pay later there is nothing to pay today. ' . ($inv ? 'Your invoice ' . $number . ' is attached. It\'s due by ' . $due . '.' : 'We\'ll email your invoice shortly.') . ' ' . implode(' ', how_to_pay($b));
+            return 'With Book now, pay later there is nothing to pay today. ' . ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv) : 'We\'ll email your invoice shortly.') . ' ' . implode(' ', how_to_pay($b));
         case 'invoice':
-            return (($b['terms'] ?? '') === 'net30' ? 'We approved your request to pay within 30 days (Net 30). ' : '') . ($inv ? 'Your invoice ' . $number . ' is attached. It\'s due by ' . $due . '.' : 'We\'ll email your invoice shortly.') . ' ' . implode(' ', how_to_pay($b));
+            return (($b['terms'] ?? '') === 'net30' ? 'We approved your request to pay within 30 days (Net 30). ' : '') . ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv) : 'We\'ll email your invoice shortly.') . ' ' . implode(' ', how_to_pay($b));
     }
-    return ($inv ? 'Your invoice ' . $number . ' is attached. It\'s due by ' . $due . '.' : 'We\'ll email your invoice shortly.') . ' Your time is held, and your booking is confirmed when the invoice is paid. ' . implode(' ', how_to_pay($b));
+    return ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv) : 'We\'ll email your invoice shortly.') . ' Your time is held, and your booking is confirmed when it\'s paid. ' . (pay_options()['invoice'] ? 'We\'ll contact you to take the payment. ' : '') . implode(' ', how_to_pay($b));
 }
 
 /* The customer's order email: "we received it" while it isn't confirmed, "you're booked"
@@ -913,7 +917,11 @@ function send_booking_email(array $b, ?array $inv): bool|string
     if ($state === 'transfer' && ($t = transfer_of($b))) $rows = transfer_rows($t) + $rows;
     if ($inv) $rows['Invoice'] = $inv['number'] . ($owed ? ($state === 'deposit' ? ', ' . money(invoice_balance($inv), true) . ' still to pay' : ', due ' . short_day($inv['due_on'])) : ', paid');
     $words = booking_payment_words($b, $inv, $state);
-    $sign = agreement_wanted($b) && auto_on('agreement_send') && agreement_problem() === '' ? 'Next, look for an email with your Media Services Agreement. Please sign it before the shoot: we can\'t start work without it.' : '';
+    $agreed = agreement_of($b);
+    $copy = $b['status'] === 'confirmed' ? 'We\'ll email you the signed copy.' : 'Once your booking is confirmed, we email you the signed copy.';
+    $sign = ['client_signed' => 'You signed the Media Services Agreement. ' . $copy, 'signed' => 'Your Media Services Agreement is signed by both of us. ' . $copy,
+        'sent' => 'Please sign your Media Services Agreement with the button below: we can\'t start work without it.'][$agreed['status'] ?? ''] ?? '';
+    if (!$agreed && $state === 'quote') $sign = 'With the final price you also get a link to read and sign the Media Services Agreement.';
     $ok = send_template($b['status'] === 'confirmed' ? 'booking_confirmation' : 'order_confirmation', [
         'booking' => $b,
         'to' => $inv ? bill_to($b) : $b['email'],
@@ -947,7 +955,7 @@ function notify_booking(array $b, ?array $inv = null): int
     $owed = $inv && invoice_balance($inv) > 0;
     $way = pay_way_label($b['payment_method']);
     $how = ['quote' => 'price to confirm', 'net30' => 'asks for Net 30', 'paid' => 'paid', 'deposit' => 'deposit paid', 'processing' => 'bank payment on its way',
-        'transfer' => 'waiting for a transfer', 'invoice' => 'invoice requested', 'later' => 'book now, pay later', 'unpaid' => 'waiting for its invoice to be paid'][$state];
+        'transfer' => 'waiting for a transfer', 'invoice' => 'invoice sent', 'later' => 'book now, pay later', 'unpaid' => 'contact them to take the payment'][$state];
     $say = [
         'quote' => 'Part of the price needs confirming: set it on the order, then send the invoice.' . ($b['payment_method'] === 'paylater' ? ' They chose Book now, pay later.' : '')
             . ($b['pay_wish'] ? ' They would like to pay by ' . (WISH_WAYS[$b['pay_wish']] ?? 'card') . '.' : ''),
@@ -956,9 +964,9 @@ function notify_booking(array $b, ?array $inv = null): int
         'deposit' => 'They paid the deposit (' . h($way) . '). ' . ($inv ? h(money(invoice_balance($inv), true)) . ' is due before you deliver the media.' : ''),
         'processing' => 'They paid from their bank account. It can take up to 4 business days to arrive, so don\'t deliver the media until it\'s marked paid.',
         'transfer' => 'They\'ll send a bank or wire transfer. The time is held until it arrives.',
-        'invoice' => 'They chose to pay by invoice' . ($inv ? ', and invoice ' . h($inv['number']) . ' was emailed to them.' : '.'),
+        'invoice' => 'They pay by invoice' . ($inv ? ', and invoice ' . h($inv['number']) . ' was emailed to them.' : '.'),
         'later' => 'They chose Book now, pay later' . ($inv ? '. Invoice ' . h($inv['number']) . ' was emailed to them and is due by ' . h(short_day($inv['due_on'])) . '.' : '.') . ' The booking is confirmed.',
-        'unpaid' => 'No online payment is connected, so ' . ($inv ? 'invoice ' . h($inv['number']) . ' was emailed to them.' : 'they need an invoice.') . ' The booking is confirmed when it\'s paid.',
+        'unpaid' => 'Online payment isn\'t connected yet, so contact them to take the payment, then record it on the order: that confirms the booking.' . ($inv ? ' Invoice ' . h($inv['number']) . ' was emailed to them.' : ''),
     ][$state];
     $istate = $inv ? invoice_state($inv) : '';
     $extra = $inv ? ['Invoice' => $inv['number'] . ', ' . ($owed && $istate === 'open' ? 'due ' . short_day($inv['due_on'])
@@ -997,7 +1005,7 @@ function send_receipt_email(array $b, ?array $inv, array $p): bool
 {
     $full = !$inv || $inv['status'] === 'paid';
     $amount = money((int) $p['amount_cents'], true);
-    $words = $inv ? ($full ? 'Your invoice is paid in full; a copy is attached.' : (is_deposit($b) ? deposit_words($b, $inv) : 'The rest, ' . h(money(invoice_balance($inv), true)) . ', is due by ' . h(short_day($inv['due_on'])) . '.')) : '';
+    $words = $inv ? ($full ? 'Your invoice is paid in full; a copy is attached.' : (is_deposit($b) ? deposit_words($b, $inv) : 'The rest, ' . h(money(invoice_balance($inv), true)) . ', is ' . (due_at_booking($inv) ? 'due now.' : 'due by ' . h(short_day($inv['due_on'])) . '.'))) : '';
     $ok = send_template('payment_confirmation', [
         'booking' => $b,
         'vars' => ['amount' => $amount, 'payment' => ['html' => $words]] + booking_vars($b, $inv),

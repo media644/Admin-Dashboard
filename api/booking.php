@@ -14,9 +14,4 @@ release_stale_holds();
 run_due_jobs_later();
 $b = booking_by_id((int) $b['id']);
 invoice_seen(current_invoice($b));
-// back from signing: ask how it stands instead of waiting for the webhook
-$a = agreement_of($b);
-if ($a && in_array($a['status'], ['sent', 'viewed'], true) && (string) $a['checked_at'] < gmdate('Y-m-d H:i:s', time() - 60)) {
-    try { agreement_check($a); } catch (Throwable $e) { error_log('Agreement check: ' . $e->getMessage()); }
-}
 json_out(['ok' => true, 'booking' => booking_public($b)]);

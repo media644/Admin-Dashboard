@@ -19,7 +19,7 @@ const NOTIFY_TYPES = [
         'payment_problem' => ['Payment failed, late, refunded or disputed', 'A payment fails, a transfer doesn\'t arrive, money is refunded or disputed, or money arrives for a cancelled booking.', 'Payment problem'],
         'booking_cancelled' => ['Booking cancelled on the website', 'A booking is cancelled because its payment was never finished or the time was taken.', 'Booking cancelled'],
         'invoice_overdue' => ['Invoice overdue', 'An unpaid invoice passes its due date.', 'Invoice overdue'],
-        'agreement' => ['Agreement signed, declined or expired', 'A customer\'s agreement is signed, declined or expired, or couldn\'t be sent.', 'Agreement'],
+        'agreement' => ['Agreement signed', 'An agreement is signed by the customer and by you, with the signed copy, or a customer signed one from their link.', 'Agreement'],
         'contact' => ['Contact form message', 'Someone sends a message through the contact form.', 'Contact form'],
     ],
     'dashboard' => [
@@ -58,7 +58,7 @@ function notify_stamp(?DateTimeImmutable $at = null): string
 
 /* Sends one alert. $key names the event (the same key is never emailed twice). Returns
    true when it was sent, or was sent before. */
-function notify_admin(string $type, string $key, string $subject, string $title, array $paras, array $rows = [], ?array $button = null, ?int $booking_id = null, ?string $reply_to = null, array $refs = []): bool
+function notify_admin(string $type, string $key, string $subject, string $title, array $paras, array $rows = [], ?array $button = null, ?int $booking_id = null, ?string $reply_to = null, array $refs = [], array $files = []): bool
 {
     try {
         $types = notify_types();
@@ -85,7 +85,7 @@ function notify_admin(string $type, string $key, string $subject, string $title,
         ];
         mail_last_id(0);
         $ok = send_mail(implode(', ', $to), $subject, email_text($title, $paras, $rows, $button, [], $o), email_html($title, $paras, $rows, $button, [], $o),
-            $reply_to, [], ['kind' => 'alert', 'type' => $type, 'key' => 'alert:' . $key, 'booking_id' => $booking_id]);
+            $reply_to, mail_files($files), ['kind' => 'alert', 'type' => $type, 'key' => 'alert:' . $key, 'booking_id' => $booking_id, 'files_ref' => $files ?: null]);
         $mail = mail_last_id();
         $log($ok ? 'successful' : 'failed', '', $ok ? '' : (string) (row('SELECT error FROM email_log WHERE id = ?', [$mail])['error'] ?? 'The email wasn\'t sent.'), $mail);
         return $ok;
@@ -120,14 +120,15 @@ function alert_save(string $type, string $key, string $title, array $paras, stri
 
 function alerts_unread(): int { return (int) row('SELECT COUNT(*) AS n FROM alerts WHERE read_at IS NULL')['n']; }
 
-/* An alert about one booking, with its details and a link to it in the dashboard. */
-function notify_booking_alert(string $type, string $key, array $b, string $subject, string $title, array $paras, array $extra_rows = []): bool
+/* An alert about one booking, with its details and a link to it in the dashboard. $files
+   are attached, like in mail_files(). */
+function notify_booking_alert(string $type, string $key, array $b, string $subject, string $title, array $paras, array $extra_rows = [], array $files = []): bool
 {
     try {
         $b = booking_by_id((int) $b['id']) ?? $b;
         $rows = $extra_rows + booking_rows($b, true);
         $button = ['Open booking ' . $b['ref'], app_url('admin/booking.php?id=' . (int) $b['id'])];
-        return notify_admin($type, $key, $subject, $title, $paras, $rows, $button, (int) $b['id'], $b['email']);
+        return notify_admin($type, $key, $subject, $title, $paras, $rows, $button, (int) $b['id'], $b['email'], [], $files);
     } catch (Throwable $e) {
         error_log('Alert ' . $type . ' failed: ' . $e->getMessage());
         return false;

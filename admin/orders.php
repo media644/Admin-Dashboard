@@ -13,7 +13,7 @@ $tabs = [
     'you' => ['Waiting for you', NEEDS_OWNER],
     'unpaid' => ['Not paid in full', "payment_status IN ('" . implode("','", PAY_OPEN) . "') AND status <> 'cancelled'"],
     'paid' => ['Paid', "payment_status = 'paid'"],
-    'sign' => ['Waiting for signatures', "status <> 'cancelled' AND id IN (SELECT booking_id FROM agreements WHERE status IN ('sent', 'viewed', 'client_signed'))"],
+    'sign' => ['Waiting for the customer to sign', "status IN ('pending', 'confirmed') AND id IN (SELECT booking_id FROM agreements WHERE status = 'sent')"],
     'back' => ['Refunds and disputes', "payment_status IN ('refunded', 'disputed')"],
     'cancelled' => ['Cancelled', "status = 'cancelled'"],
 ];
@@ -29,7 +29,7 @@ $list = rows('SELECT * FROM bookings WHERE ' . implode(' AND ', $where) . ' ORDE
 $signing = []; // the last agreement of each order in the list
 if ($list) {
     $ids = array_map(fn($b) => (int) $b['id'], $list);
-    foreach (rows('SELECT id, booking_id, status, test, error FROM agreements WHERE booking_id IN (' . implode(',', $ids) . ') ORDER BY id') as $a) $signing[(int) $a['booking_id']] = $a;
+    foreach (rows('SELECT ' . AGREEMENT_COLUMNS . ' FROM agreements WHERE booking_id IN (' . implode(',', $ids) . ') ORDER BY id') as $a) $signing[(int) $a['booking_id']] = $a;
 }
 
 admin_head('Orders', 'orders');
@@ -56,7 +56,7 @@ admin_head('Orders', 'orders');
         <td><?= h($b['service_name']) ?><br><span class="muted"><?= h($b['package_name'] ?? '') ?></span></td>
         <td class="num"><?= $b['total_cents'] === null ? '<strong>Set the price</strong>' : h(money((int) $b['total_cents'], true)) ?></td>
         <td><?= ($b['terms_status'] ?? '') === 'requested' ? '<span class="badge badge-new">Asks for Net 30</span>' : badge($b['payment_status']) ?><br><span class="muted"><?= h(pay_way_label($b['payment_method'])) ?><?= is_deposit($b) ? ', deposit' : '' ?></span></td>
-        <td><?= isset($signing[(int) $b['id']]) ? agreement_badge($b, $signing[(int) $b['id']]) : ($b['status'] === 'cancelled' ? '' : badge('agreement-none', 'Not sent')) ?></td>
+        <td><?= isset($signing[(int) $b['id']]) ? agreement_badge($b, $signing[(int) $b['id']]) : ($b['status'] === 'cancelled' ? '' : badge('agreement-none', 'Not signed')) ?></td>
         <td><?= stage_badge($b) ?></td>
       </tr>
     <?php endforeach; ?>

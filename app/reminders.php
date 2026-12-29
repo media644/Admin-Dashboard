@@ -1,7 +1,7 @@
 <?php
 /* Work that has to happen by the clock: booking reminders 24 hours and 1 hour before a
    shoot, late invoices and transfers, unfinished payments, the automations that are due
-   (automations.php), open agreements, and sending failed emails again. api/cron.php runs
+   (automations.php), and sending failed emails again. api/cron.php runs
    it every few minutes; the dashboard and the website's own visitors run it too, so a late
    scheduler only delays a reminder, never loses it.
 
@@ -94,7 +94,7 @@ function run_due_jobs(bool $force = false): array
     if (!$claimed) return ['ran' => false];
     $done = ['ran' => true];
     foreach (['reminders' => fn() => send_reminders($now), 'overdue' => fn() => sync_overdue(), 'holds' => fn() => release_stale_holds(),
-        'orders' => fn() => crm_sweep(), 'agreements' => fn() => agreements_poll(), 'automations' => fn() => process_due_runs(), 'emails' => fn() => retry_failed_emails($now)] as $job => $fn) {
+        'orders' => fn() => crm_sweep(), 'automations' => fn() => process_due_runs(), 'emails' => fn() => retry_failed_emails($now), 'drafts' => fn() => agreement_drafts_clean()] as $job => $fn) {
         try { $done[$job] = $fn(); }
         catch (Throwable $e) { error_log('Scheduled work (' . $job . ') failed: ' . $e->getMessage()); }
     }
