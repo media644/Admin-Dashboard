@@ -19,7 +19,8 @@ The website's pages (HTML, CSS, JavaScript) are in the separate repo `media644/C
   - `content.php`: website text changed in the admin, and the Resources page's documents
   - `document.php`: opens or downloads one of the public documents
   - `stripe-webhook.php` and `paypal-webhook.php`: Stripe and PayPal tell the site about payments here
-  - `signwell-webhook.php`: SignWell tells the site that an agreement was opened, signed or declined
+  - `sign.php`: signs the agreement of an order that is already placed (from the customer's own link)
+  - `agreement.php`: a customer's own signed agreement as a PDF
   - `cron.php`: runs what is due (reminders, planned emails, agreements) and tidies up; called every 5 minutes (see "Alerts and reminders")
 - `admin/`: the admin dashboard.
 - `storage/`: saved test emails, and the database file when SQLite is used for testing. Blocked from visitors.
@@ -33,16 +34,17 @@ It runs in two ways:
 
 Booking runs on the site itself. The website no longer links to the Aryeo customer portal.
 
-- **Booking steps** (`order.html`): service, package (with property size and add ons where they apply), date and time, details and shoot address, review. The customer confirms they've read the Media Services Agreement and chooses how to pay. The agreement itself is signed later, see "Agreements".
+- **Booking steps** (`order.html`): service, package (with property size and add ons where they apply), date and time, details and shoot address, agreement, payment. The customer reads and signs the Media Services Agreement before paying, see "Agreements".
 - **Open times** come from the hours in the admin (Monday to Saturday, 9:00 AM to 5:00 PM to start with), each package's shoot length, the gap between shoots, the notice needed (48 hours, as in the agreement) and how far ahead people can book (90 days). Days off can be blocked. Two people can never book overlapping times. Times are Eastern Time.
 - **Prices are worked out on the server** from the database, never taken from the browser.
 - **Travel fees:** each area in the admin has ZIP codes and a fee. A ZIP that matches an area selects it; otherwise the customer chooses one. An area with no fee set, or "somewhere else", books as a request: the time is held, the total shows "To be confirmed", and the company sets the price in the admin and sends the invoice.
-- **Full payment:** every service is paid in full when ordering. A deposit, invoices and Net 30 are switched off since December 28, 2026 and can be switched on again in Settings.
+- **Full payment:** every service is paid in full when ordering. Payment is due at booking, also on an invoice; the only way to pay later is Book now, pay later. A deposit is switched off since December 28, 2026 and can be switched on again in Settings. Customers can't choose an invoice or Net 30 any more (December 29, 2026).
 - **Book now, pay later:** only for residential real estate. The customer writes their brokerage, pays nothing, and the booking is confirmed straight away with an invoice due in 30 days. The server refuses it for every other service (`PAYLATER_SERVICE` in `app/checkout.php`). The owner can switch it off in Settings.
 - **Deposit (when it's on):** the customer pays in full or a deposit (the percent is in Settings). The deposit isn't refundable, and the checkout says so next to the amount and in the agreement box. The rest is collected with a secure payment link before the finished media is delivered: an order with money still owed can't be marked delivered until it's paid.
-- **Payment methods (US dollars only):** card (Visa, Mastercard, American Express, Discover), Apple Pay and Google Pay, bank account (ACH Direct Debit with instant verification), bank or wire transfer (Stripe gives each customer their own account details and matches the money by itself), PayPal, and invoice. Each can be switched on or off in Settings, and one that isn't connected yet shows "Opens soon". Card and bank details are typed into Stripe's own fields and never touch this site. PayPal is connected directly, because Stripe doesn't offer PayPal to US businesses.
+- **Payment methods (US dollars only):** card (Visa, Mastercard, American Express, Discover), Apple Pay and Google Pay, bank account (ACH Direct Debit with instant verification), bank or wire transfer (Stripe gives each customer their own account details and matches the money by itself), and PayPal. Each can be switched on or off in Settings, and one that isn't connected yet shows "Opens soon". Card and bank details are typed into Stripe's own fields and never touch this site. PayPal is connected directly, because Stripe doesn't offer PayPal to US businesses.
 - **Safety:** amounts are worked out on the server, an order sent twice is only made once, each webhook message is checked for its signature and handled once, and the amount and currency received are compared with what was asked for. The time is held for 40 minutes while a card or PayPal payment is finished, and 5 business days for a transfer. ACH takes up to 4 business days, and the booking shows Processing until it arrives.
-- **Pay by invoice (when it's on):** the booking is confirmed straight away and gets its own invoice: a number that counts up each year (INV-2026-0001, the prefix is set in Settings), a due date (7 days, set in Settings), the company, EIN and PO number when given, and a PDF in the site's black and white style. The confirmation email carries the PDF and a secure payment link. A company can ask for Net 30: the order waits until it is approved or declined on its page in the dashboard.
+- **While no online payment is connected:** the customer places the order, its time is held, and the company takes the payment itself. The booking is confirmed once the payment is recorded in the dashboard.
+- **Invoices:** each has a number that counts up each year (INV-2026-0001, the prefix is set in Settings), a due date (the day it is made, because payment is due at booking; 30 days for Book now, pay later) and a PDF in the site's black and white style.
 - **Sales tax:** worked out by Stripe Tax when it is switched on in Settings. Stripe only adds tax in states where the company is registered (Stripe, Tax, Registrations), so until that is set up it adds nothing.
 - **Payment status:** pending, processing, paid, deposit_paid, awaiting_transfer, overdue, failed, expired, refunded and disputed. Every payment (online, or check, cash and transfers recorded in the admin) is kept, so part payments add up and each order has a payment history. Refunds and disputes made in Stripe or PayPal show here by themselves.
 - **Emails:** the customer gets a confirmation (and a receipt when paid, a payment link for the balance, and a note when the booking is rescheduled, cancelled or completed). The company gets an alert for each new order, booking and contact message, with reply going to the customer.
@@ -60,12 +62,16 @@ Booking runs on the site itself. The website no longer links to the Aryeo custom
 
 ## Agreements
 
-The Media Services Agreement is signed with **SignWell** (electronic signatures under the ESIGN Act and UETA). `app/agreements.php` fills in the order's details, sends it to the customer and then to the person who signs for the company, and saves the signed PDF (with its audit trail) in the database with the order.
+The Media Services Agreement is signed on the website, in the order form's Agreement step, before anything is paid. `app/agreements.php` does it.
 
-- It goes out after the payment arrives. For Book now, pay later the owner chooses under Automations, Timing: right after booking (now) or after payment.
-- It counts as signed only when SignWell says both people signed. A webhook message is never believed by itself: the document is always asked for again.
-- **To connect it:** make a SignWell account, add `SIGNWELL_API_KEY` to the environment, fill in who signs in Settings, press "Finish connecting" there, and send a test. Agreements are free test documents, not legally binding, until "Send legally binding agreements" is switched on in Settings.
-- The document sent is the one marked Agreement on the Documents page. The order's details are written at fixed places on version 20 of the agreement; another file is sent as it is, with a page of order details and signatures added.
+- **The customer** sees the official pages of both documents (pictures of the PDFs in `assets/docs/pages` of the website) with the order's details written on the agreement, and draws a signature or adds a photo of one. Under it they tick "I have read and agree to the Creative Process" and "I have read and agree to the Media Services Agreement"; the button opens once both are ticked. The Payment step has the same boxes for the website policies (links to the Client resources page, where both documents are) and the payment policies (links to the agreement: sections 4 and 5), for every way to pay. The server refuses an order without them, and one with a final price without the signature. The page never keeps it anywhere else.
+- **The company's** name, title and signature are set in Settings, Agreements. The signature is private: it's in the database (table `private_files`), never in the code. A customer sees it on their own agreement once their order is filled in. It's added the moment the customer signs, with the same date, or later when it was missing in Settings.
+- **The finished PDF** has both signatures at their places on page 3 and a last page with the record: who signed, when, how (drawn or a photo), from which address and browser, and a fingerprint of the document. Both sides get it by email once the booking is confirmed (paid, or Book now, pay later), and it stays with the order.
+- **Open the PDF** on the order page makes the same PDF before the order is sent (`api/agreement-draft.php`), with a line at the foot that says it's a preview. What it's made from is deleted after ten minutes.
+- **Orders whose price is set later** get an email with a link to read and sign once the price is final. Nothing can be paid before that.
+- **When an order changes after it was signed** (price, date, address), nothing is signed over it: the order's page says what changed and can ask for a new signature.
+- The details are written at fixed places on version 20 of the agreement (checked by its fingerprint); `agreement_marks()` has the places, for the page and the PDF. New versions of the two documents need new pictures and, for the agreement, new places. Another file marked Agreement on the Documents page is kept as it is, and the details and signatures go in a file of their own.
+- Orders from before this (`sign_since`) are not asked by themselves.
 
 ## Alerts and reminders
 
@@ -89,7 +95,7 @@ The menu is on the left on a computer and slides out on a phone.
 - **Contacts / Inquiries:** contact form messages with their status, and a page for each customer with their orders, messages, payments and emails.
 - **Automations:** see above. Workflows, Activity, Email templates and Timing.
 - **Notifications:** who gets alerts, which ones, the email password, and the log of every email.
-- **Settings:** business details, payment methods, Book now, pay later, who signs agreements, the deposit percent, sales tax, invoice number prefix, due days, how customers can pay an invoice (shown on invoices), the address printed on invoices, connection checks (Stripe, Apple Pay, PayPal, email, with a test email button), passwords and admin logins.
+- **Settings:** business details, payment methods, Book now, pay later, who signs agreements and their signature, the deposit percent, sales tax, invoice number prefix, how customers can pay an invoice (shown on invoices), the address printed on invoices, connection checks (Stripe, Apple Pay, PayPal, email, with a test email button), passwords and admin logins.
 
 The admin uses its own login (passwords are stored hashed), signs out after 4 hours idle, limits login attempts and protects every form against forged requests.
 
