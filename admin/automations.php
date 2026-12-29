@@ -16,8 +16,10 @@ function template_example(array $t): array
     $rows = [];
     if ($t['key'] === 'inquiry_confirmation') $rows = ['Service' => $vars['service'], 'Your message' => 'What they wrote to you.'];
     elseif (in_array('invoice', $w, true)) $rows = ['Invoice' => $vars['invoice'], 'Due' => $vars['due_date'], 'Amount due' => $vars['balance']];
+    elseif (str_starts_with($t['key'], 'web_')) $rows = $t['key'] === 'web_delivery' ? ['Booking' => $vars['booking'], 'Service' => 'Web development, Stand Out website', 'Your website' => 'https://www.example.com']
+        : ['Booking' => $vars['booking'], 'Service' => 'Web development, Stand Out website', 'First meeting' => $vars['date'] . ' at ' . $vars['time'] . ' Eastern Time', 'How we meet' => $vars['meeting'], 'Business address' => $vars['address']];
     elseif ($t['key'] !== 'completed') $rows = ['Booking' => $vars['booking'], 'Service' => $vars['service'], 'Date' => $vars['date'], 'Time' => $vars['time'] . ' Eastern Time', 'Address' => $vars['address']];
-    $words = ['agreement_request' => 'Read and sign', 'payment_failed' => 'Pay securely', 'delivery' => 'Download your media'][$t['key']]
+    $words = ['agreement_request' => 'Read and sign', 'payment_failed' => 'Pay securely', 'delivery' => 'Download your media', 'web_agreement_request' => 'Read and sign', 'web_final_payment' => 'View and pay invoice', 'web_delivery' => 'Open your website'][$t['key']]
         ?? (str_starts_with($t['key'], 'invoice_') ? 'View and pay invoice' : (in_array($t['key'], ['inquiry_confirmation', 'status_cancelled', 'completed', 'payment_confirmation', 'preshoot'], true) ? '' : 'View your booking'));
     [$subject, $title, $before, $after] = fill_template($t, $vars);
     return [$subject, $title, $before, $rows, $words !== '' ? [$words, site_url('')] : null, $after];

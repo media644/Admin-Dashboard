@@ -59,7 +59,7 @@ if (isset($_GET['contact'])) {
       <h2>Orders</h2>
       <?php if (!$orders): ?><p class="muted">No orders yet.</p><?php else: ?>
       <div class="table-wrap"><table>
-        <thead><tr><th>Order</th><th>Shoot</th><th>Service</th><th class="num">Total</th><th>Status</th></tr></thead>
+        <thead><tr><th>Order</th><th>Date</th><th>Service</th><th class="num">Total</th><th>Status</th></tr></thead>
         <tbody>
         <?php foreach ($orders as $b): ?>
           <tr><td><a href="booking.php?id=<?= (int) $b['id'] ?>"><?= h($b['ref']) ?></a></td><td><?= h(short_day($b['day'])) ?></td><td><?= h($b['service_name']) ?></td>

@@ -55,7 +55,7 @@ admin_head('Invoices', 'invoices');
         <td><a href="booking.php?id=<?= (int) $i['booking_id'] ?>#invoice"><?= h($i['number']) ?></a><br><span class="muted"><?= h($i['ref']) ?></span></td>
         <td><?= h($i['bill_name']) ?><br><span class="muted"><?= h($i['bill_email']) ?></span></td>
         <td><?= h(short_day($i['issued_on'])) ?></td>
-        <td><?= $i['status'] === 'paid' ? '<span class="muted">Paid ' . h(local_day_of($i['paid_at'])) . '</span>' : h(short_day($i['due_on'])) ?></td>
+        <td><?= $i['status'] === 'paid' ? '<span class="muted">Paid ' . h(local_day_of($i['paid_at'])) . '</span>' : h(due_day($i)) ?></td>
         <td class="num"><?= h(money((int) $i['total_cents'], true)) ?></td>
         <td class="num"><?= h(money(invoice_balance($i), true)) ?></td>
         <td><?= badge('invoice-' . invoice_status($i), INVOICE_STATUSES[invoice_status($i)]) ?></td>

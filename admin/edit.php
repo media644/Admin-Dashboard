@@ -21,6 +21,8 @@ $cat = in_array($type, ['package', 'addon'], true) ? row('SELECT * FROM categori
 if (in_array($type, ['package', 'addon'], true) && !$cat) redirect('services.php');
 $sizes = $cat ? lines_of($cat['sizes']) : [];
 $serviceId = (int) ($item['service_id'] ?? ($_GET['service'] ?? 0));
+$service = row('SELECT * FROM services WHERE id = ?', [$type === 'service' ? $id : ($cat ? (int) $cat['service_id'] : $serviceId)]);
+$web = $service && is_web($service); // a website: a first meeting instead of a shoot
 if ($type === 'category' && !row('SELECT id FROM services WHERE id = ?', [$serviceId])) redirect('services.php');
 
 $back = 'services.php';
@@ -81,6 +83,7 @@ if (is_post()) {
                              'bullets' => implode("\n", lines_of(clean($p['bullets'] ?? '', 3000))),
                              'duration_minutes' => ($p['duration_minutes'] ?? '') === '' ? null : max(15, min(1440, (int) $p['duration_minutes'])),
                              'dark' => empty($p['dark']) ? 0 : 1, 'category_id' => (int) $cat['id'], 'sort' => $sort, 'active' => $active];
+                    if ($web) $data += ['starting_at' => empty($p['starting_at']) ? 0 : 1, 'monthly_cents' => parse_money((string) ($p['monthly'] ?? ''))];
                     if ($data['title'] === '') throw new InvalidArgumentException('Enter a title.');
                     if ($data['full_name'] === '') $data['full_name'] = $data['title'];
                 } else {
@@ -93,7 +96,7 @@ if (is_post()) {
         if ($item) update($table, $id, $data);
         else $id = insert($table, $data);
         $label = (string) ($data['name'] ?? $data['title'] ?? '');
-        $what = $item ? change_lines($item, $data, ['name' => 'Name', 'title' => 'Title', 'full_name' => 'Full name', 'price_cents' => 'Price', 'tiers' => 'Prices by size',
+        $what = $item ? change_lines($item, $data, ['name' => 'Name', 'title' => 'Title', 'full_name' => 'Full name', 'price_cents' => 'Price', 'monthly_cents' => 'Monthly maintenance', 'starting_at' => 'Starting price', 'tiers' => 'Prices by size',
                 'description' => 'Description', 'bullets' => 'What\'s included', 'note' => 'Note', 'intro' => 'Intro', 'sizes' => 'Sizes', 'note_title' => 'Note title',
                 'note_text' => 'Note text', 'duration_minutes' => 'Length (minutes)', 'active' => 'Shown to customers'])
             : ['Added: ' . $label . (isset($data['price_cents']) ? ', ' . change_value('price_cents', $data['price_cents']) : '')];
@@ -118,7 +121,7 @@ admin_head($title, 'services');
     <?php if ($type === 'service'): ?>
       <?= input('name', $v['name'], 'Name', ['required' => true]) ?>
       <?= input('description', $v['description'], 'Short description', ['type' => 'textarea', 'rows' => '2']) ?>
-      <?= input('duration_minutes', $v['duration_minutes'], 'Default shoot length in minutes', ['type' => 'number', 'min' => '15', 'step' => '15', 'hint' => 'Used to work out open times, plus the travel buffer set under Hours. A package can set its own.']) ?>
+      <?= input('duration_minutes', $v['duration_minutes'], $web ? 'Length of the first meeting in minutes' : 'Default shoot length in minutes', ['type' => 'number', 'min' => '15', 'step' => '15', 'hint' => 'Used to work out open times, plus the travel buffer set under Hours. A package can set its own.']) ?>
       <p class="hint">The photo and the link name (<?= h($v['slug']) ?>) are set on the order page.</p>
     <?php elseif ($type === 'category'): ?>
       <?= input('title', $v['title'] ?? '', 'Title', ['required' => true, 'hint' => 'Shown above the packages, for example Event Photography.']) ?>
@@ -148,13 +151,17 @@ admin_head($title, 'services');
           <?php endforeach; ?>
           </div>
         <?php endif; ?>
-        <p class="hint">Leave empty for "price to be confirmed": customers can still book, and you set the price before invoicing.</p>
+        <?php if ($web && $type === 'package'): ?>
+          <?= checkbox('starting_at', $item ? !empty($v['starting_at']) : true, 'It\'s a starting price: show "Starting at"') ?>
+          <?= input('monthly', isset($v['monthly_cents']) ? money_input((int) $v['monthly_cents']) : '', 'Monthly maintenance, from (optional)', ['inputmode' => 'decimal', 'hint' => 'Customers can tick it on their order. It isn\'t charged at booking: it starts once the website is live.']) ?>
+        <?php endif; ?>
+        <p class="hint">Leave the price empty for "price to be confirmed": customers can still book, and you set the price before invoicing.</p>
       </fieldset>
     <?php endif; ?>
 
     <?php if ($type === 'package'): ?>
       <?= input('bullets', $v['bullets'] ?? '', 'What\'s included', ['type' => 'textarea', 'rows' => '5', 'hint' => 'One per line.']) ?>
-      <?= input('duration_minutes', $v['duration_minutes'] ?? '', 'Shoot length in minutes (optional)', ['type' => 'number', 'min' => '15', 'step' => '15', 'hint' => 'Leave empty to use the service\'s default length.']) ?>
+      <?= input('duration_minutes', $v['duration_minutes'] ?? '', $web ? 'Length of the first meeting in minutes (optional)' : 'Shoot length in minutes (optional)', ['type' => 'number', 'min' => '15', 'step' => '15', 'hint' => 'Leave empty to use the service\'s default length.']) ?>
       <?= checkbox('dark', !empty($v['dark']), 'Highlight this card on the pricing page') ?>
     <?php endif; ?>
 

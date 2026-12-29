@@ -71,7 +71,7 @@ admin_head('Hours', 'hours');
 ?>
 <div class="page-head">
   <h1>Hours and booking rules</h1>
-  <p class="muted">Customers can only choose start times inside these hours, with the shoot finishing by closing time. Times are Eastern Time.</p>
+  <p class="muted">Customers can only choose start times inside these hours, with the shoot (or the first meeting for a website) finishing by closing time. Times are Eastern Time.</p>
 </div>
 <section class="card">
   <h2>Weekly hours</h2>

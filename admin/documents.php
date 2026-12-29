@@ -6,7 +6,7 @@ require __DIR__ . '/../app/admin.php';
 require_once __DIR__ . '/../app/content.php';
 $me = require_admin();
 
-const DOC_BUILT_IN = ['media-services-agreement', 'residential-pre-shoot-checklist', 'creative-process'];
+const DOC_BUILT_IN = ['media-services-agreement', 'residential-pre-shoot-checklist', 'creative-process', 'web-development-agreement', 'web-development-process'];
 
 // open any document here, also the private ones
 if (isset($_GET['open'])) {
@@ -124,7 +124,7 @@ function document_form(array $d, array $services): void
     echo '<div class="doc-confirm" data-when="' . implode(' ', DOC_PUBLIC) . '">' . checkbox('confirm_public', false, 'This document is meant for customers. Anyone may read it on the website.') . '<p class="hint">Needed when it becomes public, and for each new file of a public document.</p></div>';
     echo '<div class="cols"><div data-when="resources">' . input('section', $d['section'] ?? '', 'Heading on the Resources page', ['id' => 'section-' . $n, 'list' => 'sections', 'maxlength' => '80', 'hint' => 'Documents with the same heading are listed together. A new heading makes a new group.'])
         . '</div><div data-when="resources">' . input('sort', $d['sort'] ?? 10, 'Order in its group', ['id' => 'sort-' . $n, 'type' => 'number']) . '</div></div>';
-    echo '<fieldset class="field" data-when="attachment"><legend>Attach it to these emails</legend><div class="checks">' . $boxes('attach_to', array_map(fn($t) => $t[0], EMAIL_TEMPLATES), csv_list($d['attach_to'] ?? '')) . '</div></fieldset>';
+    echo '<fieldset class="field" data-when="attachment"><legend>Attach it to these emails</legend><div class="checks">' . $boxes('attach_to', array_map(fn($t) => $t[0], array_filter(EMAIL_TEMPLATES, fn($k) => !str_starts_with($k, 'web_'), ARRAY_FILTER_USE_KEY)), csv_list($d['attach_to'] ?? '')) . '</div></fieldset>';
     echo '<div data-when="requirements agreement attachment preshoot"><fieldset class="field"><legend>For these services</legend><div class="checks">' . $boxes('services', $services, csv_list($d['services'] ?? '')) . '</div><p class="hint">None ticked means every service.</p></fieldset>';
     $id = 'audience-' . $n;
     echo '<div class="field"><label for="' . $id . '">For these customers</label><select id="' . $id . '" name="audience">';

@@ -11,7 +11,7 @@ $paid = (int) (row('SELECT SUM(amount_cents) AS s FROM payments WHERE created_at
 $whole = fn(int $cents) => '$' . number_format((int) round($cents / 100)); // whole dollars fit the tiles
 $stats = [
     ['Orders waiting for you', $n('SELECT COUNT(*) AS n FROM bookings WHERE ' . NEEDS_OWNER), 'orders.php?show=you'],
-    ['Upcoming shoots', $n("SELECT COUNT(*) AS n FROM bookings WHERE day >= ? AND status IN ('pending', 'confirmed')", [$today]), 'bookings.php'],
+    ['Upcoming bookings', $n("SELECT COUNT(*) AS n FROM bookings WHERE day >= ? AND status IN ('pending', 'confirmed')", [$today]), 'bookings.php'],
     ['New messages', $n("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'"), 'inquiries.php'],
     ['Agreements to sign', $n("SELECT COUNT(*) AS n FROM agreements a JOIN bookings b ON b.id = a.booking_id WHERE a.status = 'sent' AND b.status IN ('pending', 'confirmed')"), 'orders.php?show=sign'],
     ['Still owed on invoices', $whole($owed), 'invoices.php?show=owed'],
@@ -45,13 +45,13 @@ admin_head('Overview', 'index');
 <div class="split">
   <section class="card">
     <div class="card-head"><h2>Coming up</h2><a class="text-link" href="bookings.php">All bookings</a></div>
-    <?php if (!$upcoming): ?><p class="muted">No shoots booked yet.</p><?php else: ?>
+    <?php if (!$upcoming): ?><p class="muted">Nothing booked yet.</p><?php else: ?>
     <ul class="agenda">
       <?php foreach ($upcoming as $b): $d = DateTimeImmutable::createFromFormat('!Y-m-d', $b['day']); ?>
         <li><a href="booking.php?id=<?= (int) $b['id'] ?>">
           <span class="agenda-day"><strong><?= h($d->format('j')) ?></strong><?= h($d->format('M')) ?></span>
-          <span class="agenda-what"><strong><?= h($b['service_name']) ?></strong><span class="muted"><?= h($d->format('l')) ?>, <?= h(nice_time($b['start_time'])) ?>. <?= h($b['name']) ?>, <?= h($b['city']) ?></span></span>
-          <span class="agenda-state"><?= badge($b['status'], $b['status'] === 'pending' ? 'Not confirmed' : null) ?> <?= badge($b['payment_status']) ?></span></a></li>
+          <span class="agenda-what"><strong><?= h($b['service_name']) ?><?= is_web($b) ? ', first meeting' : '' ?></strong><span class="muted"><?= h($d->format('l')) ?>, <?= h(nice_time($b['start_time'])) ?>. <?= h($b['name']) ?>, <?= h($b['city']) ?></span></span>
+          <span class="agenda-state"><?= badge($b['status'], $b['status'] === 'pending' ? 'Not confirmed' : null) ?> <?= pay_badge($b) ?></span></a></li>
       <?php endforeach; ?>
     </ul>
     <?php endif; ?>

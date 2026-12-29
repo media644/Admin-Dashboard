@@ -25,7 +25,7 @@ if (is_post()) {
             // the finished media goes out only once it's paid (or Net 30 was approved)
             $block = delivery_block($b);
             if ($status === 'completed' && $b['status'] !== 'completed' && $block !== null && $pay !== 'paid' && empty($_POST['deliver_anyway'])) {
-                throw new InvalidArgumentException('Hold the media: ' . lcfirst($block) . ' Collect it first, or tick "Complete it even though it isn\'t paid".');
+                throw new InvalidArgumentException(kind_word($b, 'Hold the media: ', 'Not live yet: ') . lcfirst($block) . ' Collect it first, or tick "Complete it even though it isn\'t paid".');
             }
             $moved = $day !== $b['day'] || $time !== $b['start_time'] || $duration !== (int) $b['duration_minutes'];
             if ($moved && in_array($status, ACTIVE_STATUSES, true) && empty($_POST['override'])) {
@@ -99,18 +99,18 @@ if (is_post()) {
             foreach ($labels as $i => $label) {
                 $label = clean((string) $label, 200);
                 if ($label === '') continue;
-                $items[] = ['label' => $label, 'cents' => parse_money((string) ($amounts[$i] ?? '')), 'kind' => 'line'];
+                $items[] = ($_POST['kind'][$i] ?? '') === 'monthly' ? ['label' => $label, 'cents' => 0, 'kind' => 'monthly'] : ['label' => $label, 'cents' => parse_money((string) ($amounts[$i] ?? '')), 'kind' => 'line'];
             }
             if (!$items) throw new InvalidArgumentException('Keep at least one price line.');
-            $travel = parse_money((string) ($_POST['travel'] ?? ''));
+            $travel = is_web($b) ? 0 : parse_money((string) ($_POST['travel'] ?? '')); // no travel for a website
             $unknown = $travel === null;
             $sub = 0;
             foreach ($items as $it) { if ($it['cents'] === null) $unknown = true; else $sub += $it['cents']; }
             // sales tax is worked out again for the new amounts
             $tax = ['cents' => null, 'id' => null];
             if (!$unknown && tax_on()) {
-                $tax = tax_for(array_merge(array_map(fn($it) => [$it['label'], (int) $it['cents']], $items), [['Travel fee, ' . $b['area_name'], (int) $travel]]),
-                    ['street' => $b['street'], 'city' => $b['city'], 'state' => $b['state'], 'zip' => $b['zip']]);
+                $tax = tax_for(array_merge(array_map(fn($it) => [$it['label'], (int) $it['cents']], $items), is_web($b) ? [] : [['Travel fee, ' . $b['area_name'], (int) $travel]]),
+                    ['street' => $b['street'], 'city' => $b['city'], 'state' => $b['state'], 'zip' => $b['zip']], is_web($b));
             }
             $total = $unknown ? null : $sub + $travel + (int) $tax['cents'];
             update('bookings', $id, [
@@ -121,7 +121,7 @@ if (is_post()) {
                 'tax_calc_id' => $tax['id'],
                 'total_cents' => $total,
                 'updated_at' => now_utc(),
-            ] + ($total !== null && is_deposit($b) && paid_so_far($b) <= 0 ? ['deposit_cents' => deposit_of($total)] : []));
+            ] + ($total !== null && is_deposit($b) && paid_so_far($b) <= 0 ? ['deposit_cents' => deposit_of($total, is_web($b))] : []));
             $event_id = log_event($id, 'admin', $who . ' set the price' . ($unknown ? ' (some amounts still to confirm).' : ' to ' . money($total) . '.'));
             $inv = current_invoice($b);
             $new_total = $total;
@@ -137,7 +137,7 @@ if (is_post()) {
             notify_booking_alert('admin_invoice', 'invoice_created:' . (int) $inv['id'], $nb, 'Invoice created' . ($sent ? ' and sent' : '') . ': ' . $inv['number'] . ', ' . $nb['name'] . ', ' . money((int) $inv['total_cents'], true),
                 'Invoice ' . $inv['number'] . ' was created', [h($who) . ' made a new invoice in the dashboard. '
                     . ($inv['status'] === 'paid' ? 'It\'s already paid in full, so it wasn\'t emailed.' : ($sent ? 'It was emailed to ' . h($nb['email']) . '.' : 'The email to the customer didn\'t send.'))],
-                ['Changed by' => $who, 'Invoice' => $inv['number'], 'Total' => money((int) $inv['total_cents'], true), 'Due' => short_day($inv['due_on'])]);
+                ['Changed by' => $who, 'Invoice' => $inv['number'], 'Total' => money((int) $inv['total_cents'], true), 'Due' => due_day($inv)]);
             flash($inv['status'] === 'paid'
                 ? 'Invoice ' . $inv['number'] . ' made. It\'s already paid in full, so it wasn\'t emailed.'
                 : ($sent ? 'Invoice ' . $inv['number'] . ' made and emailed to ' . $b['email'] . '.' : 'Invoice ' . $inv['number'] . ' made, but the email didn\'t send. Check the email settings, then use "Email the invoice".'),
@@ -167,6 +167,9 @@ if (is_post()) {
                 'The due date of ' . $inv['number'] . ' changed', [h($who) . ' moved the due date in the dashboard.'],
                 ['Changed by' => $who, 'Due date' => short_day($inv['due_on']) . ' to ' . short_day($due)]);
             flash('Due date changed.');
+        } elseif ($action === 'final') {
+            $ok = web_ask_rest($b, (string) ($_POST['due_on'] ?? ''), $who);
+            flash($ok ? 'The invoice for the final payment was emailed to ' . $b['email'] . '.' : 'The final payment is due now, but the email didn\'t send. Check the email settings, then use "Email it again".', $ok ? 'ok' : 'error');
         } elseif ($action === 'payment') {
             $amount = parse_money((string) ($_POST['amount'] ?? ''));
             if ($amount === null || $amount <= 0) throw new InvalidArgumentException('Enter the amount received, like 350 or 350.50.');
@@ -177,7 +180,7 @@ if (is_post()) {
             $nb = mark_paid($b, $method, $ref, $amount, !empty($_POST['receipt']), $who);
             flash($nb['payment_status'] === 'paid'
                 ? 'Payment recorded. The booking is paid in full' . (!empty($_POST['receipt']) ? ' and the customer was emailed a receipt.' : '.')
-                : 'Payment recorded. Part of the invoice is still owed.');
+                : (is_web($nb) && $nb['payment_status'] === 'deposit_paid' ? 'First payment recorded. The rest waits until the website is ready.' : 'Payment recorded. Part of the invoice is still owed.'));
         } elseif ($action === 'net30') {
             $yes = ($_POST['answer'] ?? '') === 'approve';
             [$nb, $inv, $sent] = decide_net30($b, $yes, $who);
@@ -199,7 +202,7 @@ if (is_post()) {
             flash('The agreement was taken back. Its link no longer asks for a signature.');
         } elseif ($action === 'deliver') {
             $sent = deliver_booking($b, trim((string) ($_POST['delivery_url'] ?? '')), clean($_POST['delivery_note'] ?? '', 2000), $who, !empty($_POST['deliver_anyway']));
-            flash($sent ? 'Delivered. The order is completed and ' . $b['email'] . ' got the download link.'
+            flash($sent ? kind_word($b, 'Delivered', 'The website is live') . '. The order is completed and ' . $b['email'] . ' got the ' . kind_word($b, 'download link', 'address') . '.'
                 : (auto_on('delivery_email') ? 'The link is saved and the order is completed, but the email didn\'t send. Try it again under Automations below.' : 'The link is saved and the order is completed. No email went out: Media delivery is switched off under Automations.'), $sent ? 'ok' : 'error');
         } elseif ($action === 'note') {
             $note = clean($_POST['note'] ?? '', 1000);
@@ -242,7 +245,7 @@ admin_head($b['ref'], 'bookings');
 <p class="crumbs"><a class="text-link" href="orders.php">Orders</a> <a class="text-link" href="bookings.php">Bookings</a></p>
 <div class="page-head">
   <h1><?= h($b['ref']) ?> <?= stage_badge($b) ?></h1>
-  <p class="muted">Ordered <?= h(local_stamp($b['created_at'])) ?>, <?= $b['payment_method'] === 'paylater' ? 'with Book now, pay later' : (pay_to_arrange($b) ? 'contact them to take the payment' : 'paying by ' . h(lcfirst(pay_way_label($b['payment_method'])))) ?><?= is_deposit($b) ? ', deposit first' : '' ?></p>
+  <p class="muted">Ordered <?= h(local_stamp($b['created_at'])) ?>, <?= $b['payment_method'] === 'paylater' ? 'with Book now, pay later' : (pay_to_arrange($b) ? 'contact them to take the payment' : 'paying by ' . h(lcfirst(pay_way_label($b['payment_method'])))) ?><?= is_deposit($b) ? ', ' . kind_word($b, 'deposit first', 'first payment to start') : '' ?></p>
 </div>
 
 <?php if ($asks_net30): ?>
@@ -256,19 +259,25 @@ admin_head($b['ref'], 'bookings');
 </section>
 <?php endif; ?>
 <?php if ($b['status'] !== 'cancelled'): ?>
-<p class="gate <?= $block === null ? 'is-ready' : 'is-hold' ?>"><strong><?= $block === null ? 'Ready to deliver.' : 'Hold the finished media.' ?></strong> <?= $block === null ? (is_pay_after($b) && $b['payment_status'] !== 'paid' ? ($b['payment_method'] === 'paylater' ? 'It\'s a Book now, pay later order' : 'Net 30 was approved') . ', so the media can go out before it\'s paid.' : 'It\'s paid in full.') : h($block) ?>
+<p class="gate <?= $block === null ? 'is-ready' : 'is-hold' ?>"><strong><?= $block === null ? kind_word($b, 'Ready to deliver.', 'The website can go live.') : kind_word($b, 'Hold the finished media.', $b['payment_status'] === 'deposit_paid' ? 'You can start the work.' : 'No work before the first payment.') ?></strong> <?= $block === null ? (is_pay_after($b) && $b['payment_status'] !== 'paid' ? ($b['payment_method'] === 'paylater' ? 'It\'s a Book now, pay later order' : 'Net 30 was approved') . ', so the media can go out before it\'s paid.' : 'It\'s paid in full.') : h($block) ?><?= $block !== null && is_web($b) && $b['payment_status'] === 'deposit_paid' ? ' Collect it before the website goes live.' : '' ?>
   <?php if ($agreed !== 'signed' && $b['status'] === 'confirmed' && since_crm($b['created_at'])): ?><br><strong>The agreement isn't signed yet.</strong> It says no work starts before it is. <a href="#agreement">Agreement</a><?php endif; ?></p>
 <?php endif; ?>
 
 <div class="cols">
   <section class="card">
-    <h2>Shoot</h2>
+    <h2><?= kind_word($b, 'Shoot', 'Website') ?></h2>
     <dl class="facts">
       <div><dt>Booking</dt><dd><?= badge($b['status'], ['pending' => 'Not confirmed yet'][$b['status']] ?? null) ?></dd></div>
-      <div><dt>When</dt><dd><?= h(nice_date($b['day'])) ?><br><?= h(nice_time($b['start_time'])) ?>, about <?= round((int) $b['duration_minutes'] / 60, 1) ?> hour<?= (int) $b['duration_minutes'] === 60 ? '' : 's' ?></dd></div>
+      <div><dt><?= kind_word($b, 'When', 'First meeting') ?></dt><dd><?= h(nice_date($b['day'])) ?><br><?= h(nice_time($b['start_time'])) ?>, about <?php if (is_web($b)): ?><?= (int) $b['duration_minutes'] ?> minutes<?php else: ?><?= round((int) $b['duration_minutes'] / 60, 1) ?> hour<?= (int) $b['duration_minutes'] === 60 ? '' : 's' ?><?php endif; ?></dd></div>
+      <?php if (is_web($b)): $about = web_details($b); ?><div><dt>How</dt><dd><?= $about['meeting'] === 'video' ? 'Video call. ' . (meeting_way($b)[1] !== '' ? '<a class="text-link" href="' . h(meeting_way($b)[1]) . '" target="_blank" rel="noopener">Open the meeting link</a>' : 'Email the customer a link, or <a class="text-link" href="settings.php#websites">save one for every meeting</a>.') : 'Phone call. You call <a class="text-link" href="tel:' . h(preg_replace('/[^0-9+]/', '', $b['phone'])) . '">' . h($b['phone']) . '</a>.' ?></dd></div><?php endif; ?>
       <div><dt>Service</dt><dd><?= h($b['service_name']) ?><?php if ($b['package_name']): ?><br><?= h($b['package_name']) ?><?= $b['size_label'] ? ', ' . h($b['size_label']) : '' ?><?php endif; ?></dd></div>
+      <?php if (is_web($b)): ?>
+      <div><dt>Business address</dt><dd><?= h($address) ?></dd></div>
+      <?php foreach (['site' => 'Current website', 'like' => 'Website they like'] as $k => $label): if ($about[$k] !== ''): ?><div><dt><?= $label ?></dt><dd><?= h($about[$k]) ?></dd></div><?php endif; endforeach; ?>
+      <?php else: ?>
       <div><dt>Address</dt><dd><?= h($address) ?><br><a class="text-link" href="<?= h($maps) ?>" target="_blank" rel="noopener">Open in Google Maps</a></dd></div>
       <div><dt>Area</dt><dd><?= h($b['area_name']) ?></dd></div>
+      <?php endif; ?>
       <?php if ($b['details'] !== ''): ?><div><dt>Details</dt><dd class="pre"><?= h($b['details']) ?></dd></div><?php endif; ?>
     </dl>
   </section>
@@ -292,28 +301,30 @@ admin_head($b['ref'], 'bookings');
       <thead><tr><th>Line</th><th class="num">Amount (USD)</th></tr></thead>
       <tbody>
       <?php foreach ($items as $i => $it): ?>
-        <tr><td><label class="visually-hidden" for="l<?= $i ?>">Line</label><input id="l<?= $i ?>" name="label[]" value="<?= h($it['label']) ?>"></td>
-            <td class="num"><label class="visually-hidden" for="a<?= $i ?>">Amount</label><input id="a<?= $i ?>" name="amount[]" inputmode="decimal" value="<?= h(money_input($it['cents'] === null ? null : (int) $it['cents'])) ?>" placeholder="To confirm"></td></tr>
+        <tr><td><label class="visually-hidden" for="l<?= $i ?>">Line</label><input id="l<?= $i ?>" name="label[]" value="<?= h($it['label']) ?>"><input type="hidden" name="kind[]" value="<?= h($it['kind'] ?? 'line') ?>"></td>
+            <td class="num"><?php if (($it['kind'] ?? '') === 'monthly'): ?><input type="hidden" name="amount[]" value="0"><span class="muted">Billed monthly after launch</span></td></tr>
+      <?php continue; endif; ?><label class="visually-hidden" for="a<?= $i ?>">Amount</label><input id="a<?= $i ?>" name="amount[]" inputmode="decimal" value="<?= h(money_input($it['cents'] === null ? null : (int) $it['cents'])) ?>" placeholder="To confirm"></td></tr>
       <?php endforeach; ?>
-        <tr><td><label class="visually-hidden" for="lnew">New line</label><input id="lnew" name="label[]" placeholder="Add a line, for example an extra video"></td>
+        <tr><td><label class="visually-hidden" for="lnew">New line</label><input id="lnew" name="label[]" placeholder="Add a line, for example <?= kind_word($b, 'an extra video', 'extra pages') ?>"></td>
             <td class="num"><label class="visually-hidden" for="anew">Amount</label><input id="anew" name="amount[]" inputmode="decimal" placeholder="0"></td></tr>
         <?php if ($b['tax_cents'] !== null): ?><tr><td>Sales tax<br><span class="muted">Worked out by Stripe Tax, again when you save</span></td><td class="num"><?= h(money((int) $b['tax_cents'], true)) ?></td></tr><?php endif; ?>
-        <tr><td>Travel fee, <?= h($b['area_name']) ?></td>
-            <td class="num"><label class="visually-hidden" for="travel">Travel fee</label><input id="travel" name="travel" inputmode="decimal" value="<?= h(money_input($b['travel_fee_cents'] === null ? null : (int) $b['travel_fee_cents'])) ?>" placeholder="To confirm"></td></tr>
+        <?php if (!is_web($b)): ?><tr><td>Travel fee, <?= h($b['area_name']) ?></td>
+            <td class="num"><label class="visually-hidden" for="travel">Travel fee</label><input id="travel" name="travel" inputmode="decimal" value="<?= h(money_input($b['travel_fee_cents'] === null ? null : (int) $b['travel_fee_cents'])) ?>" placeholder="To confirm"></td></tr><?php endif; ?>
+
       </tbody>
       <tfoot><tr><th>Total</th><th class="num"><?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'], true)) ?></th></tr></tfoot>
     </table></div>
-    <p class="hint">Empty an amount to mark it "to be confirmed". Clear a line's name to remove it.</p>
+    <p class="hint">Empty an amount to mark it "to be confirmed". Clear a line's name to remove it.<?= is_web($b) ? ' After the first meeting, set the final price here, then send a new invoice and ask for a new signature.' : '' ?></p>
     <button class="btn btn-line" type="submit">Save price</button>
   </form>
 
 </section>
 
 <section class="card" id="invoice">
-  <div class="card-head"><h2>Invoice and payments</h2><span><?= badge($b['payment_status']) ?></span></div>
+  <div class="card-head"><h2>Invoice and payments</h2><span><?= pay_badge($b) ?></span></div>
   <dl class="facts">
     <div><dt>Paying by</dt><dd><?= h(pay_way_of($b)) ?><?= ['requested' => ', asks for Net 30', 'approved' => ', Net 30 approved', 'declined' => ', Net 30 declined'][$b['terms_status'] ?? ''] ?? '' ?></dd></div>
-    <?php if (is_deposit($b)): ?><div><dt>Deposit</dt><dd><?= h(money((int) $b['deposit_cents'], true)) ?>, <?= paid_so_far($b) >= (int) $b['deposit_cents'] ? 'paid' : 'not paid yet' ?>. Not refundable.</dd></div><?php endif; ?>
+    <?php if (is_deposit($b)): ?><div><dt><?= kind_word($b, 'Deposit', 'First payment') ?></dt><dd><?= h(money((int) $b['deposit_cents'], true)) ?>, <?= paid_so_far($b) >= (int) $b['deposit_cents'] ? 'paid' : 'not paid yet' ?>.<?= kind_word($b, ' Not refundable.', ' The rest is due before the website goes live.') ?></dd></div><?php endif; ?>
     <?php if ($b['total_cents'] === null && $b['pay_wish']): ?><div><dt>Would like to pay by</dt><dd><?= h(ucfirst(WISH_WAYS[$b['pay_wish']] ?? '')) ?>, once the price is final. The invoice email has the link.</dd></div><?php endif; ?>
     <?php if ($b['bill_email']): ?><div><dt>Billing email</dt><dd><?= h($b['bill_email']) ?></dd></div><?php endif; ?>
     <?php if ($b['bill_address']): ?><div><dt>Billing address</dt><dd><?= h($b['bill_address']) ?></dd></div><?php endif; ?>
@@ -326,7 +337,7 @@ admin_head($b['ref'], 'bookings');
     <dl class="facts">
       <div><dt>Invoice</dt><dd><strong><?= h($inv['number']) ?></strong> <?= badge('invoice-' . invoice_status($inv), INVOICE_STATUSES[invoice_status($inv)]) ?></dd></div>
       <div><dt>Issued</dt><dd><?= h(short_day($inv['issued_on'])) ?><?= $inv['sent_at'] ? ', emailed ' . h(local_stamp($inv['sent_at'])) : ', not emailed yet' ?><?= $inv['viewed_at'] ? '<br><span class="muted">Opened by the customer ' . h(local_stamp($inv['viewed_at'])) . '</span>' : '' ?></dd></div>
-      <div><dt>Due</dt><dd><?= $inv['status'] === 'paid' ? 'Paid ' . h(local_day_of($inv['paid_at'])) : h(short_day($inv['due_on'])) ?><?= $inv['reminded_at'] ? '<br><span class="muted">Reminder sent ' . h(local_stamp($inv['reminded_at'])) . '</span>' : '' ?></dd></div>
+      <div><dt>Due</dt><dd><?= $inv['status'] === 'paid' ? 'Paid ' . h(local_day_of($inv['paid_at'])) : h(due_day($inv)) ?><?= $inv['reminded_at'] ? '<br><span class="muted">Reminder sent ' . h(local_stamp($inv['reminded_at'])) . '</span>' : '' ?></dd></div>
       <div><dt>Total</dt><dd><?= h(money((int) $inv['total_cents'], true)) ?></dd></div>
       <div><dt>Paid</dt><dd><?= h(money((int) $inv['paid_cents'], true)) ?></dd></div>
       <div><dt>Amount due</dt><dd><strong><?= h(money($owed, true)) ?></strong></dd></div>
@@ -344,7 +355,15 @@ admin_head($b['ref'], 'bookings');
       <?php endif; ?>
       <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="invoice"><button class="btn btn-line" type="submit" <?= $b['total_cents'] === null ? 'disabled' : '' ?> data-confirm="Replace <?= h($inv['number']) ?> with a new invoice for <?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'], true)) ?> and email it to <?= h($b['email']) ?>?">Send a new invoice</button></form>
     </div>
-    <?php if ($inv['status'] === 'open'): ?>
+    <?php if (rest_open($inv)): ?>
+      <h3>Ask for the final payment</h3>
+      <p>When the website is ready, email the invoice for the last <?= h(money($owed, true)) ?>. It goes live once that's paid.</p>
+      <form method="post" class="inline-form">
+        <?= csrf_field() ?><input type="hidden" name="action" value="final">
+        <?= input('due_on', now_local()->format('Y-m-d'), 'Due date', ['type' => 'date', 'min' => now_local()->format('Y-m-d'), 'required' => true]) ?>
+        <button class="btn" type="submit" data-confirm="Email <?= h($b['email']) ?> the invoice for the final payment of <?= h(money($owed, true)) ?>?">Ask for the final payment</button>
+      </form>
+    <?php elseif ($inv['status'] === 'open'): ?>
       <form method="post" class="inline-form">
         <?= csrf_field() ?><input type="hidden" name="action" value="due">
         <?= input('due_on', $inv['due_on'], 'Due date', ['type' => 'date', 'min' => $inv['issued_on'], 'required' => true]) ?>
@@ -363,7 +382,7 @@ admin_head($b['ref'], 'bookings');
     <h3>Record a payment</h3>
     <form method="post" class="inline-form">
       <?= csrf_field() ?><input type="hidden" name="action" value="payment">
-      <?= input('amount', money_input($inv ? invoice_balance($inv) : ($b['total_cents'] === null ? null : (int) $b['total_cents'])), 'Amount (USD)', ['inputmode' => 'decimal', 'required' => true]) ?>
+      <?= input('amount', money_input($inv ? owed_now($b, $inv) : ($b['total_cents'] === null ? null : (int) $b['total_cents'])), 'Amount (USD)', ['inputmode' => 'decimal', 'required' => true]) ?>
       <?= select('method', 'check', 'Paid by', PAY_METHODS) ?>
       <?= input('reference', '', 'Reference (optional)', ['placeholder' => 'Check number or note']) ?>
       <button class="btn" type="submit" data-confirm="Record this payment?">Record payment</button>
@@ -419,15 +438,15 @@ admin_head($b['ref'], 'bookings');
     <?php if (agreement_problem() !== '' && $agreed !== 'signed'): ?><p class="hint"><?= h(agreement_problem()) ?> <a href="settings.php#agreements">Settings</a></p><?php endif; ?>
   </section>
   <section class="card" id="deliver">
-    <div class="card-head"><h2>Deliver the media</h2><?= $b['delivered_at'] ? badge('completed', 'Delivered') : '' ?></div>
-    <?php if ($b['delivered_at']): ?><p>Delivered <?= h(local_stamp($b['delivered_at'])) ?>. <a class="text-link" href="<?= h((string) $b['delivery_url']) ?>" target="_blank" rel="noopener">Open the download link</a></p><?php endif; ?>
-    <?php if (!$can_deliver): ?><p class="muted"><?= $b['status'] === 'cancelled' ? 'The booking was cancelled.' : 'Once the booking is confirmed you can send the download link here.' ?></p><?php else: ?>
+    <div class="card-head"><h2><?= kind_word($b, 'Deliver the media', 'Put the website live') ?></h2><?= $b['delivered_at'] ? badge('completed', kind_word($b, 'Delivered', 'Live')) : '' ?></div>
+    <?php if ($b['delivered_at']): ?><p><?= kind_word($b, 'Delivered', 'Live since') ?> <?= h(local_stamp($b['delivered_at'])) ?>. <a class="text-link" href="<?= h((string) $b['delivery_url']) ?>" target="_blank" rel="noopener"><?= kind_word($b, 'Open the download link', 'Open the website') ?></a></p><?php endif; ?>
+    <?php if (!$can_deliver): ?><p class="muted"><?= $b['status'] === 'cancelled' ? 'The booking was cancelled.' : 'Once the booking is confirmed you can ' . kind_word($b, 'send the download link here.', 'send the address of the finished website here.') ?></p><?php else: ?>
     <form method="post">
       <?= csrf_field() ?><input type="hidden" name="action" value="deliver">
-      <?= input('delivery_url', '', $b['delivered_at'] ? 'Send another link' : 'Download link', ['type' => 'url', 'required' => true, 'maxlength' => '500', 'placeholder' => 'https://', 'pattern' => 'https://.+']) ?>
+      <?= input('delivery_url', '', $b['delivered_at'] ? kind_word($b, 'Send another link', 'Send another address') : kind_word($b, 'Download link', 'Website address'), ['type' => 'url', 'required' => true, 'maxlength' => '500', 'placeholder' => 'https://', 'pattern' => 'https://.+']) ?>
       <?= input('delivery_note', '', 'Message to the customer (optional)', ['type' => 'textarea', 'rows' => '2', 'maxlength' => '2000']) ?>
-      <?php if ($block !== null): ?><div class="checks"><?= checkbox('deliver_anyway', false, 'Deliver anyway: ' . lcfirst(rtrim($block, '.'))) ?></div><?php endif; ?>
-      <button class="btn" type="submit" data-confirm="Email the download link to <?= h($b['email']) ?><?= $b['status'] === 'completed' ? '' : ' and mark the order completed' ?>?">Email the link<?= $b['status'] === 'completed' ? '' : ' and complete the order' ?></button>
+      <?php if ($block !== null): ?><div class="checks"><?= checkbox('deliver_anyway', false, kind_word($b, 'Deliver anyway: ', 'Go live anyway: ') . lcfirst(rtrim($block, '.'))) ?></div><?php endif; ?>
+      <button class="btn" type="submit" data-confirm="Email the <?= kind_word($b, 'download link', 'website address') ?> to <?= h($b['email']) ?><?= $b['status'] === 'completed' ? '' : ' and mark the order completed' ?>?">Email the <?= kind_word($b, 'link', 'address') ?><?= $b['status'] === 'completed' ? '' : ' and complete the order' ?></button>
     </form>
     <?php endif; ?>
   </section>
