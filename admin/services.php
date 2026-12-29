@@ -16,7 +16,8 @@ function price_text(array $item, array $sizes): string
         foreach ($sizes as $i => $s) $parts[] = money($tiers[$i] ?? null);
         return implode(' / ', $parts);
     }
-    return money($item['price_cents'] === null ? null : (int) $item['price_cents']);
+    return (!empty($item['starting_at']) && $item['price_cents'] !== null ? 'From ' : '') . money($item['price_cents'] === null ? null : (int) $item['price_cents'])
+        . (isset($item['monthly_cents']) ? ', maintenance from ' . money((int) $item['monthly_cents']) . ' a month' : '');
 }
 
 admin_head('Services and prices', 'services');
@@ -34,7 +35,7 @@ admin_head('Services and prices', 'services');
         <a class="text-link" href="edit.php?type=category&amp;service=<?= (int) $s['id'] ?>">Add a price group</a>
       </div>
     </div>
-    <p class="muted"><?= h($s['description']) ?> Default length <?= (int) $s['duration_minutes'] ?> minutes.</p>
+    <p class="muted"><?= h($s['description']) ?> <?= is_web($s) ? 'First meeting' : 'Default length' ?> <?= (int) $s['duration_minutes'] ?> minutes.</p>
     <?php foreach ($cats as $c): if ((int) $c['service_id'] !== (int) $s['id']) continue; $sizes = lines_of($c['sizes']); ?>
       <div class="group-box">
         <div class="card-head">

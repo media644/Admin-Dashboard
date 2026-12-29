@@ -1651,6 +1651,16 @@
       "text": "We will email you when your completed media is ready."
      },
      {
+      "key": "order.how-order.heading10",
+      "kind": "Heading",
+      "text": "Get your website"
+     },
+     {
+      "key": "order.how-order.text4",
+      "kind": "Text",
+      "text": "We meet, build your site and put it live once you approve it."
+     },
+     {
       "key": "order.how-order.question1",
       "kind": "Question",
       "text": "When you pay"

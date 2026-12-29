@@ -18,6 +18,10 @@ $next = [
     'expired' => 'The transfer didn\'t arrive in time. Contact the customer or cancel the booking.',
     'disputed' => 'Answer the dispute in Stripe or PayPal.',
 ];
+$next_web = [
+    'processing' => 'The bank is working on it, up to 4 business days. Don\'t start the work yet.',
+    'deposit_paid' => 'The rest is due before the website goes live. Ask for it on the order when it\'s ready.',
+];
 
 admin_head('Payments', 'payments');
 ?>
@@ -38,8 +42,8 @@ admin_head('Payments', 'payments');
         <td><a href="booking.php?id=<?= (int) $b['id'] ?>#invoice"><?= h($b['ref']) ?></a></td>
         <td><?= h($b['name']) ?></td>
         <td><?= h(pay_way_of($b)) ?></td>
-        <td><?= badge($b['payment_status']) ?></td>
-        <td><?= h($next[$b['payment_status']]) ?></td>
+        <td><?= pay_badge($b) ?></td>
+        <td><?= h(is_web($b) && isset($next_web[$b['payment_status']]) ? $next_web[$b['payment_status']] : $next[$b['payment_status']]) ?></td>
         <td class="num"><?= h(money($inv ? invoice_balance($inv) : (int) $b['total_cents'], true)) ?></td>
       </tr>
     <?php endforeach; ?>

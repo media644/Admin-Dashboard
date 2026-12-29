@@ -56,6 +56,22 @@ if (is_post()) {
             $what = array_merge(change_lines($before, $after, $names), $before['bank_details'] !== $after['bank_details'] ? ['Your bank details for transfers were changed'] : []);
             if ($what) notify_admin_change('admin_account', 'Payment settings changed', 'Payment settings changed', admin_who($me), $what, 'settings.php');
             flash('Payment settings saved.');
+        } elseif ($action === 'websites') {
+            $names = ['web_deposit_percent' => 'First payment for a website (percent)', 'web_meeting_link' => 'Link for video meetings', 'web_tax_code' => 'Stripe tax code for websites'];
+            $before = [];
+            foreach ($names as $k => $label) $before[$k] = setting($k, WEB_DEFAULTS[$k]);
+            $link = trim((string) ($_POST['web_meeting_link'] ?? ''));
+            if ($link !== '' && (!filter_var($link, FILTER_VALIDATE_URL) || !preg_match('#^https://#i', $link) || strlen($link) > 300)) throw new InvalidArgumentException('Enter the full meeting link, starting with https://');
+            $code = trim((string) ($_POST['web_tax_code'] ?? ''));
+            if ($code !== '' && !preg_match('/^txcd_\d{8}$/', $code)) throw new InvalidArgumentException('A Stripe tax code looks like txcd_ and 8 digits. Leave it empty to use the one set in Stripe.');
+            save_setting('web_deposit_percent', (string) max(0, min(90, (int) ($_POST['web_deposit_percent'] ?? 50))));
+            save_setting('web_meeting_link', $link);
+            save_setting('web_tax_code', $code);
+            $after = [];
+            foreach ($names as $k => $label) $after[$k] = setting_now($k);
+            $what = change_lines($before, $after, $names);
+            if ($what) notify_admin_change('admin_account', 'Website order settings changed', 'Website order settings changed', admin_who($me), $what, 'settings.php');
+            flash('Website order settings saved.');
         } elseif ($action === 'agreements') {
             $names = ['signer_name' => 'Who signs for you', 'signer_title' => 'Their title'];
             $before = [];
@@ -138,7 +154,7 @@ $on = fn(bool $yes, string $word_on, string $word_off) => '<span class="badge ' 
 admin_head('Settings', 'settings');
 ?>
 <div class="page-head"><h1>Settings</h1></div>
-<nav class="log-filter" aria-label="On this page"><a href="#business">Business</a><a href="#payments">Payments</a><a href="#agreements">Agreements</a><a href="#connections">Connections</a><a href="#logins">Logins</a></nav>
+<nav class="log-filter" aria-label="On this page"><a href="#business">Business</a><a href="#payments">Payments</a><a href="#websites">Websites</a><a href="#agreements">Agreements</a><a href="#connections">Connections</a><a href="#logins">Logins</a></nav>
 
 <section class="card" id="business">
   <h2>Business details</h2>
@@ -179,9 +195,24 @@ admin_head('Settings', 'settings');
   </form>
 </section>
 
+<section class="card" id="websites">
+  <h2>Website orders</h2>
+  <p>Web development is ordered with a first meeting instead of a shoot. The rest of the price is due before the website goes live, once you ask for it on the order.</p>
+  <form method="post">
+    <?= csrf_field() ?><input type="hidden" name="action" value="websites">
+    <div class="grid-form">
+      <?= input('web_deposit_percent', web_deposit_percent(), 'First payment (percent)', ['type' => 'number', 'min' => '0', 'max' => '90', 'hint' => 'Paid at booking, so the work can start. Customers can also pay in full. 0 means everyone pays in full.']) ?>
+      <?= input('web_tax_code', setting('web_tax_code'), 'Stripe tax code for websites (optional)', ['placeholder' => 'Uses the one set in Stripe', 'hint' => 'Ask your accountant which code fits.']) ?>
+      <div class="span-all"><?= input('web_meeting_link', setting('web_meeting_link'), 'Link for video meetings (optional)', ['type' => 'url', 'placeholder' => 'https://', 'maxlength' => '300', 'hint' => 'Your Zoom or Google Meet room. It goes in the confirmation and the reminders of customers who chose a video call. Leave it empty to email a link yourself.']) ?></div>
+    </div>
+    <button class="btn" type="submit">Save website settings</button>
+  </form>
+  <p class="hint">Packages, prices and monthly maintenance are under <a href="services.php">Services and prices</a>.</p>
+</section>
+
 <section class="card" id="agreements">
   <h2>Agreements</h2>
-  <p>Customers read and sign the Media Services Agreement on the order page before they pay. This name, title and signature are on it, with the date of the order. Once the booking is confirmed, you both get the signed PDF by email.</p>
+  <p>Customers read and sign the Media Services Agreement, or the Web Development Agreement for a website, on the order page before they pay. This name, title and signature are on it, with the date of the order. Once the booking is confirmed, you both get the signed PDF by email.</p>
   <?php $mine = company_signature(); $missing = agreement_problem(); ?>
   <?php if ($missing !== ''): ?><p class="flash flash-error"><?= h($missing) ?> Until then agreements wait with only the customer's signature.</p><?php endif; ?>
   <form method="post" data-sign-form>

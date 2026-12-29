@@ -309,7 +309,7 @@ function mail_outdated(array $r, DateTimeImmutable $now): string
     $b = $r['booking_id'] ? booking_by_id((int) $r['booking_id']) : null;
     if (in_array($r['type'], ['booking_reminder', 'reminder_24h', 'reminder_1h', 'preshoot'], true)) {
         if (!$b || !in_array($b['status'], ['pending', 'confirmed'], true) || booking_starts($b) <= $now
-            || ($r['type'] !== 'preshoot' && !str_ends_with((string) $r['dedupe_key'], $b['day'] . 'T' . $b['start_time']))) return 'Not sent again: the shoot started, moved or was cancelled.';
+            || ($r['type'] !== 'preshoot' && !str_ends_with((string) $r['dedupe_key'], $b['day'] . 'T' . $b['start_time']))) return 'Not sent again: the ' . ($b ? event_word($b) : 'shoot') . ' started, moved or was cancelled.';
     }
     if (in_array($r['type'], ['invoice_reminder', 'invoice_due', 'invoice_overdue'], true)) {
         $id = (int) (json_decode((string) $r['files'], true)['invoice'] ?? 0);

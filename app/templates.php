@@ -84,7 +84,55 @@ const EMAIL_TEMPLATES = [
         'Thanks for working with us ({booking})', 'Thanks for working with us',
         "Hi {first_name}, your project is complete. Thank you for choosing us.\n\n{note}\n\n{details}",
         ['booking', 'service', 'date', 'note']],
+
+    // websites: these take the place of the ones above on a web development order
+    'web_order_confirmation' => ['Website: order received', 'When a website is ordered but isn\'t confirmed yet: we wait for the first payment, or a price to confirm.',
+        'We received your order ({booking})', 'We received your order',
+        "Hi {first_name}, thanks for choosing us for your website. {payment}\n\n{agreement}\n\n{details}\n\nNeed to change something? Reply to this email or call {business_phone}.",
+        ['booking', 'service', 'package', 'date', 'time', 'meeting', 'address', 'total', 'payment', 'agreement']],
+    'web_booking_confirmation' => ['Website: order confirmed', 'When the first payment for a website, or all of it, arrives.',
+        'Your website project is booked ({booking})', 'Your website project is booked',
+        "Hi {first_name}, your first meeting is on {date} at {time} Eastern Time. {meeting} {payment}\n\nBefore we meet, think about the pages you need and gather your logo, photos and text. After the meeting we confirm the final scope and price with you in writing.\n\n{agreement}\n\n{details}\n\nNeed to change something? Reply to this email or call {business_phone}.",
+        ['booking', 'service', 'package', 'date', 'time', 'meeting', 'address', 'total', 'payment', 'agreement']],
+    'web_reminder_24h' => ['Website: reminder, 24 hours before', '24 hours before the first meeting.',
+        'Reminder: our meeting is {when}', 'Our meeting is {when}',
+        "Hi {first_name}, a friendly reminder that we talk about your website {when} Eastern Time. {meeting}\n\nIf something changed, call us at {business_phone}.\n\n{details}",
+        ['when', 'booking', 'service', 'package', 'date', 'time', 'meeting', 'address']],
+    'web_reminder_1h' => ['Website: reminder, 1 hour before', '1 hour before the first meeting.',
+        'Our meeting starts at {time}', 'Talk to you soon',
+        "Hi {first_name}, our meeting about your website starts at {time} Eastern Time. {meeting}\n\nIf you need us before then, call {business_phone}.\n\n{details}",
+        ['when', 'booking', 'service', 'package', 'date', 'time', 'meeting', 'address']],
+    'web_agreement_request' => ['Website: agreement to sign', 'When you ask for a signature on a website order. The button opens the agreement.',
+        'Please sign your Web Development Agreement ({booking})', 'Your agreement is ready to sign',
+        "Hi {first_name}, the Web Development Agreement for your website is ready. Please read and sign it with the button below. It takes a minute, on a phone or a computer. We can't start work until it's signed.\n\n{details}\n\nQuestions? Reply to this email or call {business_phone}.",
+        ['booking', 'service', 'package', 'date', 'time', 'address', 'total']],
+    'web_agreement_signed' => ['Website: signed agreement', 'When the customer and you have both signed. The signed copy is attached.',
+        'Your signed agreement ({booking})', 'Your agreement is signed',
+        "Hi {first_name}, the Web Development Agreement for booking {booking} is now signed by both of us. Your copy is attached. Please keep it.\n\n{details}",
+        ['booking', 'service', 'date', 'time']],
+    'web_status_confirmed' => ['Website: update, confirmed', 'When you confirm a website order on the dashboard and choose to email the customer.',
+        'Your website project is confirmed ({booking})', 'Your website project is confirmed',
+        "Hi {first_name}, your website project is confirmed. Our first meeting is on {date} at {time} Eastern Time. {meeting}\n\n{note}\n\n{details}",
+        ['booking', 'service', 'date', 'time', 'meeting', 'address', 'note']],
+    'web_status_rescheduled' => ['Website: update, new meeting time', 'When you move the first meeting on the dashboard and choose to email the customer.',
+        'Our meeting has a new time ({booking})', 'Our meeting has a new time',
+        "Hi {first_name}, our first meeting has been moved to {date} at {time} Eastern Time. {meeting}\n\n{note}\n\n{details}",
+        ['booking', 'service', 'date', 'time', 'meeting', 'address', 'note']],
+    'web_final_payment' => ['Website: final payment', 'When you ask for the final payment on a website order.',
+        'Your website is ready to go live ({booking})', 'Your website is ready to go live',
+        "Hi {first_name}, your website is ready. The final payment of {balance} is due by {due_date}, and once it's paid we put your website live.\n\n{how_to_pay}\n\n{details}\n\nQuestions? Reply to this email or call {business_phone}.",
+        ['invoice', 'booking', 'balance', 'due_date', 'total', 'how_to_pay']],
+    'web_delivery' => ['Website: live', 'When you put a website live from its order.',
+        'Your website is live ({booking})', 'Your website is live',
+        "Hi {first_name}, your new website is live. Open it with the button below.\n\n{note}\n\n{details}\n\nThank you for choosing us.",
+        ['booking', 'service', 'package', 'note']],
 ];
+
+/* The email a booking really gets: a website order has its own words for some of them. */
+function template_for(string $key, ?array $b): string
+{
+    return $b && is_web($b) && isset(EMAIL_TEMPLATES['web_' . $key]) ? 'web_' . $key : $key;
+}
 
 /* What each {word} stands for, with an example for the preview. */
 const TEMPLATE_WORDS = [
@@ -96,10 +144,11 @@ const TEMPLATE_WORDS = [
     'booking' => ['The order number', 'CDI-EXAMPLE'],
     'service' => ['The service', 'Residential Real Estate'],
     'package' => ['The package', 'Example package'],
-    'date' => ['The day of the shoot', 'Monday, March 1, 2027'],
+    'date' => ['The day of the shoot or the first meeting', 'Monday, March 1, 2027'],
     'time' => ['The start time', '10:00 AM'],
     'when' => ['Today or tomorrow, with the start time', 'tomorrow at 10:00 AM'],
-    'address' => ['The shoot\'s address', '100 Example St, Ponte Vedra, FL 32081'],
+    'meeting' => ['How the first meeting for a website happens', 'Phone call. We call you at the number you gave us.'],
+    'address' => ['The shoot\'s address, or the business address', '100 Example St, Ponte Vedra, FL 32081'],
     'total' => ['The order\'s total', '$100.00'],
     'amount' => ['The payment\'s amount', '$100.00'],
     'balance' => ['What is left to pay', '$100.00'],
@@ -186,8 +235,9 @@ function booking_vars(array $b, ?array $inv = null): array
         'when' => ($day === $today ? 'today' : ($day === $tomorrow ? 'tomorrow' : 'on ' . nice_date($day))) . ' at ' . $time,
         'address' => booking_address($b),
         'total' => $b['total_cents'] === null ? 'to be confirmed' : money((int) $b['total_cents'], true),
+        'meeting' => is_web($b) ? meeting_words($b) : '',
     ];
-    if ($inv) $v += ['invoice' => $inv['number'], 'due_date' => short_day($inv['due_on']), 'balance' => money(invoice_balance($inv), true)];
+    if ($inv) $v += ['invoice' => $inv['number'], 'due_date' => rest_open($inv) ? 'the launch' : short_day($inv['due_on']), 'balance' => money(owed_now($b, $inv), true)];
     return $v;
 }
 
@@ -201,9 +251,9 @@ function booking_vars(array $b, ?array $inv = null): array
      type        what the email log calls it */
 function send_template(string $key, array $o): bool
 {
-    $t = email_template($key);
-    [$subject, $title, $before, $after] = fill_template($t, $o['vars'] ?? []);
     $b = $o['booking'] ?? null;
+    $t = email_template(template_for($key, $b));
+    [$subject, $title, $before, $after] = fill_template($t, $o['vars'] ?? []);
     $ref = $o['files'] ?? [];
     $docs = array_map('intval', array_column(documents_attached($key, $b), 'id'));
     if ($docs) $ref['docs'] = array_values(array_unique(array_merge($ref['docs'] ?? [], $docs)));

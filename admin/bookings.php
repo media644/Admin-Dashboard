@@ -25,7 +25,7 @@ foreach ($list as $b) $days[$b['day']][] = $b;
 
 admin_head('Bookings', 'bookings');
 ?>
-<div class="page-head"><h1>Bookings</h1><p class="muted">Your shoots by day, in <?= h(business_tz()->getName() === 'America/New_York' ? 'Eastern Time' : business_tz()->getName()) ?>. Customers and you get a reminder 24 hours and 1 hour before each one.</p></div>
+<div class="page-head"><h1>Bookings</h1><p class="muted">Your shoots and website meetings by day, in <?= h(business_tz()->getName() === 'America/New_York' ? 'Eastern Time' : business_tz()->getName()) ?>. Customers and you get a reminder 24 hours and 1 hour before each one.</p></div>
 <?= filter_tabs('bookings.php', 'when', $when, ['upcoming' => 'Upcoming', 'past' => 'Past', 'all' => 'All'], ['q' => $search, 'status' => $status]) ?>
 <form class="search card" method="get" role="search">
   <input type="hidden" name="when" value="<?= h($when) ?>">
@@ -33,7 +33,7 @@ admin_head('Bookings', 'bookings');
   <?= select('status', $status, 'Status', ['' => 'Any status', 'pending' => 'Not confirmed yet', 'confirmed' => 'Confirmed', 'completed' => 'Completed', 'cancelled' => 'Cancelled']) ?>
   <div class="filter-actions"><button class="btn" type="submit">Show</button><?php if ($search !== '' || $status !== ''): ?><a class="text-link" href="bookings.php?when=<?= h($when) ?>">Clear</a><?php endif; ?></div>
 </form>
-<?php if (!$days): ?><section class="card"><p class="muted"><?= $when === 'upcoming' ? 'No upcoming shoots.' : 'Nothing here.' ?></p></section><?php endif; ?>
+<?php if (!$days): ?><section class="card"><p class="muted"><?= $when === 'upcoming' ? 'No upcoming bookings.' : 'Nothing here.' ?></p></section><?php endif; ?>
 <?php foreach ($days as $day => $of_day): ?>
   <section class="card day">
     <h2><?= h(nice_date($day)) ?><?= $day === $today ? ' <span class="badge badge-new">Today</span>' : '' ?></h2>
@@ -41,8 +41,8 @@ admin_head('Bookings', 'bookings');
       <?php foreach ($of_day as $b): ?>
         <li><a href="booking.php?id=<?= (int) $b['id'] ?>">
           <span class="agenda-day"><strong><?= h(nice_time($b['start_time'])) ?></strong><?= h(nice_time(sprintf('%02d:%02d', intdiv(min(1439, minutes($b['start_time']) + (int) $b['duration_minutes']), 60), min(1439, minutes($b['start_time']) + (int) $b['duration_minutes']) % 60))) ?></span>
-          <span class="agenda-what"><strong><?= h($b['service_name']) ?><?= $b['package_name'] ? ', ' . h($b['package_name']) : '' ?></strong><span class="muted"><?= h($b['name']) ?>, <?= h($b['phone']) ?>. <?= h($b['street']) ?>, <?= h($b['city']) ?></span></span>
-          <span class="agenda-state"><?= badge($b['status'], $b['status'] === 'pending' ? 'Not confirmed' : null) ?> <?= badge($b['payment_status']) ?></span></a></li>
+          <span class="agenda-what"><strong><?= h($b['service_name']) ?><?= $b['package_name'] ? ', ' . h($b['package_name']) : '' ?><?= is_web($b) ? ', first meeting' : '' ?></strong><span class="muted"><?= h($b['name']) ?>, <?= h($b['phone']) ?>. <?= h($b['street']) ?>, <?= h($b['city']) ?></span></span>
+          <span class="agenda-state"><?= badge($b['status'], $b['status'] === 'pending' ? 'Not confirmed' : null) ?> <?= pay_badge($b) ?></span></a></li>
       <?php endforeach; ?>
     </ul>
   </section>

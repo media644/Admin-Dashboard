@@ -3,6 +3,7 @@
    Every price is worked out here on the server from the database; what the browser
    sends is only the customer's choices. */
 defined('CDI') || exit;
+require_once __DIR__ . '/web.php';
 require_once __DIR__ . '/content.php';
 require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/templates.php';
@@ -53,9 +54,10 @@ function tiers_of(?string $s): ?array
 }
 
 /* ---------- catalog ---------- */
-function catalog(): array
+/* $web: with web development, for pages that know how to order it. */
+function catalog(bool $web = true): array
 {
-    $services = rows('SELECT * FROM services WHERE active = 1 ORDER BY sort, id');
+    $services = array_values(array_filter(rows('SELECT * FROM services WHERE active = 1 ORDER BY sort, id'), fn($s) => $web || !is_web($s)));
     $cats = rows('SELECT * FROM categories WHERE active = 1 ORDER BY sort, id');
     $packs = rows('SELECT * FROM packages WHERE active = 1 ORDER BY sort, id');
     $adds = rows('SELECT * FROM addons WHERE active = 1 ORDER BY sort, id');
@@ -70,7 +72,7 @@ function catalog(): array
             'tiers' => tiers_of($p['tiers']),
             'bullets' => lines_of($p['bullets']),
             'dark' => (bool) $p['dark'],
-        ];
+        ] + ((int) $p['starting_at'] === 1 ? ['starting' => true] : []) + ($p['monthly_cents'] !== null ? ['monthly' => (int) $p['monthly_cents']] : []);
     }
     foreach ($adds as $a) {
         $byCat[$a['category_id']]['addons'][] = [
@@ -114,7 +116,7 @@ function catalog(): array
     return [
         'services' => array_map(fn($s) => [
             'slug' => $s['slug'], 'name' => $s['name'], 'description' => $s['description'], 'image' => $s['image'],
-        ], $services),
+        ] + (is_web($s) ? ['kind' => 'web'] : []), $services),
         'categories' => $categories,
         'areas' => $areas,
         'payments' => pay_options(),
@@ -307,23 +309,26 @@ function price_choices(array $in): array
                 $items[] = ['label' => $a['name'] . ($t !== null && $sizeLabel ? ', ' . $sizeLabel : ''), 'cents' => $c, 'kind' => 'addon'];
             }
         }
+        if (($in['monthly'] ?? null) === true && ($m = monthly_item($package))) $items[] = $m;
     } else {
         $unknown = true;
         $items[] = ['label' => $service['name'], 'cents' => null, 'kind' => 'service'];
     }
 
     // Travel: a ZIP code listed on an area decides it; otherwise the area the customer chose.
+    // A website has none: the first meeting is a call.
+    $web = is_web($service);
     $zip = preg_replace('/[^0-9]/', '', (string) ($in['zip'] ?? ''));
     $area = null;
-    if ($zip !== '') {
+    if ($zip !== '' && !$web) {
         foreach (rows('SELECT * FROM areas WHERE active = 1 ORDER BY sort, id') as $a) {
             if (in_array($zip, preg_split('/[^0-9]+/', (string) $a['zips']), true)) { $area = $a; break; }
         }
     }
     $areaChoice = (string) ($in['area'] ?? '');
-    if (!$area && ctype_digit($areaChoice)) $area = row('SELECT * FROM areas WHERE id = ? AND active = 1', [(int) $areaChoice]);
-    if (!$area && $areaChoice !== 'other') throw new InvalidArgumentException('Choose where the shoot is.');
-    $travel = $area ? ($area['fee_cents'] === null ? null : (int) $area['fee_cents']) : null;
+    if (!$web && !$area && ctype_digit($areaChoice)) $area = row('SELECT * FROM areas WHERE id = ? AND active = 1', [(int) $areaChoice]);
+    if (!$web && !$area && $areaChoice !== 'other') throw new InvalidArgumentException('Choose where the shoot is.');
+    $travel = $web ? 0 : ($area ? ($area['fee_cents'] === null ? null : (int) $area['fee_cents']) : null);
     if ($travel === null) $unknown = true;
 
     $subtotal = 0;
@@ -336,7 +341,7 @@ function price_choices(array $in): array
         'size_label' => $sizeLabel,
         'items' => $items,
         'area' => $area,
-        'area_name' => $area['name'] ?? 'Outside our listed areas',
+        'area_name' => $web ? '' : ($area['name'] ?? 'Outside our listed areas'),
         'subtotal' => $subtotal,
         'travel' => $travel,
         'total' => $unknown ? null : $subtotal + (int) $travel,
@@ -348,6 +353,7 @@ function price_choices(array $in): array
 function create_booking(array $in): array
 {
     $priced = price_choices($in);
+    $web = is_web($priced['service']);
 
     $day = (string) ($in['date'] ?? '');
     $time = (string) ($in['time'] ?? '');
@@ -363,11 +369,12 @@ function create_booking(array $in): array
     if ($name === '') throw new InvalidArgumentException('Enter your name.');
     if (!valid_email($email)) throw new InvalidArgumentException('Enter a valid email address.');
     if (strlen(preg_replace('/\D/', '', $phone)) < 10) throw new InvalidArgumentException('Enter a phone number we can reach you on.');
-    if ($street === '' || $city === '' || $state === '') throw new InvalidArgumentException('Enter the shoot address.');
+    if ($street === '' || $city === '' || $state === '') throw new InvalidArgumentException($web ? 'Enter your business address.' : 'Enter the shoot address.');
     if (!preg_match('/^\d{5}(-\d{4})?$/', $zip)) throw new InvalidArgumentException('Enter a 5 digit ZIP code.');
+    $about = $web ? web_from($in) : null;
     // The agreement is signed with every order. While a part of the price isn't final, it
     // says "To be confirmed" in the place of the amount.
-    $sig = ($priced['total'] === null || $priced['total'] > 0) && agreement_for_quote($in, $priced, null) ? signature_from($in) : null;
+    $sig = ($priced['total'] === null || $priced['total'] > 0) && agreement_for_quote($in, $priced, null) ? signature_from($in, true, $web) : null;
 
     foreach (['website', 'payment'] as $p) { // the boxes before the last button, for every way to pay
         if (!is_array($in['policies'] ?? null) || ($in['policies'][$p] ?? null) !== true) throw new InvalidArgumentException('Tick that you have read and agree to the website policies and the payment policies first.');
@@ -380,7 +387,8 @@ function create_booking(array $in): array
     if ($later && clean($in['company'] ?? '', 160) === '') throw new InvalidArgumentException('Enter the name of your brokerage.');
     if ($priced['total'] === null || $priced['total'] <= 0) $method = $later ? 'paylater' : 'invoice'; // the price is confirmed first, then invoiced
     elseif (!isset(PAY_WAYS[$method]) || !$pay[$method]) throw new InvalidArgumentException('Choose how you would like to pay.');
-    $plan = ($in['plan'] ?? '') === 'deposit' && !in_array($method, ['invoice', 'paylater'], true) && deposit_percent() > 0 ? 'deposit' : 'full';
+    // a website's first payment can also be taken by the business itself, while nothing can be paid online
+    $plan = ($in['plan'] ?? '') === 'deposit' && !in_array($method, $web ? ['paylater'] : ['invoice', 'paylater'], true) && $priced['total'] !== null && deposit_percent($web) > 0 ? 'deposit' : 'full';
     $net30 = $method === 'invoice' && ($in['terms'] ?? '') === 'net30' && $pay['net30'];
     $ein = clean($in['ein'] ?? '', 20);
     if ($ein !== '' && !preg_match('/^\d{2}-?\d{7}$/', $ein)) throw new InvalidArgumentException('Enter the EIN as 9 digits, like 12-3456789, or leave it empty.');
@@ -395,7 +403,7 @@ function create_booking(array $in): array
 
     // Sales tax comes from Stripe Tax and the address. The amount must be the one the
     // customer saw: if a price changed meanwhile, they look at it again first.
-    $tax = $priced['total'] === null ? null : tax_for(array_map(fn($l) => [$l[0], (int) $l[1]], price_lines_of($priced)), ['street' => $street, 'city' => $city, 'state' => $state, 'zip' => $zip]);
+    $tax = $priced['total'] === null ? null : tax_for(array_map(fn($l) => [$l[0], (int) $l[1]], price_lines_of($priced)), ['street' => $street, 'city' => $city, 'state' => $state, 'zip' => $zip], $web);
     $total = $priced['total'] === null ? null : $priced['total'] + (int) ($tax['cents'] ?? 0);
     $seen = $in['expect'] ?? null; // null when the page said "to confirm", and that is in the agreement they signed
     if (array_key_exists('expect', $in) && ($seen === null ? null : (int) $seen) !== $total) {
@@ -408,6 +416,8 @@ function create_booking(array $in): array
         'token' => bin2hex(random_bytes(16)),
         'service_id' => (int) $priced['service']['id'],
         'service_name' => $priced['service']['name'],
+        'kind' => $web ? 'web' : 'shoot',
+        'web' => $about ? json_encode($about, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
         'package_id' => $priced['package'] ? (int) $priced['package']['id'] : null,
         'package_name' => $priced['package']['full_name'] ?? null,
         'size_label' => $priced['size_label'],
@@ -433,7 +443,7 @@ function create_booking(array $in): array
         'total_cents' => $total,
         'payment_method' => $method,
         'pay_plan' => $plan,
-        'deposit_cents' => $plan === 'deposit' ? deposit_of((int) $total) : null,
+        'deposit_cents' => $plan === 'deposit' ? deposit_of((int) $total, $web) : null,
         'po_number' => $method === 'invoice' ? clean($in['po'] ?? '', 80) : null,
         'company_ein' => $method === 'invoice' ? $ein : null,
         'bill_email' => $bill_email ?: null,
@@ -471,7 +481,7 @@ function create_booking(array $in): array
     });
 
     $b = booking_by_id($id);
-    log_event($id, 'created', 'Ordered online, ' . ($b['total_cents'] === null ? 'price to confirm' . ($wish ? ', would like to pay by ' . WISH_WAYS[$wish] : '') : (pay_to_arrange($b) ? 'contact them to take the payment' : 'paying by ' . lcfirst(pay_way_label($method))) . ($plan === 'deposit' ? ', ' . deposit_percent() . '% deposit' : '') . ($net30 ? ', asked for Net 30' : '')) . '.');
+    log_event($id, 'created', 'Ordered online, ' . ($b['total_cents'] === null ? 'price to confirm' . ($wish ? ', would like to pay by ' . WISH_WAYS[$wish] : '') : (pay_to_arrange($b) ? 'contact them to take the payment' : 'paying by ' . lcfirst(pay_way_label($method))) . ($plan === 'deposit' ? ', ' . deposit_percent($web) . '% ' . ($web ? 'first payment' : 'deposit') : '') . ($net30 ? ', asked for Net 30' : '')) . '.');
     log_event($id, 'policies', $name . ' ticked "I have read and agree to the website policies" and "I have read and agree to the payment policies".');
     if ($tax && $tax['cents'] === null) log_event($id, 'attention', 'Sales tax couldn\'t be worked out for this order, so none was added.');
     $b = contact_for_booking($b);
@@ -737,6 +747,7 @@ function notify_cancelled_unpaid(array $b, string $why): void
 function booking_public(array $b): array
 {
     $items = json_decode((string) $b['items'], true) ?: [];
+    $web = is_web($b);
     if ($b['travel_fee_cents'] !== null && (int) $b['travel_fee_cents'] > 0) $items[] = ['label' => 'Travel fee, ' . $b['area_name'], 'cents' => (int) $b['travel_fee_cents']];
     elseif ($b['travel_fee_cents'] === null) $items[] = ['label' => 'Travel fee, ' . $b['area_name'], 'cents' => null];
     if ((int) ($b['tax_cents'] ?? 0) > 0) $items[] = ['label' => 'Sales tax', 'cents' => (int) $b['tax_cents']];
@@ -754,7 +765,7 @@ function booking_public(array $b): array
         'ref' => $b['ref'],
         'status' => $b['status'],
         'payment_status' => $b['payment_status'],
-        'payment_label' => pay_label($b['payment_status']),
+        'payment_label' => pay_state($b),
         'payment_method' => $b['payment_method'],
         'payment_way' => $b['payment_method'] === 'invoice' && $live && $b['status'] === 'pending' && $pay['invoice'] ? 'We contact you to take the payment' : pay_way_label($b['payment_method']),
         'pay_wish' => $b['total_cents'] === null && $b['pay_wish'] ? WISH_WAYS[$b['pay_wish']] ?? null : null,
@@ -776,13 +787,17 @@ function booking_public(array $b): array
         'address' => booking_address($b),
         'name' => $b['name'],
         'email' => $b['email'],
+        // a website order: how the first meeting happens, and whether the rest waits for the launch
+        'kind' => $web ? 'web' : 'shoot',
+        'meeting' => $web ? ['say' => meeting_way($b)[0], 'link' => $live ? meeting_way($b)[1] : ''] : null,
+        'rest_open' => $web && rest_open($inv),
         'bill_email' => $b['bill_email'],
-        'items' => array_map(fn($i) => ['label' => $i['label'], 'amount' => $i['cents'] === null ? 'To be confirmed' : money((int) $i['cents'])], $items),
+        'items' => array_map(fn($i) => ['label' => $i['label'], 'amount' => ($i['kind'] ?? '') === 'monthly' ? MONTHLY_SAYS : ($i['cents'] === null ? 'To be confirmed' : money((int) $i['cents']))], $items),
         'total' => $b['total_cents'] === null ? null : money((int) $b['total_cents']),
         'invoice' => $inv ? [
             'number' => $inv['number'],
             'issued' => short_day($inv['issued_on']),
-            'due' => short_day($inv['due_on']),
+            'due' => due_day($inv),
             'state' => invoice_state($inv),
             'state_label' => invoice_state_label($inv),
             'total' => money((int) $inv['total_cents'], true),
@@ -798,7 +813,7 @@ function booking_public(array $b): array
         'pay_ways' => $waiting || $can_owe ? array_values(array_filter([
             $pay['card'] || $pay['ach'] ? 'card' : null,
             $pay['paypal'] ? 'paypal' : null,
-            $waiting && $pay['invoice'] && !is_deposit($b) ? 'invoice' : null,
+            $waiting && $pay['invoice'] && ($web || !is_deposit($b)) ? 'invoice' : null,
         ])) : [],
         'pay_bank' => $pay['ach'],
         'transfer' => $bank ? [
@@ -817,29 +832,41 @@ function booking_rows(array $b, bool $for_business = false): array
     $rows = [
         'Booking' => $b['ref'],
         'Service' => $b['service_name'] . ($b['package_name'] ? "\n" . $b['package_name'] . ($b['size_label'] ? ', ' . $b['size_label'] : '') : ''),
+    ] + (is_web($b) ? [
+        'First meeting' => $p['date'] . ' at ' . $p['time'] . ' Eastern Time',
+        'How we meet' => meeting_way($b)[0],
+        'Business address' => $p['address'],
+    ] : [
         'Date' => $p['date'],
         'Time' => $p['time'] . ' Eastern Time',
         'Address' => $p['address'],
-    ];
+    ]);
     $lines = [];
     foreach ($p['items'] as $i) $lines[] = $i['label'] . ': ' . $i['amount'];
     $rows['Price'] = implode("\n", $lines);
     $rows['Total'] = $p['total'] ?? 'To be confirmed';
-    if (is_deposit($b)) $rows['Deposit'] = money((int) $b['deposit_cents'], true) . ' (' . ($p['deposit_paid'] ? 'paid' : 'not paid yet') . ', not refundable)';
+    if (is_deposit($b)) $rows[is_web($b) ? 'First payment' : 'Deposit'] = money((int) $b['deposit_cents'], true) . ' (' . ($p['deposit_paid'] ? 'paid' : 'not paid yet') . (is_web($b) ? '' : ', not refundable') . ')';
     if ($for_business) {
         $rows['Customer'] = $b['name'] . ($b['company'] ? ', ' . $b['company'] : '');
         $rows['Email'] = $b['email'];
         $rows['Phone'] = $b['phone'];
         $rows['Payment'] = payment_label($b);
+        if (is_web($b)) foreach (['Current website' => 'site', 'Website they like' => 'like'] as $label => $k) if (web_details($b)[$k] !== '') $rows[$label] = web_details($b)[$k];
         if ($b['details'] !== '') $rows['Details'] = $b['details'];
     }
     return $rows;
 }
 
+/* The rows that say what, when and where, for the shorter emails. */
+function booking_rows_short(array $b, array $more = []): array
+{
+    return array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Time', 'Address', 'First meeting', 'How we meet', ...$more]));
+}
+
 function payment_label(array $b): string
 {
     $terms = ['requested' => ', Net 30 asked for', 'approved' => ', Net 30'][$b['terms_status'] ?? ''] ?? '';
-    return pay_way_of($b) . $terms . ', ' . strtolower(pay_label($b['payment_status']));
+    return pay_way_of($b) . $terms . ', ' . strtolower(pay_state($b));
 }
 
 function booking_link(array $b): string
@@ -853,6 +880,7 @@ function scan_link(array $b): string { return booking_link($b) . '&pay=1'; }
 /* What a deposit means, in one sentence. */
 function deposit_words(array $b, ?array $inv): string
 {
+    if (is_web($b)) return 'The rest' . ($inv ? ', ' . h(money(invoice_balance($inv), true)) . ',' : '') . ' is due before your website goes live.';
     return 'Your deposit isn\'t refundable. The rest' . ($inv ? ', ' . h(money(invoice_balance($inv), true)) . ',' : '') . ' is due before we deliver your finished media.';
 }
 
@@ -892,7 +920,7 @@ function booking_payment_words(array $b, ?array $inv, string $state): string
         case 'paid':
             return 'Your payment went through' . ($inv ? ', and your paid invoice is attached.' : '.');
         case 'deposit':
-            return 'Your deposit of ' . h(money((int) $inv['paid_cents'], true)) . ' went through. ' . deposit_words($b, $inv) . ' You can pay it any time with the button below.';
+            return 'Your ' . kind_word($b, 'deposit', 'first payment') . ' of ' . h(money((int) $inv['paid_cents'], true)) . ' went through. ' . deposit_words($b, $inv) . ' You can pay it any time with the button below.';
         case 'processing':
             return 'Your ' . ($b['payment_method'] === 'paypal' ? 'PayPal' : 'bank') . ' payment of ' . h(money(booking_due_now($b), true)) . ' is on its way. '
                 . ($b['payment_method'] === 'paypal' ? 'PayPal is still checking it.' : 'Banks take up to 4 business days.') . ' We\'ll email your receipt when it arrives.' . (is_deposit($b) ? ' ' . deposit_words($b, null) : '');
@@ -901,11 +929,11 @@ function booking_payment_words(array $b, ?array $inv, string $state): string
             return 'Send ' . h(money((int) ($t['amount'] ?? 0), true)) . ' by bank or wire transfer to the account below' . ($b['pay_by'] ? ' by ' . h(short_day($b['pay_by'])) : '')
                 . ', with the reference, so we can match it. Your booking is confirmed when the money arrives.' . (is_deposit($b) ? ' ' . deposit_words($b, null) : '');
         case 'later':
-            return 'With Book now, pay later there is nothing to pay today. ' . ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv) : 'We\'ll email your invoice shortly.') . ' ' . implode(' ', how_to_pay($b));
+            return 'With Book now, pay later there is nothing to pay today. ' . ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv, $b) : 'We\'ll email your invoice shortly.') . ' ' . implode(' ', how_to_pay($b));
         case 'invoice':
-            return (($b['terms'] ?? '') === 'net30' ? 'We approved your request to pay within 30 days (Net 30). ' : '') . ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv) : 'We\'ll email your invoice shortly.') . ' ' . implode(' ', how_to_pay($b));
+            return (($b['terms'] ?? '') === 'net30' ? 'We approved your request to pay within 30 days (Net 30). ' : '') . ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv, $b) : 'We\'ll email your invoice shortly.') . ' ' . implode(' ', how_to_pay($b));
     }
-    return ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv) : 'We\'ll email your invoice shortly.') . ' Your time is held, and your booking is confirmed when it\'s paid. ' . (pay_options()['invoice'] ? 'We\'ll contact you to take the payment. ' : '') . implode(' ', how_to_pay($b));
+    return ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv, $b) : 'We\'ll email your invoice shortly.') . ' Your time is held, and your booking is confirmed when ' . (is_web($b) && is_deposit($b) ? 'the first payment arrives. ' : 'it\'s paid. ') . (pay_options()['invoice'] ? 'We\'ll contact you to take the payment. ' : '') . implode(' ', how_to_pay($b));
 }
 
 /* The customer's order email: "we received it" while it isn't confirmed, "you're booked"
@@ -918,19 +946,20 @@ function send_booking_email(array $b, ?array $inv): bool|string
     $owed = $inv && invoice_balance($inv) > 0;
     $rows = booking_rows($b);
     if ($state === 'transfer' && ($t = transfer_of($b))) $rows = transfer_rows($t) + $rows;
-    if ($inv) $rows['Invoice'] = $inv['number'] . ($owed ? ($state === 'deposit' ? ', ' . money(invoice_balance($inv), true) . ' still to pay' : ', due ' . short_day($inv['due_on'])) : ', paid');
+    if ($inv) $rows['Invoice'] = $inv['number'] . ($owed ? ($state === 'deposit' ? ', ' . money(invoice_balance($inv), true) . ' still to pay' : (is_web($b) && is_deposit($b) ? ', ' . money(owed_now($b, $inv), true) . ' due now' : ', due ' . due_day($inv))) : ', paid');
     $words = booking_payment_words($b, $inv, $state);
     $agreed = agreement_of($b);
     $copy = $b['status'] === 'confirmed' ? 'We\'ll email you the signed copy.' : 'Once your booking is confirmed, we email you the signed copy.';
-    $sign = ['client_signed' => 'You signed the Media Services Agreement. ' . $copy, 'signed' => 'Your Media Services Agreement is signed by both of us. ' . $copy,
-        'sent' => 'Please sign your Media Services Agreement with the button below: we can\'t start work without it.'][$agreed['status'] ?? ''] ?? '';
-    if (!$agreed && $state === 'quote') $sign = 'With the final price you also get a link to read and sign the Media Services Agreement.';
+    $title = agreement_kind($b)['name'];
+    $sign = ['client_signed' => 'You signed the ' . $title . '. ' . $copy, 'signed' => 'Your ' . $title . ' is signed by both of us. ' . $copy,
+        'sent' => 'Please sign your ' . $title . ' with the button below: we can\'t start work without it.'][$agreed['status'] ?? ''] ?? '';
+    if (!$agreed && $state === 'quote') $sign = 'With the final price you also get a link to read and sign the ' . $title . '.';
     $ok = send_template($b['status'] === 'confirmed' ? 'booking_confirmation' : 'order_confirmation', [
         'booking' => $b,
         'to' => $inv ? bill_to($b) : $b['email'],
         'vars' => ['payment' => ['html' => $words], 'agreement' => $sign] + booking_vars($b, $inv),
         'rows' => $rows,
-        'button' => [$state === 'deposit' ? 'Pay the rest' : ($owed ? 'View and pay invoice' : 'View your booking'), booking_link($b)],
+        'button' => [$state === 'deposit' ? (is_web($b) ? 'View your booking' : 'Pay the rest') : ($owed ? 'View and pay invoice' : 'View your booking'), booking_link($b)],
         // a transfer order gets two emails: where to send the money, then the confirmation
         'key' => 'customer:' . (in_array($state, ['transfer', 'net30', 'quote', 'unpaid'], true) ? $state : 'confirmation') . ':' . $id,
         'type' => 'confirmation',
@@ -960,25 +989,26 @@ function notify_booking(array $b, ?array $inv = null): int
     // the invoice went with the customer's email, so only say it arrived when that email did
     $number = $inv ? 'Invoice ' . h($inv['number']) : '';
     $mailed = $sent ? ' was emailed to them' : ' is made, but the email to them didn\'t send';
-    $how = ['quote' => 'price to confirm', 'net30' => 'asks for Net 30', 'paid' => 'paid', 'deposit' => 'deposit paid', 'processing' => 'bank payment on its way',
+    $first = is_web($b) && is_deposit($b);
+    $how = ['quote' => 'price to confirm', 'net30' => 'asks for Net 30', 'paid' => 'paid', 'deposit' => $first ? 'first payment made' : 'deposit paid', 'processing' => 'bank payment on its way',
         'transfer' => 'waiting for a transfer', 'invoice' => $sent ? 'invoice sent' : 'invoice made', 'later' => 'book now, pay later', 'unpaid' => 'contact them to take the payment'][$state];
     $say = [
         'quote' => 'Part of the price needs confirming: set it on the order, then send the invoice.' . ($b['payment_method'] === 'paylater' ? ' They chose Book now, pay later.' : '')
             . ($b['pay_wish'] ? ' They would like to pay by ' . (WISH_WAYS[$b['pay_wish']] ?? 'card') . '.' : ''),
         'net30' => 'They asked to pay within 30 days. Approve or decline that on the order; the invoice then goes out by itself.',
         'paid' => 'They paid in full (' . h($way) . ').',
-        'deposit' => 'They paid the deposit (' . h($way) . '). ' . ($inv ? h(money(invoice_balance($inv), true)) . ' is due before you deliver the media.' : ''),
-        'processing' => 'They paid from their bank account. It can take up to 4 business days to arrive, so don\'t deliver the media until it\'s marked paid.',
+        'deposit' => 'They ' . kind_word($b, 'paid the deposit', 'made the first payment') . ' (' . h($way) . '). ' . ($inv ? h(money(invoice_balance($inv), true)) . ' is due before ' . kind_word($b, 'you deliver the media', 'the website goes live') . '.' : ''),
+        'processing' => 'They paid from their bank account. It can take up to 4 business days to arrive, so don\'t ' . kind_word($b, 'deliver the media', 'start the work') . ' until it\'s marked paid.',
         'transfer' => 'They\'ll send a bank or wire transfer. The time is held until it arrives.',
         'invoice' => 'They pay by invoice.' . ($inv ? ' ' . $number . $mailed . '.' : ''),
         'later' => 'They chose Book now, pay later' . ($inv ? '. ' . $number . $mailed . '. It\'s due by ' . h(short_day($inv['due_on'])) . '.' : '.') . ' The booking is confirmed.',
-        'unpaid' => 'Online payment isn\'t connected yet, so contact them to take the payment, then record it on the order: that confirms the booking.' . ($inv ? ' ' . $number . $mailed . '.' : ''),
+        'unpaid' => 'Online payment isn\'t connected yet, so contact them to take the ' . ($first ? 'first payment of ' . h(money((int) $b['deposit_cents'], true)) : 'payment') . ', then record it on the order: that confirms the booking.' . ($inv ? ' ' . $number . $mailed . '.' : ''),
     ][$state];
     $istate = $inv ? invoice_state($inv) : '';
-    $extra = $inv ? ['Invoice' => $inv['number'] . ', ' . ($owed && $istate === 'open' ? 'due ' . short_day($inv['due_on'])
+    $extra = $inv ? ['Invoice' => $inv['number'] . ', ' . ($owed && $istate === 'open' ? (rest_open($inv) ? money(invoice_balance($inv), true) . ' due before launch' : ($first ? money(owed_now($b, $inv), true) . ' due now' : 'due ' . short_day($inv['due_on'])))
         : strtolower(invoice_state_label($inv)) . ($owed ? ', was due ' . short_day($inv['due_on']) : ''))] : [];
     notify_booking_alert('booking_new', 'booking_new:' . $id, $b, 'New order, ' . $how . ': ' . $b['service_name'] . ', ' . short_day($b['day']) . ' (' . $b['ref'] . ')', 'New order from ' . $b['name'],
-        [h($b['name']) . ' booked ' . h($b['service_name']) . ' for ' . h(nice_date($b['day'])) . ' at ' . h(nice_time($b['start_time'])) . '. ' . $say], $extra);
+        [h($b['name']) . ' booked ' . h($b['service_name']) . (is_web($b) ? ', with the first meeting on ' : ' for ') . h(nice_date($b['day'])) . ' at ' . h(nice_time($b['start_time'])) . '. ' . $say], $extra);
     crm_sync($id);
     return $mail;
 }
@@ -1015,7 +1045,7 @@ function send_receipt_email(array $b, ?array $inv, array $p): bool
     $ok = send_template('payment_confirmation', [
         'booking' => $b,
         'vars' => ['amount' => $amount, 'payment' => ['html' => $words]] + booking_vars($b, $inv),
-        'rows' => ($inv ? invoice_rows($inv) : []) + ['Payment' => $amount . ', ' . $p['method']] + booking_rows($b),
+        'rows' => ($inv ? invoice_rows($inv, $b) : []) + ['Payment' => $amount . ', ' . $p['method']] + booking_rows($b),
         'button' => $full ? null : ['View and pay invoice', booking_link($b)],
         'key' => 'customer:receipt:' . (int) $p['id'],
         'type' => 'receipt',
@@ -1048,12 +1078,12 @@ function send_status_email(array $b, string $kind, string $note = ''): bool
 function deliver_booking(array $b, string $url, string $note, string $by, bool $anyway = false): bool
 {
     $id = (int) $b['id'];
-    if (!filter_var($url, FILTER_VALIDATE_URL) || !preg_match('#^https://#i', $url) || strlen($url) > 500) throw new InvalidArgumentException('Enter the full download link, starting with https://');
+    if (!filter_var($url, FILTER_VALIDATE_URL) || !preg_match('#^https://#i', $url) || strlen($url) > 500) throw new InvalidArgumentException('Enter the full ' . kind_word($b, 'download link', 'website address') . ', starting with https://');
     if (!in_array($b['status'], ['confirmed', 'completed'], true)) throw new InvalidArgumentException('Only a confirmed booking can be delivered.');
     $block = delivery_block($b);
-    if ($block && !$anyway) throw new InvalidArgumentException($block . ' Tick "Deliver anyway" if you want to send it now.');
+    if ($block && !$anyway) throw new InvalidArgumentException($block . ' Tick "' . kind_word($b, 'Deliver anyway', 'Go live anyway') . '" if you want to send it now.');
     update('bookings', $id, ['delivery_url' => $url, 'delivered_at' => now_utc(), 'status' => 'completed', 'updated_at' => now_utc()]);
-    log_event($id, 'delivered', $by . ' delivered the media' . ($block ? ', although: ' . lcfirst($block) : '.'));
+    log_event($id, 'delivered', $by . kind_word($b, ' delivered the media', ' put the website live') . ($block ? ', although: ' . lcfirst($block) : '.'));
     $b = booking_by_id($id);
     $sent = auto_now('delivery_email', 'delivery:' . $id . ':' . substr(hash('sha256', $url), 0, 16), ['booking' => $b], fn() => send_delivery_email($b, $note));
     crm_sync($id);
@@ -1062,11 +1092,11 @@ function deliver_booking(array $b, string $url, string $note, string $by, bool $
 
 function send_delivery_email(array $b, string $note = ''): bool|string
 {
-    if ((string) $b['delivery_url'] === '') return 'Not sent: the order has no download link.';
-    $rows = array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Address']));
-    $ok = send_template('delivery', ['booking' => $b, 'vars' => ['note' => $note] + booking_vars($b), 'rows' => $rows, 'button' => ['Download your media', $b['delivery_url']],
+    if ((string) $b['delivery_url'] === '') return 'Not sent: the order has no ' . kind_word($b, 'download link', 'website address') . '.';
+    $rows = is_web($b) ? array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service'])) + ['Your website' => $b['delivery_url']] : array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Address']));
+    $ok = send_template('delivery', ['booking' => $b, 'vars' => ['note' => $note] + booking_vars($b), 'rows' => $rows, 'button' => [kind_word($b, 'Download your media', 'Open your website'), $b['delivery_url']],
         'key' => 'customer:delivery:' . (int) $b['id'] . ':' . substr(hash('sha256', (string) $b['delivery_url']), 0, 16)]);
-    log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Download link emailed to ' : 'Could not email the download link to ') . $b['email'] . '.');
+    log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? kind_word($b, 'Download link', 'Website address') . ' emailed to ' : 'Could not email the ' . kind_word($b, 'download link', 'website address') . ' to ') . $b['email'] . '.');
     return $ok;
 }
 

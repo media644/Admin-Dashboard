@@ -45,7 +45,8 @@ function pay_to_arrange(array $b): bool
 function pay_way_of(array $b): string { return pay_to_arrange($b) ? 'Contact them for payment' : pay_way_label($b['payment_method']); }
 
 /* ---------- what is on ---------- */
-function deposit_percent(): int { return max(0, min(90, (int) setting('deposit_percent', '0'))); }
+/* What is paid first, in percent. Websites have their own (web.php). */
+function deposit_percent(bool $web = false): int { return $web ? web_deposit_percent() : max(0, min(90, (int) setting('deposit_percent', '0'))); }
 
 function paylater_days(): int { return max(1, min(90, (int) setting('paylater_days', '30'))); }
 
@@ -89,6 +90,7 @@ function pay_options(): array
         'paylater_days' => paylater_days(),
         'transfer_days' => transfer_days(),
         'deposit_percent' => deposit_percent(),
+        'web_deposit_percent' => web_deposit_percent(),
         'sales_tax' => tax_on(),
         'test_mode' => (stripe_on() && stripe_test_mode()) || (paypal_on() && !paypal_live()),
         // lets the booking page show Stripe's own fields (public by design)
@@ -99,7 +101,7 @@ function pay_options(): array
 function transfer_days(): int { return max(1, min(30, (int) setting('transfer_days', '5'))); }
 
 /* ---------- amounts ---------- */
-function deposit_of(int $total): int { return (int) round($total * deposit_percent() / 100); }
+function deposit_of(int $total, bool $web = false): int { return (int) round($total * deposit_percent($web) / 100); }
 
 function paid_so_far(array $b): int
 {
@@ -129,7 +131,7 @@ function settled_status(array $b): string
     return is_deposit($b) && (int) $inv['paid_cents'] >= (int) $b['deposit_cents'] ? 'deposit_paid' : 'pending';
 }
 
-/* Why the finished media shouldn't go out yet, or null when it may. */
+/* Why the finished media shouldn't go out yet (or the website go live), or null when it may. */
 function delivery_block(array $b): ?string
 {
     if ($b['total_cents'] === null) return 'The price isn\'t confirmed yet.';
@@ -143,14 +145,14 @@ function delivery_block(array $b): ?string
 }
 
 /* ---------- sales tax (Stripe Tax) ----------
-   Stripe works the tax out from the shoot address and the places where the business is
+   Stripe works the tax out from the shoot address (or the business address, for a website) and the places where the business is
    registered to collect it (set up in the Stripe dashboard, under Tax). No rate is kept
    here. With no registration for the address, Stripe answers $0. */
 function tax_on(): bool { return stripe_on() && setting_on('stripe_tax'); }
 
 /* $lines: [label, cents]. Null when tax is off; otherwise ['cents' => int or null, 'id'];
    cents is null when Stripe couldn't work it out (the owner is told once a day). */
-function tax_for(array $lines, array $address): ?array
+function tax_for(array $lines, array $address, bool $web = false): ?array
 {
     if (!tax_on()) return null;
     $params = [
@@ -161,7 +163,7 @@ function tax_for(array $lines, array $address): ?array
         ],
         'line_items' => [],
     ];
-    $code = trim((string) setting('stripe_tax_code', ''));
+    $code = trim((string) setting($web ? 'web_tax_code' : 'stripe_tax_code', ''));
     foreach (array_values($lines) as $i => [$label, $cents]) {
         if ((int) $cents <= 0) continue;
         $params['line_items'][] = ['amount' => (int) $cents, 'reference' => ($i + 1) . '. ' . mb_substr($label, 0, 200), 'tax_behavior' => 'exclusive'] + ($code !== '' ? ['tax_code' => $code] : []);
@@ -208,7 +210,7 @@ function tax_reverse(array $b): void
 function price_lines_of(array $priced): array
 {
     $lines = [];
-    foreach ($priced['items'] as $it) $lines[] = [$it['label'], $it['cents'] === null ? null : (int) $it['cents']];
+    foreach ($priced['items'] as $it) $lines[] = [$it['label'], $it['cents'] === null ? null : (int) $it['cents'], ($it['kind'] ?? '') === 'monthly' ? MONTHLY_SAYS : null];
     if ($priced['travel'] === null || (int) $priced['travel'] > 0) $lines[] = ['Travel fee, ' . $priced['area_name'], $priced['travel']];
     return $lines;
 }
@@ -227,15 +229,16 @@ function address_of(array $in): array
 function checkout_quote(array $in): array
 {
     $priced = price_choices($in);
+    $web = is_web($priced['service']);
     $lines = price_lines_of($priced);
-    $tax = $priced['total'] === null ? null : tax_for(array_map(fn($l) => [$l[0], (int) $l[1]], $lines), address_of($in));
+    $tax = $priced['total'] === null ? null : tax_for(array_map(fn($l) => [$l[0], (int) $l[1]], $lines), address_of($in), $web);
     $total = $priced['total'] === null ? null : $priced['total'] + (int) ($tax['cents'] ?? 0);
     return [
-        'lines' => array_map(fn($l) => ['label' => $l[0], 'cents' => $l[1]], $lines),
+        'lines' => array_map(fn($l) => ['label' => $l[0], 'cents' => $l[1]] + (isset($l[2]) ? ['say' => $l[2]] : []), $lines),
         'tax' => $tax ? $tax['cents'] : null,
         'total' => $total,
-        'deposit' => $total !== null && deposit_percent() > 0 ? deposit_of($total) : null,
-        'deposit_percent' => deposit_percent(),
+        'deposit' => $total !== null && deposit_percent($web) > 0 ? deposit_of($total, $web) : null,
+        'deposit_percent' => deposit_percent($web),
         // what the customer reads and signs before paying, with this order's details filled in
         'agreement' => agreement_for_quote($in, $priced, $total),
     ];
@@ -351,7 +354,7 @@ function mark_failed(array $b, string $reference, string $why, string $event_key
     }
     notify_booking_alert('payment_problem', $event_key, $b, ($bank ? 'Bank payment failed: ' : 'Payment declined: ') . $b['ref'] . ', ' . $b['name'],
         $bank ? 'A bank payment failed' : 'A payment was declined',
-        [$bank ? 'The bank payment for booking ' . h($b['ref']) . ' failed. The customer gets a link to pay again. Don\'t deliver the media until it\'s paid.'
+        [$bank ? 'The bank payment for booking ' . h($b['ref']) . ' failed. The customer gets a link to pay again. ' . kind_word($b, 'Don\'t deliver the media', 'Don\'t go on with the website') . ' until it\'s paid.'
             : 'A payment for booking ' . h($b['ref']) . ' was declined. The customer can try again on the booking page.'],
         $why !== '' ? ['Reason' => $why] : []);
     crm_sync($id);
@@ -390,7 +393,7 @@ function mark_disputed(array $b, string $state, int $amount, string $reason, str
         update('bookings', $id, ['payment_status' => 'disputed', 'updated_at' => now_utc()]);
         log_event($id, 'attention', 'Payment disputed: ' . money($amount, true) . ($answer_by !== '' ? '. Answer in ' . $where . ' by ' . $answer_by : '') . '.');
         notify_booking_alert('payment_problem', $event_key, $b, 'Payment disputed: ' . money($amount, true) . ', ' . $b['ref'] . ', ' . $b['name'], 'A customer disputed a payment',
-            ['The customer\'s bank questioned the payment for booking ' . h($b['ref']) . '. Answer it in ' . h($where) . ($answer_by !== '' ? ' by ' . h($answer_by) : '') . ', or the money goes back to them. Don\'t deliver the media until it\'s settled.'],
+            ['The customer\'s bank questioned the payment for booking ' . h($b['ref']) . '. Answer it in ' . h($where) . ($answer_by !== '' ? ' by ' . h($answer_by) : '') . ', or the money goes back to them. ' . kind_word($b, 'Don\'t deliver the media', 'Don\'t go on with the website') . ' until it\'s settled.'],
             $rows + ($answer_by !== '' ? ['Answer by' => $answer_by] : []));
         crm_sync($id);
         return;
