@@ -33,11 +33,15 @@ function db(): PDO
     static $pdo = null;
     if ($pdo) return $pdo;
     [$dsn, $user, $pass] = db_settings();
-    $pdo = new PDO($dsn, $user, $pass, [
+    $options = [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
-    ]);
+    ];
+    // Postgres: one trip to the database for a query instead of three (prepare, run, forget).
+    // The values still travel apart from the SQL.
+    if (str_starts_with($dsn, 'pgsql:')) $options[PDO::PGSQL_ATTR_DISABLE_PREPARES] = true;
+    $pdo = new PDO($dsn, $user, $pass, $options);
     $driver = db_driver($pdo);
     if ($driver === 'sqlite') {
         $pdo->exec('PRAGMA foreign_keys = ON');
@@ -286,7 +290,14 @@ function same_origin(): bool
    (Vercel runs several, and their files aren't shared). */
 final class DbSessions implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface
 {
-    public function validateId(string $id): bool { return (bool) row('SELECT id FROM sessions WHERE id = ?', [$id]); }
+    private array $found = []; // PHP asks whether a session exists right before it reads it: one query for both
+
+    public function validateId(string $id): bool
+    {
+        $r = row('SELECT data FROM sessions WHERE id = ?', [$id]);
+        $this->found = $r ? [$id => (string) $r['data']] : [];
+        return (bool) $r;
+    }
 
     public function updateTimestamp(string $id, string $data): bool
     {
@@ -299,6 +310,11 @@ final class DbSessions implements SessionHandlerInterface, SessionUpdateTimestam
 
     public function read(string $id): string|false
     {
+        if (isset($this->found[$id])) {
+            $data = $this->found[$id];
+            $this->found = [];
+            return $data;
+        }
         $r = row('SELECT data FROM sessions WHERE id = ?', [$id]);
         return $r ? (string) $r['data'] : '';
     }
@@ -337,6 +353,7 @@ function start_session(): void
 
 function csrf_token(): string
 {
+    if (!empty($_SESSION['csrf'])) return $_SESSION['csrf'];
     start_session();
     if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
     return $_SESSION['csrf'];
