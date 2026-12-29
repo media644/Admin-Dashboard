@@ -50,11 +50,6 @@ return [
     // The id of the webhook for /api/paypal-webhook.php (events in app/webhooks.php).
     'PAYPAL_WEBHOOK_ID' => '',
 
-    // SignWell, for signing the Media Services Agreement online: signwell.com, Settings,
-    // API. Then finish the connection on the admin's Settings page. Leave empty to keep it
-    // off; nothing is sent for signature then.
-    'SIGNWELL_API_KEY' => '',
-
     // Email. 'smtp' sends through a mail server (Google Workspace or the hosting
     // account's), 'mail' uses the server's built in mail(), 'log' only saves the emails
     // in storage/mail (for testing).

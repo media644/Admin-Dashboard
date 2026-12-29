@@ -12,7 +12,9 @@
      transfer  the customer sends a bank or wire transfer
      paypal    PayPal
      paylater  Book now, pay later: residential real estate only, an invoice due in 30 days
-     invoice   an invoice (the price had to be confirmed first, or invoices are on in Settings)
+     invoice   an invoice due at booking: the price had to be confirmed first, or no online
+               payment is connected and the business takes the payment itself. Customers
+               can't choose it (the client's decision, December 29, 2026)
 
    A QR code on the page is a card order too: the code opens the order on the customer's
    phone, which pays on Stripe's page (card, Apple Pay or Google Pay).
@@ -69,12 +71,11 @@ function pay_options(): array
     ];
     $online = $ways['card'] || $ways['ach'] || $ways['transfer'] || $ways['paypal'];
     return $ways + [
-        'invoice' => setting_on('allow_invoice', '0') || !$online,
-        'net30' => setting_on('allow_net30', '0'),
+        'invoice' => !$online, // nothing can be paid here yet: the business contacts the customer
+        'net30' => false,
         'paylater' => setting_on('allow_paylater'),
         'paylater_service' => PAYLATER_SERVICE,
         'paylater_days' => paylater_days(),
-        'invoice_days' => (int) setting('invoice_days', '7'),
         'transfer_days' => transfer_days(),
         'deposit_percent' => deposit_percent(),
         'sales_tax' => tax_on(),
@@ -224,6 +225,8 @@ function checkout_quote(array $in): array
         'total' => $total,
         'deposit' => $total !== null && deposit_percent() > 0 ? deposit_of($total) : null,
         'deposit_percent' => deposit_percent(),
+        // what the customer reads and signs before paying, with this order's details filled in
+        'agreement' => agreement_for_quote($in, $priced, $total),
     ];
 }
 

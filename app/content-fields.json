@@ -1613,76 +1613,46 @@
      {
       "key": "order.page.text1",
       "kind": "Text",
-      "text": "Choose a service or package, date and time, then pay online. It all happens on this page."
+      "text": "Choose a service or package, date and time, then pay online."
      }
     ]
    },
    {
-    "title": "How ordering and payment work",
+    "title": "How it works",
     "fields": [
      {
       "key": "order.how-ordering-works.heading1",
       "kind": "Heading",
-      "text": "How ordering and payment work"
+      "text": "How it works"
      },
      {
-      "key": "order.how-ordering-works.heading2",
+      "key": "order.how-order.heading5",
       "kind": "Heading",
-      "text": "Choose a service and package"
+      "text": "Place your order"
      },
      {
-      "key": "order.how-ordering-works.text1",
+      "key": "order.how-order.text2",
       "kind": "Text",
-      "text": "Add any extras you need. Your current total changes as you choose."
+      "text": "Choose your service and time, then sign online."
      },
      {
-      "key": "order.how-ordering-works.heading3",
-      "kind": "Heading",
-      "text": "Choose a date and time"
-     },
-     {
-      "key": "order.how-ordering-works.text2",
-      "kind": "Text",
-      "text": "You see the open times on our calendar. Choose the one that works best for you."
-     },
-     {
-      "key": "order.how-ordering-works.heading4",
-      "kind": "Heading",
-      "text": "Check your order details"
-     },
-     {
-      "key": "order.how-ordering-works.text3",
-      "kind": "Text",
-      "text": "Add your contact details and the shoot address, then look over the summary and total."
-     },
-     {
-      "key": "order.how-ordering-works.heading5",
+      "key": "order.how-order.heading8",
       "kind": "Heading",
       "text": "Pay"
      },
      {
-      "key": "order.how-ordering-works.heading6",
+      "key": "order.how-order.heading9",
       "kind": "Heading",
-      "text": "Get your confirmation"
+      "text": "Get your media"
      },
      {
-      "key": "order.how-ordering-works.text4",
+      "key": "order.how-order.text3",
       "kind": "Text",
-      "text": "It shows on this page and comes by email, with your invoice."
+      "text": "We will email you when your completed media is ready."
      },
      {
-      "key": "order.how-ordering-works.heading7",
-      "kind": "Heading",
-      "text": "We shoot, edit and deliver"
-     },
-     {
-      "key": "order.how-ordering-works.text5",
-      "kind": "Text",
-      "text": "We will email you when your completed media is ready, once your order is paid in full."
-     },
-     {
-      "key": "order.how-ordering-works.heading8",
-      "kind": "Heading",
+      "key": "order.how-order.question1",
+      "kind": "Question",
       "text": "When you pay"
      },
      {
@@ -1703,7 +1673,7 @@
      {
       "key": "order.how-order.heading1",
       "kind": "Text",
-      "text": "When you place your order."
+      "text": "When you order."
      },
      {
       "key": "order.how-order.heading2",
@@ -1713,7 +1683,7 @@
      {
       "key": "order.how-order.heading3",
       "kind": "Text",
-      "text": "When you place your order. The bank takes up to 4 business days."
+      "text": "When you order. The bank takes up to 4 business days."
      },
      {
       "key": "order.how-order.heading4",
@@ -1721,9 +1691,9 @@
       "text": "Bank or wire transfer"
      },
      {
-      "key": "order.how-order.heading5",
-      "kind": "Label",
-      "text": "Invoice"
+      "key": "order.how-order.text1",
+      "kind": "Text",
+      "text": "At booking. We contact you to take the payment."
      },
      {
       "key": "order.how-order.heading6",
@@ -1733,7 +1703,7 @@
      {
       "key": "order.how-order.heading7",
       "kind": "Text",
-      "text": "Before we deliver your finished media. We email you a secure payment link."
+      "text": "Before delivery. The deposit is not refundable."
      }
     ]
    },
@@ -1746,19 +1716,9 @@
       "text": "Need a custom quote?"
      },
      {
-      "key": "order.need-a-custom-quote.text1",
-      "kind": "Text",
-      "text": "Tell us about your project and we'll set up a discovery call to plan it together."
-     },
-     {
       "key": "order.need-a-custom-quote.heading2",
       "kind": "Heading",
       "text": "Getting ready for your shoot?"
-     },
-     {
-      "key": "order.need-a-custom-quote.text2",
-      "kind": "Text",
-      "text": "Our client resources help you prepare the property and see what's included."
      }
     ]
    }

@@ -1,112 +1,74 @@
 <?php
-/* The Media Services Agreement, signed electronically through SignWell
-   (https://developers.signwell.com). For each paid order (and pay later orders, when the
-   owner chose so) the agreement is filled in with the order's details and sent: the
-   customer signs first, then the business. SignWell emails both, keeps the audit trail
-   and gives back the signed PDF, which is stored in the database, privately, with the
-   order.
+/* The Media Services Agreement, signed on the website.
 
-   An agreement counts as signed only when SignWell says everyone has signed. Its webhook
-   signature covers just the kind of event and its time, so nothing else in a webhook is
-   believed: each one only makes us ask SignWell for the document's real status.
+   The customer reads the document's own pages on the order page, with their order's details
+   and the business's name, title, signature and date written on them, and signs there
+   before paying: drawn on the screen, or a photo of their signature. An order whose price
+   is set later is signed from a secure link, once the price is final.
+   The business's signature from Settings goes on the moment the customer signs, with the
+   same date, and the PDF is saved with the order. Once the booking is confirmed, both
+   sides get it by email.
 
-   Settings: SIGNWELL_API_KEY in the hosting environment. The webhook is added with one
-   button on the Settings page (or SIGNWELL_WEBHOOK_ID in the environment). Until the key
-   and the business's signer are there, agreements wait and go out later by themselves. */
+   Every signature is kept with what the blanks said, the exact file, the time, how it was
+   made, the internet address and the browser; the PDF's last page lists all of that.
+
+   Statuses: sent (the customer has a link and hasn't signed), client_signed, signed (by
+   both), cancelled (taken back). Only a real signature moves one to client_signed, and a
+   signed one never changes again: a new signature is a new row. */
 defined('CDI') || exit;
 
-const SIGNWELL_API = 'https://www.signwell.com/api/v1/';
+require_once __DIR__ . '/signature.php';
+
 const AGREEMENT_SLUG = 'media-services-agreement';
 const AGREEMENT_FILE = __DIR__ . '/docs/Media-Services-Agreement.pdf'; // version 20, December 2026
-const AGREEMENT_SHA = '16c3f01d2331d3ea0b317090b5b9b4c52595e557e4aac1687360cb5d1a689b7c'; // its blanks are known to agreement_fill()
-const AGREEMENT_OPEN = ['sending', 'sent', 'viewed', 'client_signed'];
+const AGREEMENT_SHA = '16c3f01d2331d3ea0b317090b5b9b4c52595e557e4aac1687360cb5d1a689b7c'; // its blanks are known to agreement_marks(); its pages are pictures in assets/docs/pages of the website, its text is in order.html
+const PROCESS_SLUG = 'creative-process'; // version 16; its text is in order.html too
+const PROCESS_SHA = '0ec5dc53324de03eb7ccc3e0b000e2022964e99e9a4b4abc085b6afcdff965a1';
 
-/* status => what the dashboard calls it, and what it means */
+/* status => label, what it means for the owner */
 const AGREEMENT_LABELS = [
-    'none' => ['Not sent', ''],
-    'sending' => ['Not sent', 'It\'s being sent.'],
-    'sent' => ['Sent', 'The customer hasn\'t opened it yet.'],
-    'viewed' => ['Awaiting signature', 'The customer opened it.'],
-    'client_signed' => ['Awaiting signature', 'The customer signed. Now it\'s your turn: SignWell emailed you the link.'],
+    'sent' => ['Waiting for the customer', 'The customer has a secure link to read and sign it.'],
+    'client_signed' => ['Signed by the customer', 'Your signature is added in a moment.'],
     'signed' => ['Signed', 'Signed by the customer and by you.'],
-    'expired' => ['Expired', 'It wasn\'t signed in time.'],
-    'declined' => ['Failed', 'The customer declined to sign.'],
-    'failed' => ['Failed', ''],
-    'cancelled' => ['Cancelled', ''],
+    'cancelled' => ['Taken back', 'It can\'t be signed any more.'],
 ];
-
-/* SignWell answered, and said no: nothing was made there, so it's safe to try again. */
-final class SignwellRefused extends RuntimeException {}
-
-/* ---------- SignWell ---------- */
-function signwell_on(): bool { return (string) cfg('SIGNWELL_API_KEY', '') !== ''; }
-
-/* Test documents are free and not legally binding. On until the owner switches it off. */
-function signwell_test(): bool { return (string) setting_now('signwell_live', '0') !== '1'; }
-
-function signwell_base(): string { return local_test_api('SIGNWELL_API_BASE') ?? SIGNWELL_API; }
-
-function signwell(string $method, string $path, ?array $body = null): array
-{
-    if (!signwell_on()) throw new SignwellRefused('SignWell isn\'t connected yet.');
-    $r = http_json($method, signwell_base() . ltrim($path, '/'), ['X-Api-Key: ' . cfg('SIGNWELL_API_KEY'), 'Content-Type: application/json', 'Accept: application/json'],
-        $body === null ? null : json_encode($body, JSON_UNESCAPED_SLASHES), 'SignWell');
-    if ($r['status'] < 400) return $r['data'];
-    $d = $r['data'];
-    $why = is_string($d['message'] ?? null) ? $d['message'] : (is_string($d['error'] ?? null) ? $d['error'] : '');
-    if ($why === '' && !empty($d['errors'])) $why = json_encode($d['errors'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-    if ($r['status'] === 401) $why = 'the API key isn\'t right';
-    $text = 'SignWell: ' . ($why !== '' ? mb_substr($why, 0, 300) : 'HTTP ' . $r['status']);
-    if ($r['status'] < 500) throw new SignwellRefused($text, $r['status']);
-    throw new RuntimeException($text, $r['status']);
-}
-
-function signwell_hook_url(): string { return app_url('api/signwell-webhook.php'); }
-
-/* The webhook's id, which SignWell also uses as the key that signs its messages. */
-function signwell_hook_id(): string { return (string) (cfg('SIGNWELL_WEBHOOK_ID', '') ?: setting_now('signwell_hook')); }
-
-/* Adds our webhook to SignWell, or finds the one already there. */
-function signwell_connect(): void
-{
-    $url = signwell_hook_url();
-    foreach (signwell('GET', 'hooks') as $h) if (($h['callback_url'] ?? '') === $url && !empty($h['id'])) { save_setting('signwell_hook', (string) $h['id']); return; }
-    $h = signwell('POST', 'hooks', ['callback_url' => $url]);
-    if (empty($h['id'])) throw new RuntimeException('SignWell didn\'t return the webhook\'s id.');
-    save_setting('signwell_hook', (string) $h['id']);
-}
-
-function signwell_event_genuine(array $event): bool
-{
-    $id = signwell_hook_id();
-    $e = $event['event'] ?? [];
-    if ($id === '' || !is_string($e['hash'] ?? null) || !isset($e['type'], $e['time'])) return false;
-    return hash_equals(hash_hmac('sha256', $e['type'] . '@' . $e['time'], $id), strtolower($e['hash']));
-}
+const AGREEMENT_COLUMNS = 'id, booking_id, status, provider, file_name, file_hash, client_name, client_title, client_email, signer_name, signer_title, sign_way, sign_ip, sign_agent, facts, slot, sent_at, viewed_at, client_signed_at, signed_at, error, signed_size, signed_hash, created_at, updated_at';
 
 /* ---------- when ---------- */
-/* What still has to be set up before an agreement can go out, or ''. */
+/* What still has to be set up before the business can sign, or ''. */
 function agreement_problem(): string
 {
-    if (!signwell_on()) return 'SignWell isn\'t connected yet.';
-    if (trim((string) setting_now('signer_name')) === '' || !valid_email((string) setting_now('signer_email'))) return 'The name and email of the person who signs for you are missing in Settings.';
-    return '';
+    if (trim(setting_now('signer_name')) === '' || trim(setting_now('signer_title')) === '') return 'The name and title of the person who signs for you are missing in Settings.';
+    return company_signature() === null ? 'Your signature is missing in Settings.' : '';
 }
 
-/* Should this order have an agreement by now? After its payment arrived; an order that is
-   paid later follows the owner's choice. A bank payment still on its way waits. */
-function agreement_wanted(array $b): bool
-{
-    if ($b['status'] !== 'confirmed' || (int) $b['total_cents'] <= 0 || !since_crm($b['created_at'])) return false;
-    if (booking_starts($b)->getTimestamp() <= time()) return false;
-    if (in_array($b['payment_status'], ['paid', 'deposit_paid'], true)) return true;
-    return is_pay_after($b) && in_array($b['payment_status'], ['unpaid', 'pending', 'overdue', 'failed'], true) && setting('agreement_paylater', 'booking') === 'booking';
-}
-
+/* The last agreement of an order, without its pictures and files. */
 function agreement_of(array $b): ?array
 {
-    return row('SELECT id, booking_id, status, provider_id, test, file_name, client_name, client_email, signer_name, signer_email, sign_url, slot, sent_at, viewed_at, client_signed_at, signed_at, expires_on, error, signed_size, checked_at, created_at, updated_at
-                FROM agreements WHERE booking_id = ? ORDER BY id DESC LIMIT 1', [(int) $b['id']]);
+    return row('SELECT ' . AGREEMENT_COLUMNS . ' FROM agreements WHERE booking_id = ? ORDER BY id DESC LIMIT 1', [(int) $b['id']]);
+}
+
+/* Does this order still need the customer's signature, and can it be signed now? Orders
+   from before signing was on the website only when the owner asked for it. */
+function agreement_due(array $b, ?array $a = null): bool
+{
+    if (!in_array($b['status'], ['pending', 'confirmed'], true) || (int) $b['total_cents'] <= 0) return false;
+    $a = $a ?? agreement_of($b);
+    if ($a && $a['status'] === 'sent') return true;
+    if ($a && $a['status'] !== 'cancelled') return false;
+    return !$a && $b['created_at'] >= (string) setting('sign_since', '9') && agreement_document($b) !== null;
+}
+
+/* What changed on the order since the customer signed, like "the amount and the date". */
+function agreement_changes(array $b, array $a): string
+{
+    $was = json_decode((string) $a['facts'], true) ?: [];
+    $now = agreement_facts($b);
+    $out = [];
+    foreach (['services' => 'the services', 'place' => 'the location', 'day' => 'the date', 'time' => 'the time', 'amount' => 'the amount'] as $k => $word) {
+        if (isset($was[$k]) && $was[$k] !== $now[$k]) $out[] = $word;
+    }
+    return count($out) > 1 ? implode(', ', array_slice($out, 0, -1)) . ' and ' . end($out) : ($out[0] ?? '');
 }
 
 /* [status, label, what it means] for an order, whether or not it has an agreement. */
@@ -114,72 +76,291 @@ function agreement_state(array $b, ?array $a = null): array
 {
     $a = $a ?? agreement_of($b);
     if ($a) {
-        [$label, $say] = AGREEMENT_LABELS[$a['status']] ?? [ucfirst($a['status']), ''];
-        if ($a['error'] && in_array($a['status'], ['failed', 'declined', 'cancelled'], true)) $say = trim($say . ' ' . $a['error']);
-        if ((int) $a['test'] === 1) { $label .= ' (test)'; $say = trim($say . ' This is a test document: it isn\'t legally binding.'); }
+        [$label, $say] = AGREEMENT_LABELS[$a['status']] ?? [ucfirst(str_replace('_', ' ', $a['status'])), ''];
+        if ($a['status'] === 'client_signed') {
+            $say = $b['status'] === 'cancelled' ? 'The booking was cancelled, so your signature isn\'t added.' : (agreement_waits($b, $a) ?: $say);
+        }
+        if ($a['error'] && $a['status'] === 'cancelled') $say = trim($say . ' ' . $a['error']);
         return [$a['status'], $label, $say];
     }
-    if ($b['status'] === 'cancelled') return ['none', 'Not sent', 'The booking was cancelled.'];
-    if (!since_crm($b['created_at'])) return ['none', 'Not sent', 'This order is from before agreements were sent by themselves. You can send one here.'];
-    $r = run_find('agreement_send', 'booking:' . $b['id']);
-    if ($r && $r['status'] === 'pending') return ['none', 'Not sent', $r['detail'] ?: 'It goes out in a moment.'];
-    if (agreement_wanted($b)) return ['none', 'Not sent', agreement_problem() ?: 'It goes out within a few minutes.'];
-    return ['none', 'Not sent', $b['status'] === 'confirmed' || $b['status'] === 'pending' ? 'It goes out when the order is paid.' : ''];
+    if ($b['status'] === 'cancelled') return ['none', 'Not signed', 'The booking was cancelled.'];
+    if ($b['total_cents'] === null) return ['none', 'Not signed', 'The customer signs it once you set the price: they get a link by email.'];
+    if (agreement_due($b)) return ['none', 'Not signed', auto_on('agreement_send') ? 'The customer gets a link to sign it within a few minutes.' : 'The email with the link to sign is switched off on the Automations page.'];
+    return ['none', 'Not signed', $b['status'] === 'completed' ? '' : 'This order is from before agreements were signed on the website. You can ask for a signature here.'];
 }
 
-/* Part of crm_sync(): plans the agreement, and takes back an open one when the booking is
-   cancelled. */
+/* Why the business's signature isn't added by itself yet, or ''. */
+function agreement_waits(array $b, array $a): string
+{
+    $changed = agreement_changes($b, $a);
+    if ($changed !== '') return 'Since the customer signed, ' . $changed . ' changed on the order. Ask for a new signature, or add yours to what they signed.';
+    if (!auto_on('agreement_sign')) return 'Adding your signature by itself is switched off on the Automations page.';
+    return agreement_problem();
+}
+
+/* Part of crm_sync(): asks for a signature that is missing, adds the business's own where
+   that couldn't happen at once, and emails the signed copy when the booking is confirmed. */
 function plan_agreement(array $b): void
 {
     $a = agreement_of($b);
-    if ($a && $b['status'] === 'cancelled' && in_array($a['status'], ['sent', 'viewed', 'client_signed'], true)) agreement_cancel($a, 'The booking was cancelled.');
-    $r = run_find('agreement_send', 'booking:' . $b['id']);
-    $want = !$a && agreement_wanted($b) ? [['agreement_send', 'booking:' . $b['id'], $r['due_at'] ?? now_utc(), null]] : [];
-    runs_plan($b, ['agreement_send'], $want, $a ? 'it was already sent.' : 'the order was cancelled, refunded or finished.');
+    $event = 'booking:' . $b['id'];
+    $first = fn(string $key, string $event) => run_find($key, $event)['due_at'] ?? now_utc();
+    $ask = !$a && agreement_due($b) ? [['agreement_send', $event, $first('agreement_send', $event), null]] : [];
+    runs_plan($b, ['agreement_send'], $ask, $a ? 'the customer signed or has the link already.' : 'the order was cancelled or finished.');
+    $of = 'agreement:' . ($a['id'] ?? 0);
+    $sign = $a && $a['status'] === 'client_signed' && $b['status'] !== 'cancelled' ? [['agreement_sign', $of, $first('agreement_sign', $of), null]] : [];
+    runs_plan($b, ['agreement_sign'], $sign, 'the booking was cancelled, or the agreement is signed already.');
+    $send = $a && $a['status'] === 'signed' && in_array($b['status'], ['confirmed', 'completed'], true) ? [['agreement_signed', $of, $first('agreement_signed', $of), null]] : [];
+    runs_plan($b, ['agreement_signed'], $send, 'the booking isn\'t confirmed.');
+    if ($send && !auto_on('agreement_signed')) agreement_alert($b, $a); // the business hears of it all the same
 }
 
-/* ---------- the PDF ---------- */
-/* The agreement for this order: the one set for its service on the Documents page. */
-function agreement_document(array $b): array
+/* ---------- what is signed ---------- */
+/* The agreement for this order, the one set for its service on the Documents page: its
+   title, file and address. Null when no document is an agreement. known: is it the version
+   whose blanks and text we know? */
+function agreement_document(array $b, bool $with_file = false): ?array
 {
     $d = documents_for('agreement', $b)[0] ?? null;
-    if (!$d) throw new RuntimeException('No document is marked as an agreement on the Documents page.');
-    if ((int) $d['size_bytes'] === 0) {
-        $data = $d['slug'] === AGREEMENT_SLUG ? (string) @file_get_contents(AGREEMENT_FILE) : '';
-        if ($data === '') throw new RuntimeException('"' . $d['title'] . '" has no file on the Documents page.');
-        return ['title' => $d['title'], 'data' => $data];
-    }
-    if ($d['mime'] !== 'application/pdf') throw new RuntimeException('"' . $d['title'] . '" must be a PDF to be sent for signature.');
-    return ['title' => $d['title'], 'data' => (string) base64_decode((string) row('SELECT data FROM documents WHERE id = ?', [(int) $d['id']])['data'], true)];
+    return $d ? signable_document($d, AGREEMENT_SLUG, AGREEMENT_SHA, AGREEMENT_FILE, $with_file) : null;
+}
+
+function signable_document(array $d, string $slug, string $sha, string $file, bool $with_file = false): array
+{
+    $path = document_path($d);
+    $out = ['title' => $d['title'], 'url' => str_starts_with($path, 'api/') ? app_url($path) : $path, 'known' => $d['slug'] === $slug && (int) $d['size_bytes'] === 0];
+    if ($out['known'] && !$with_file) return $out;
+    $data = $out['known'] ? (string) @file_get_contents($file)
+        : ((int) $d['size_bytes'] > 0 ? (string) base64_decode((string) row('SELECT data FROM documents WHERE id = ?', [(int) $d['id']])['data'], true) : '');
+    $out['known'] = hash('sha256', $data) === $sha;
+    if (!$with_file) return $out;
+    if (!str_starts_with($data, '%PDF-')) throw new RuntimeException('"' . $d['title'] . '" has no PDF on the Documents page, so it can\'t be signed.');
+    return $out + ['data' => $data];
 }
 
 /* What goes in the blanks. */
 function agreement_facts(array $b): array
 {
     $items = array_column(json_decode((string) $b['items'], true) ?: [], 'label');
-    $services = $b['service_name'] . ': ' . implode('; ', $items ?: [$b['service_name']]);
-    $day = DateTimeImmutable::createFromFormat('!Y-m-d', $b['day'], business_tz());
+    $day = DateTimeImmutable::createFromFormat('!Y-m-d', (string) $b['day'], business_tz());
     return [
         'today' => now_local()->format('m/d/Y'),
         'client' => $b['name'] . ($b['company'] ? ', ' . $b['company'] : ''),
-        'services' => $services,
+        'services' => $b['service_name'] . ': ' . implode('; ', $items ?: [$b['service_name']]),
         'place' => booking_address($b),
-        'day' => $day->format('m/d/Y'),
-        'time' => nice_time($b['start_time']),
-        'amount' => money((int) $b['total_cents'], true),
+        'day' => $day ? $day->format('m/d/Y') : '',
+        'time' => $b['start_time'] ? nice_time($b['start_time']) : '',
+        'amount' => $b['total_cents'] === null ? 'To be confirmed' : money((int) $b['total_cents'], true),
     ];
 }
 
-/* Writes the order's details on the lines of version 20 of the agreement. The original
-   pages stay as they are: the words are added on top, the way PDF calls an incremental
-   update, and the empty form fields are taken out, because SignWell puts its own there. */
-function agreement_fill(string $pdf, array $b): string
+/* Who signs, for an order that isn't signed yet: the customer, with a signature once there
+   is one, and the business as it will sign, with today's date. Nobody while the price isn't
+   final, or before we know who, where and when: the business's signature is for real orders. */
+function agreement_sides(array $b, ?array $sig = null): array
 {
-    $f = agreement_facts($b);
+    if ((int) $b['total_cents'] <= 0 || trim((string) $b['name']) === '' || ($b['street'] ?? '') === '' || !$b['day'] || !$b['start_time']) return [];
+    $today = now_local()->format('m/d/Y');
+    return [
+        'business' => agreement_problem() === '' && auto_on('agreement_sign') ? ['name' => trim((string) setting('signer_name')), 'title' => trim((string) setting('signer_title')), 'png' => (string) company_signature(), 'date' => $today] : null,
+        'client' => ['name' => $b['name'], 'title' => $sig['title'] ?? '', 'png' => $sig['png'] ?? '', 'date' => $today],
+    ];
+}
+
+/* What the order page shows to read and sign: both documents, and what is written on the
+   agreement's pages. marks: the words, and the business's signature as a picture. Null
+   when nothing has to be signed. */
+function agreement_page(array $b): ?array
+{
+    $doc = agreement_document($b);
+    if (!$doc) return null;
+    $process = agreement_process();
+    $facts = agreement_facts($b);
+    $marks = $doc['known'] ? agreement_marks($facts, agreement_sides($b)) : null;
+    return $doc + [
+        'facts' => $facts,
+        'marks' => $marks ? ['words' => $marks['words'], 'signs' => array_map(fn($s) => ['png' => $s['png'] === '' ? null : signature_src($s['png'])] + $s, $marks['signs'])] : null,
+        'process' => $process ? signable_document($process, PROCESS_SLUG, PROCESS_SHA, __DIR__ . '/docs/Creative-Process.pdf') : null,
+    ];
+}
+
+/* The Creative Process, shown and agreed to next to the agreement while it's public. */
+function agreement_process(): ?array
+{
+    $d = row('SELECT ' . DOC_COLUMNS . ' FROM documents WHERE slug = ?', [PROCESS_SLUG]);
+    return $d && document_public($d) ? $d : null;
+}
+
+/* The same for an order that isn't placed yet, from the choices on the page. */
+function agreement_for_quote(array $in, array $priced, ?int $total): ?array
+{
+    return agreement_page(agreement_order($in, $priced, $total));
+}
+
+/* An order that isn't placed yet, as far as an agreement needs it. */
+function agreement_order(array $in, array $priced, ?int $total): array
+{
+    $text = fn(string $k, int $max) => clean($in[$k] ?? '', $max);
+    return address_of($in) + [
+        'id' => 2147483647, 'service_id' => (int) $priced['service']['id'], 'service_name' => $priced['service']['name'],
+        'items' => json_encode($priced['items'], JSON_UNESCAPED_UNICODE), 'name' => $text('name', 160), 'email' => $text('email', 190), 'company' => $text('company', 160),
+        'unit' => $text('unit', 60), 'payment_method' => (string) ($in['payment'] ?? ''), 'total_cents' => $total,
+        'day' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($in['date'] ?? '')) ? $in['date'] : '',
+        'start_time' => preg_match('/^\d{2}:\d{2}$/', (string) ($in['time'] ?? '')) ? $in['time'] : '',
+    ];
+}
+
+/* The agreement filled in before it's sent, to open as a PDF while signing. A line at the
+   foot says so: this copy isn't an order. Null for a document whose blanks we don't know. */
+function agreement_draft(array $b, ?array $sig): ?string
+{
+    $doc = agreement_document($b, true);
+    return $doc && $doc['known'] ? agreement_fill($doc['data'], agreement_facts($b), agreement_sides($b, $sig), null, 'Preview, not submitted yet') : null;
+}
+
+/* What that copy is made from is kept for ten minutes (api/agreement-draft.php). */
+function agreement_drafts_since(): string { return gmdate('Y-m-d H:i:s', time() - 600); }
+function agreement_drafts_clean(): void
+{
+    q("DELETE FROM private_files WHERE k LIKE 'draft:%' AND updated_at < ?", [agreement_drafts_since()]);
+}
+
+/* ---------- signing ---------- */
+/* The signature in what the browser sent ({sign: {image, way, title, agree}}), checked.
+   agree has a box for each document, {process, agreement}: "I have read and agree to ...".
+   They come with every signature, never instead of one; a preview is made before them. */
+function signature_from(array $in, bool $agreed = true): array
+{
+    $s = $in['sign'] ?? null;
+    if (!is_array($s) || !is_string($s['image'] ?? null) || $s['image'] === '') throw new InvalidArgumentException('Please sign the Media Services Agreement first.');
+    $need = agreement_process() ? ['process', 'agreement'] : ['agreement'];
+    foreach ($agreed ? $need : [] as $doc) {
+        if (!is_array($s['agree'] ?? null) || ($s['agree'][$doc] ?? null) !== true) throw new InvalidArgumentException('Tick that you have read and agree to ' . (count($need) > 1 ? 'both documents' : 'the agreement') . ' first.');
+    }
+    return ['png' => signature_read($s['image']), 'way' => ($s['way'] ?? '') === 'upload' ? 'upload' : 'draw', 'title' => clean_line(is_string($s['title'] ?? null) ? $s['title'] : '', 120),
+        'company' => is_string($s['company'] ?? null) ? clean($s['company'], 160) : null, 'agreed' => $agreed ? $need : []];
+}
+
+/* Saves the customer's signature on this order's agreement. */
+function agreement_client_signs(array $b, array $sig): void
+{
+    $doc = agreement_document($b, true);
+    if (!$doc) return;
+    $now = now_utc();
+    $set = [
+        'status' => 'client_signed', 'provider' => 'website', 'file_name' => mb_substr($doc['title'], 0, 160), 'file_hash' => hash('sha256', $doc['data']),
+        'file_pdf' => $doc['known'] ? null : base64_encode($doc['data']), // ours is always here; another one could be replaced later
+        'client_name' => $b['name'], 'client_title' => $sig['title'] ?: null, 'client_email' => $b['email'], 'client_sign' => base64_encode($sig['png']), 'sign_way' => $sig['way'],
+        'sign_ip' => client_ip(), 'sign_agent' => clean_line($_SERVER['HTTP_USER_AGENT'] ?? '', 300), 'facts' => json_encode(agreement_facts($b) + ['agreed' => $sig['agreed']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        'slot' => $b['day'] . ' ' . $b['start_time'], 'client_signed_at' => $now, 'error' => null, 'updated_at' => $now,
+    ];
+    $open = agreement_of($b);
+    if ($open && $open['status'] === 'sent') update('agreements', (int) $open['id'], $set);
+    else insert('agreements', $set + ['booking_id' => (int) $b['id'], 'created_at' => $now]);
+    log_event((int) $b['id'], 'agreement', $b['name'] . ' signed the ' . $doc['title'] . ' on the website (' . ($sig['way'] === 'upload' ? 'a photo of the signature' : 'drawn on the screen') . ').');
+    // the business signs in the same moment; what is still missing in Settings is added later
+    $a = agreement_of($b);
+    if (agreement_waits($b, $a) === '') {
+        try { agreement_business_signs($b, $a, '', $now); }
+        catch (Throwable $e) { error_log('Agreement ' . $a['id'] . ': ' . $e->getMessage()); }
+    }
+}
+
+/* Signing an order that is already placed, from its secure link. */
+function agreement_sign_order(array $b, array $sig): array
+{
+    with_lock('agreement', function () use ($b, $sig) {
+        if (!agreement_due($b)) throw new InvalidArgumentException('This agreement is signed already, or can\'t be signed any more.');
+        agreement_client_signs($b, $sig);
+    });
+    $a = agreement_of($b);
+    // when the order comes with it, its own alert says so; when it's confirmed, the one with the signed copy
+    if ($a['status'] !== 'signed' || $b['status'] === 'pending') notify_booking_alert('agreement', 'agreement:client:' . $a['id'], $b, 'Agreement signed by the customer: ' . $b['ref'] . ', ' . $b['name'], 'A customer signed the agreement',
+        [h($b['name']) . ' signed the agreement for booking ' . h($b['ref']) . '. ' . h(agreement_state($b, $a)[2])
+            . ($b['status'] === 'pending' && !current_invoice($b) ? ' Next: make and email the invoice on the order.' : '')]);
+    crm_sync((int) $b['id']);
+    return $a;
+}
+
+/* Adds the business's signature and makes the finished PDF. $with: the moment the customer
+   signed, when both happen together. The emails follow once the booking is confirmed
+   (plan_agreement), or at once when someone adds the signature by hand. */
+function agreement_business_signs(array $b, array $a, string $by = '', string $with = ''): void
+{
+    $problem = agreement_problem();
+    if ($problem !== '') throw new InvalidArgumentException($problem);
+    $a = row('SELECT * FROM agreements WHERE id = ?', [(int) $a['id']]);
+    if ($a['status'] !== 'client_signed') throw new InvalidArgumentException('The customer has to sign first.');
+    $now = $with !== '' ? $with : now_utc();
+    $us = ['name' => trim(setting_now('signer_name')), 'title' => trim(setting_now('signer_title')), 'png' => company_signature(), 'at' => $now, 'by' => $by, 'together' => $with !== ''];
+    $pdf = agreement_pdf($a, $b, $us);
+    $done = q("UPDATE agreements SET status = 'signed', signer_name = ?, signer_title = ?, signed_at = ?, signed_pdf = ?, signed_size = ?, signed_hash = ?, updated_at = ? WHERE id = ? AND status = 'client_signed'",
+        [$us['name'], $us['title'], $now, base64_encode($pdf), strlen($pdf), hash('sha256', $pdf), $now, (int) $a['id']])->rowCount() === 1;
+    if (!$done) return; // another request did it a moment ago
+    log_event((int) $b['id'], 'agreement', 'The signature of ' . $us['name'] . ' was added to the agreement' . ($by !== '' ? ' by ' . $by : '') . '. The signed copy is saved here.');
+    if ($by !== '') auto_now('agreement_signed', 'agreement:' . $a['id'], ['booking' => $b]);
+}
+
+/* ---------- the PDF ---------- */
+/* An agreement with what is known of it: the customer's signature, and the business's when
+   $us is given. */
+function agreement_pdf(array $a, array $b, ?array $us = null): string
+{
+    $date = fn(string $utc) => (new DateTimeImmutable($utc, new DateTimeZone('UTC')))->setTimezone(business_tz())->format('m/d/Y');
+    $signed = !empty($a['client_sign']);
+    $facts = $signed ? (json_decode((string) $a['facts'], true) ?: []) + agreement_facts($b) : agreement_facts($b);
+    $sides = [
+        'business' => $us ? ['name' => $us['name'], 'title' => $us['title'], 'png' => $us['png'], 'date' => $date($us['at'])] : null,
+        'client' => $signed ? ['name' => $a['client_name'], 'title' => (string) $a['client_title'], 'png' => (string) base64_decode((string) $a['client_sign'], true), 'date' => $date($a['client_signed_at'])] : null,
+    ];
+    $record = $signed ? agreement_record($a, $b, $facts, $us) : null;
+    if (empty($a['file_pdf']) && ($a['file_hash'] ?? AGREEMENT_SHA) === AGREEMENT_SHA) return agreement_fill((string) file_get_contents(AGREEMENT_FILE), $facts, $sides, $record);
+    return agreement_details_page($b, $facts, (string) $a['file_name'], $sides, $record);
+}
+
+/* The last page: who signed, when and how. */
+function agreement_record(array $a, array $b, array $f, ?array $us): Pdf
+{
+    $when = fn(string $utc) => (new DateTimeImmutable($utc, new DateTimeZone('UTC')))->setTimezone(business_tz())->format('F j, Y, g:i A') . ' Eastern Time';
+    $pdf = new Pdf();
+    $pdf->text(60, 92, 'Signature record', 22, true, [23, 33, 43]);
+    $pdf->text(60, 114, 'Belongs to the ' . $a['file_name'] . ' for booking ' . $b['ref'] . '.', 10.5, false, [90, 100, 110]);
+    $y = 154;
+    $part = function (string $title, array $rows) use ($pdf, &$y): void {
+        $pdf->text(60, $y, $title, 13, true, [23, 33, 43]);
+        $y += 22;
+        foreach ($rows as $label => $value) {
+            if ((string) $value === '') continue;
+            $pdf->text(60, $y, $label, 10, false, [90, 100, 110]);
+            foreach ($pdf->wrap((string) $value, 382, 10) as $line) { $pdf->text(170, $y, $line, 10, false, [38, 49, 58]); $y += 14; }
+            $y += 4;
+        }
+        $y += 16;
+    };
+    $part('Order', ['Booking' => $b['ref'], 'Services' => $f['services'], 'Location' => $f['place'], 'Date and time' => $f['day'] . ' at ' . $f['time'] . ' Eastern Time', 'Amount' => $f['amount']]);
+    $part('Client', [
+        'Name' => $a['client_name'] . ($a['client_title'] ? ', ' . $a['client_title'] : ''), 'Email' => $a['client_email'], 'Signed' => $when($a['client_signed_at']),
+        'How' => $a['sign_way'] === 'upload' ? 'Added a photo of the signature on the website' : 'Drew the signature on the website',
+        'Internet address' => $a['sign_ip'], 'Browser' => $a['sign_agent'],
+        'Agreed to' => 'Ticked "I have read and agree to the ' . (in_array('process', $f['agreed'] ?? [], true) ? 'Creative Process" and "I have read and agree to the ' : '')
+            . (($a['file_hash'] ?? AGREEMENT_SHA) === AGREEMENT_SHA ? 'Media Services Agreement' : $a['file_name']) . '", then signed electronically. The agreement was shown with the details of the order.',
+    ]);
+    if ($us) $part((string) setting('business_name'), ['Name' => $us['name'] . ', ' . $us['title'], 'Signed' => $when($us['at']),
+        'How' => 'Signature on file, added ' . ($us['by'] !== '' ? 'in the dashboard by ' . $us['by'] : 'by the booking system' . ($us['together'] ? ' when the client signed' : ''))]);
+    $part('Document', ['Title' => $a['file_name'], 'Fingerprint' => 'SHA-256 ' . $a['file_hash']]);
+    $pdf->text(60, 762, setting('business_name') . ' · ' . $a['file_name'] . ' · Signature record', 8, false, [150, 150, 150]);
+    return $pdf;
+}
+
+/* What is written on version 20 of the agreement, and where: words as [page, x, y, size,
+   text, key] and signatures as [page, x, y, w, h, png, key], in points from the bottom left
+   of a page of 612 by 792. The PDF and the pages on the order page both use this list. */
+function agreement_marks(array $f, array $sides): array
+{
     $m = new Pdf(); // measures text
-    $out = '';
-    $put = function (float $x, float $y, string $s, float $size) use (&$out): void {
-        $out .= sprintf("BT 0 0 0 rg /F1 %.2F Tf %.2F %.2F Td (%s) Tj ET\n", $size, $x, $y, Pdf::escape($s));
+    $words = $signs = [];
+    $put = function (int $page, float $x, float $y, string $s, float $size, string $key = '') use (&$words): void {
+        $words[] = ['page' => $page, 'x' => $x, 'y' => $y, 'size' => $size, 'text' => $s, 'key' => $key];
     };
     $fit = function (string $s, float $width, float $size = 10.5, float $min = 7) use ($m): float {
         while ($size > $min && $m->width($s, $size) > $width) $size -= 0.25;
@@ -195,39 +376,76 @@ function agreement_fill(string $pdf, array $b): string
         }
         return $rows;
     };
-    $put(231.5, 512.4, $f['today'], $fit($f['today'], 56));
-    $put(63, 496.9, $f['client'], $fit($f['client'], 438));
+    $put(1, 231.5, 512.4, $f['today'], $fit($f['today'], 56));
+    $put(1, 63, 496.9, $f['client'], $fit($f['client'], 438));
     foreach ([[$f['services'], [488, 488, 488], [[62, 401.2], [62, 375.2], [62, 349.2]]], [$f['place'], [364, 334], [[185, 294.4], [63, 278.9]]]] as [$text, $widths, $at]) {
         $size = 10.5;
         while (count($rows = $lines($text, $widths, $size)) > count($at) && $size > 6.5) $size -= 0.25;
-        foreach ($at as $i => [$x, $y]) if (isset($rows[$i])) $put($x, $y, $rows[$i], $size);
+        foreach ($at as $i => [$x, $y]) if (isset($rows[$i])) $put(1, $x, $y, $rows[$i], $size);
     }
-    $put(419.5, 278.9, $f['day'], $fit($f['day'], 56));
-    $put(492.5, 278.9, $f['time'], $fit($f['time'], 56));
-    $put(377, 227.4, $f['amount'], $fit($f['amount'], 56));
+    $put(1, 419.5, 278.9, $f['day'], $fit($f['day'], 56));
+    $put(1, 492.5, 278.9, $f['time'], $fit($f['time'], 56));
+    $put(1, 377, 227.4, $f['amount'], $fit($f['amount'], 56));
 
-    $new = [
+    // page 3: name, title, signature and date of each side
+    foreach (['business' => 120.0, 'client' => 378.0] as $who => $x) {
+        if (!($side = $sides[$who] ?? null)) continue;
+        $put(3, $x + 2, 228, $side['name'], $fit($side['name'], 170));
+        $put(3, $x + 2, 202, $side['title'], $fit($side['title'], 170), $who . '.title');
+        $put(3, $x + 2, 150, $side['date'], 10.5);
+        $signs[] = ['page' => 3, 'x' => $x + 2, 'y' => 172, 'w' => 170, 'h' => 25, 'png' => (string) $side['png'], 'key' => $who];
+    }
+    return ['words' => $words, 'signs' => $signs];
+}
+
+/* Writes all of that into the agreement's own file. The original pages stay as they are:
+   the words, the signatures and the record page are added on top, the way PDF calls an
+   incremental update, and the empty form fields are taken out. */
+function agreement_fill(string $pdf, array $f, array $sides, ?Pdf $record, string $foot = ''): string
+{
+    $marks = agreement_marks($f, $sides);
+    $on = [1 => '', 3 => ''];
+    $put = function (int $page, float $x, float $y, string $s, float $size, string $rgb = '0 0 0') use (&$on): void {
+        if ($s !== '') $on[$page] .= sprintf("BT %s rg /F1 %.2F Tf %.2F %.2F Td (%s) Tj ET\n", $rgb, $size, $x, $y, Pdf::escape($s));
+    };
+    foreach ($marks['words'] as $w) $put($w['page'], $w['x'], $w['y'], $w['text'], $w['size']);
+    if ($foot !== '') foreach ([1, 3] as $page) $put($page, 552 - (new Pdf())->width($foot, 7.5), 30, $foot, 7.5, '0.45 0.45 0.45');
+    $pictures = '';
+    $new = [];
+    foreach ($marks['signs'] as $i => $s) {
+        if (!($ink = $s['png'] === '' ? null : png_ink($s['png']))) continue;
+        $n = 26 + 2 * $i;
+        $on[$s['page']] .= Pdf::inkAt('Ink' . $n, $ink, $s['x'], $s['y'], $s['w'], $s['h']);
+        $pictures .= " /Ink$n $n 0 R";
+        [$new[$n], $new[$n + 1]] = Pdf::inkObjects($ink, $n + 1);
+    }
+
+    $stream = fn(string $data) => ['<< /Length ' . strlen($data) . ' >>', $data];
+    $page = fn(string $contents, string $more = '') => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> /XObject << /Im1 6 0 R' . $more . ' >> >> /Contents [' . $contents . '] >>';
+    $new += [
         1 => '<< /Type /Catalog /Pages 2 0 R >>',
-        8 => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> /XObject << /Im1 6 0 R >> >> /Contents [7 0 R 22 0 R] >>',
-        12 => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> /XObject << /Im1 6 0 R >> >> /Contents 11 0 R >>',
-        22 => '<< /Length ' . strlen($out) . " >>\nstream\n" . $out . "\nendstream",
+        8 => $page('7 0 R 22 0 R'),
+        12 => $page('11 0 R 23 0 R', $pictures),
+        22 => $stream($on[1]),
+        23 => $stream($on[3]),
     ];
+    if ($record) $new += [2 => '<< /Type /Pages /Kids [8 0 R 10 0 R 12 0 R 25 0 R] /Count 4 >>', 24 => $stream($record->content()), 25 => $page('24 0 R')];
+    ksort($new);
     if (!preg_match('/startxref\s+(\d+)\s+%%EOF\s*$/', $pdf, $x)) throw new RuntimeException('The agreement\'s file can\'t be read.');
     if (!str_ends_with($pdf, "\n")) $pdf .= "\n";
     $table = '';
     foreach ($new as $n => $body) {
         $table .= sprintf("%d 1\n%010d 00000 n \n", $n, strlen($pdf));
-        $pdf .= "$n 0 obj\n$body\nendobj\n";
+        $pdf .= "$n 0 obj\n" . (is_array($body) ? $body[0] . "\nstream\n" . $body[1] . "\nendstream" : $body) . "\nendobj\n";
     }
     $start = strlen($pdf);
-    return $pdf . "xref\n" . $table . "trailer\n<< /Size 23 /Root 1 0 R /Info 21 0 R /Prev " . $x[1] . " >>\nstartxref\n$start\n%%EOF\n";
+    return $pdf . "xref\n" . $table . "trailer\n<< /Size 30 /Root 1 0 R /Info 21 0 R /Prev " . $x[1] . " >>\nstartxref\n$start\n%%EOF\n";
 }
 
-/* For an agreement we don't know the blanks of (a new version uploaded later): a second
-   file with the order's details and the places to sign. */
-function agreement_details_page(array $b, string $title): string
+/* For an agreement we don't know the blanks of (a new version uploaded later): a file of
+   its own with the order's details and the signatures, which goes with the document. */
+function agreement_details_page(array $b, array $f, string $title, array $sides, ?Pdf $record): string
 {
-    $f = agreement_facts($b);
     $pdf = new Pdf();
     $pdf->text(60, 80, 'Order details and signatures', 20, true);
     $pdf->text(60, 104, 'Part of the attached document: ' . $title, 10.5);
@@ -238,220 +456,107 @@ function agreement_details_page(array $b, string $title): string
         foreach ($pdf->wrap($value, 372, 10.5) as $line) { $pdf->text(180, $y, $line, 10.5); $y += 15; }
         $y += 7;
     }
-    foreach ([[60, (string) setting('business_name')], [318, 'Client']] as [$x, $who]) {
-        $pdf->text($x, 520, $who, 11, true);
-        foreach (['Name', 'Title', 'Signature', 'Date'] as $i => $label) {
+    foreach (['business' => [60, (string) setting('business_name')], 'client' => [318, 'Client']] as $who => [$x, $name]) {
+        $pdf->text($x, 520, $name, 11, true);
+        $side = $sides[$who] ?? null;
+        foreach (['Name' => 'name', 'Title' => 'title', 'Signature' => 'png', 'Date' => 'date'] as $label => $k) {
+            $i = ['name' => 0, 'title' => 1, 'png' => 2, 'date' => 3][$k];
             $pdf->text($x, 564.5 + 26 * $i, $label . ':', 10);
             $pdf->line($x + 58, 570.5 + 26 * $i, $x + 234, 570.5 + 26 * $i, 0.6, [150, 150, 150]);
+            if (!$side) continue;
+            if ($k === 'png') $pdf->ink((string) $side['png'], $x + 60, 592, 170, 28);
+            else $pdf->text($x + 60, 565.5 + 26 * $i, $pdf->wrap((string) $side[$k], 172, 10.5)[0] ?? '', 10.5);
         }
     }
+    if ($record) $pdf->addContent($record->content());
     return $pdf->output($title);
 }
 
-/* The places to sign, in SignWell's units: pixels from the top left, 96 to the inch. */
-function agreement_fields(int $page): array
+/* The files of an agreement as [name, type, data]: the signed copy, or how far it is, and
+   the document itself when the signatures are in a file of their own. */
+function agreement_files(int $id): array
 {
-    $px = fn(float $pt) => (int) round($pt * 4 / 3);
-    $out = [];
-    foreach ([['2', 120.0], ['1', 378.0]] as [$who, $x]) {
-        foreach ([['autofill_name', 'name'], ['text', 'title'], ['signature', 'signature'], ['date', 'date']] as $i => [$type, $what]) {
-            $field = ['api_id' => ($who === '1' ? 'client_' : 'business_') . $what, 'type' => $type, 'recipient_id' => $who, 'page' => $page,
-                'x' => $px($x), 'y' => $px(792 - 241.5 + 26 * $i), 'width' => $px(174), 'height' => $px(18), 'required' => true];
-            if ($what === 'title') {
-                $field['label'] = 'Title';
-                if ($who === '1') $field['required'] = false; // a private person has none
-                elseif (($t = trim((string) setting_now('signer_title'))) !== '') $field['value'] = $t;
-            }
-            if ($what === 'date') $field += ['lock_sign_date' => true, 'date_format' => 'MM/DD/YYYY'];
-            $out[] = $field;
-        }
-    }
-    return $out;
+    $a = row('SELECT * FROM agreements WHERE id = ?', [$id]);
+    $b = $a ? booking_by_id((int) $a['booking_id']) : null;
+    if (!$b || $a['status'] === 'cancelled') return [];
+    $data = (int) $a['signed_size'] > 0 ? base64_decode((string) $a['signed_pdf'], true) : agreement_pdf($a, $b);
+    if ($data === false) return [];
+    $files = [[($a['status'] === 'signed' ? 'Signed-Agreement-' : 'Agreement-') . $b['ref'] . '.pdf', 'application/pdf', $data]];
+    if (!empty($a['file_pdf'])) $files[] = [(trim(preg_replace('/[^A-Za-z0-9]+/', '-', (string) $a['file_name']), '-') ?: 'Agreement') . '.pdf', 'application/pdf', (string) base64_decode((string) $a['file_pdf'], true)];
+    return $files;
 }
 
-/* ---------- sending ---------- */
+/* ---------- asking for a signature ---------- */
 /* The automation's work, from a planned run. */
-function agreement_send_due(array $b, array $r): array|string|bool
+function agreement_send_due(array $b): array|string|bool
+{
+    if (agreement_of($b)) return 'Not needed: the customer signed or has the link already.';
+    if (!agreement_due($b)) return 'Not needed: the order was cancelled or finished.';
+    return agreement_ask($b);
+}
+
+/* Emails the customer the secure link to sign, on a new agreement. */
+function agreement_ask(array $b, string $by = ''): bool
+{
+    if (!in_array($b['status'], ['pending', 'confirmed'], true)) throw new InvalidArgumentException('This order is cancelled or finished.');
+    if ((int) $b['total_cents'] <= 0) throw new InvalidArgumentException('Set the price first: it\'s written in the agreement.');
+    $id = with_lock('agreement', function () use ($b) {
+        $doc = agreement_document($b, true);
+        if (!$doc) throw new InvalidArgumentException('No document is marked as an agreement on the Documents page.');
+        $a = agreement_of($b);
+        if ($a && $a['status'] === 'sent') return (int) $a['id']; // the same link again
+        if ($a && $a['status'] === 'client_signed') update('agreements', (int) $a['id'], ['status' => 'cancelled', 'error' => 'A new signature was asked for.', 'updated_at' => now_utc()]);
+        return insert('agreements', ['booking_id' => (int) $b['id'], 'status' => 'sent', 'provider' => 'website', 'file_name' => mb_substr($doc['title'], 0, 160), 'file_hash' => hash('sha256', $doc['data']),
+            'file_pdf' => $doc['known'] ? null : base64_encode($doc['data']), 'client_name' => $b['name'], 'client_email' => $b['email'], 'sent_at' => now_utc(), 'created_at' => now_utc(), 'updated_at' => now_utc()]);
+    });
+    $rows = array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Time', 'Address', 'Total']));
+    $ok = send_template('agreement_request', ['booking' => $b, 'vars' => booking_vars($b), 'rows' => $rows, 'button' => ['Read and sign', booking_link($b) . '&sign=1'],
+        'key' => $by === '' ? 'customer:agreement_request:' . $id : null]);
+    log_event((int) $b['id'], $ok ? 'agreement' : 'email_failed', ($ok ? 'Link to sign the agreement emailed to ' : 'Could not email the link to sign the agreement to ') . $b['email'] . ($by !== '' ? ', by ' . $by : '') . '.');
+    return $ok;
+}
+
+/* Takes an unsigned one back, so its link no longer asks for a signature. */
+function agreement_cancel(array $b, array $a, string $why): bool
+{
+    if (q("UPDATE agreements SET status = 'cancelled', error = ?, updated_at = ? WHERE id = ? AND status = 'sent'", [$why, now_utc(), (int) $a['id']])->rowCount() !== 1) return false;
+    log_event((int) $b['id'], 'agreement', 'The agreement was taken back. ' . $why);
+    return true;
+}
+
+/* ---------- the business's signature ---------- */
+function agreement_sign_due(array $b): array|string
 {
     $a = agreement_of($b);
-    if ($a) return 'Not needed: it was already sent.';
-    if (!agreement_wanted($b)) return 'Not needed: the order was cancelled, refunded or finished.';
-    $problem = agreement_problem();
-    if ($problem !== '') return ['status' => 'pending', 'detail' => 'Waiting. ' . $problem, 'again' => gmdate('Y-m-d H:i:s', time() + 3600)];
-    try {
-        $a = agreement_send($b);
-    } catch (SignwellRefused $e) {
-        if ($e->getCode() === 429) return ['status' => 'pending', 'detail' => 'Waiting. SignWell is busy.', 'again' => gmdate('Y-m-d H:i:s', time() + 300)];
-        throw $e;
-    }
-    return ['status' => 'successful', 'detail' => 'Sent to ' . $a['client_email'] . ((int) $a['test'] ? ', as a test document' : '') . '.'];
+    if (!$a || $a['status'] !== 'client_signed') return 'Not needed: it\'s signed already, or waits for the customer.';
+    if ($b['status'] === 'cancelled') return 'Not needed: the booking was cancelled.';
+    $waits = agreement_waits($b, $a);
+    if ($waits !== '') return ['status' => 'pending', 'detail' => 'Waiting. ' . $waits, 'again' => gmdate('Y-m-d H:i:s', time() + 3600)];
+    agreement_business_signs($b, $a);
+    if (in_array($b['status'], ['confirmed', 'completed'], true)) auto_now('agreement_signed', 'agreement:' . $a['id'], ['booking' => $b]); // otherwise when it's confirmed
+    return ['status' => 'successful', 'detail' => 'Signed by ' . setting_now('signer_name') . '.'];
 }
 
-/* Agreements that waited for the setup go out now. */
+/* Agreements that waited for the settings are signed now. */
 function agreements_release(): void
 {
-    q("UPDATE automation_runs SET due_at = ? WHERE automation = 'agreement_send' AND status = 'pending'", [now_utc()]);
+    q("UPDATE automation_runs SET due_at = ? WHERE automation = 'agreement_sign' AND status = 'pending'", [now_utc()]);
+    process_due_runs_later();
 }
 
-/* Sends an agreement for this order. The row is made first, under a lock, so two requests
-   can't both send one. */
-function agreement_send(array $b, string $by = ''): array
+/* Tells the business, once, with the signed copy. */
+function agreement_alert(array $b, array $a): void
 {
-    $problem = agreement_problem();
-    if ($problem !== '') throw new InvalidArgumentException($problem);
-    if ($b['total_cents'] === null) throw new InvalidArgumentException('Set the price first: it\'s written in the agreement.');
-    $doc = agreement_document($b);
-    $test = signwell_test();
-    $days = max(1, min(365, (int) setting('agreement_days', '30')));
-    $signer = trim((string) setting_now('signer_name'));
-    $signer_email = strtolower(trim((string) setting_now('signer_email')));
-    $id = with_lock('agreement', function () use ($b, $doc, $test, $days, $signer, $signer_email) {
-        $open = row('SELECT status FROM agreements WHERE booking_id = ? ORDER BY id DESC LIMIT 1', [(int) $b['id']]);
-        if ($open && in_array($open['status'], AGREEMENT_OPEN, true)) throw new InvalidArgumentException('This order already has an agreement waiting for signatures.');
-        return insert('agreements', [
-            'booking_id' => (int) $b['id'], 'status' => 'sending', 'test' => $test ? 1 : 0, 'file_name' => mb_substr($doc['title'], 0, 160), 'file_hash' => hash('sha256', $doc['data']),
-            'client_name' => $b['name'], 'client_email' => $b['email'], 'signer_name' => $signer, 'signer_email' => $signer_email, 'slot' => $b['day'] . ' ' . $b['start_time'],
-            'expires_on' => now_local()->modify("+$days days")->format('Y-m-d'), 'created_at' => now_utc(), 'updated_at' => now_utc(),
-        ]);
-    });
-    try {
-        [$subject, $message] = fill_template_text(email_template('agreement_request'), booking_vars($b));
-        $file = fn(string $name, string $data) => ['name' => preg_replace('/[^A-Za-z0-9]+/', '_', $name) . '_' . $b['ref'] . '.pdf', 'file_base64' => base64_encode($data)];
-        $known = hash('sha256', $doc['data']) === AGREEMENT_SHA;
-        $r = signwell('POST', 'documents', [
-            'test_mode' => $test,
-            'draft' => false,
-            'name' => $doc['title'] . ', ' . $b['ref'],
-            'subject' => $subject,
-            'message' => $message,
-            'files' => $known ? [$file($doc['title'], agreement_fill($doc['data'], $b))] : [$file($doc['title'], $doc['data']), $file('Order_details', agreement_details_page($b, $doc['title']))],
-            'fields' => $known ? [agreement_fields(3)] : [[], agreement_fields(1)],
-            'recipients' => [['id' => '1', 'name' => $b['name'], 'email' => $b['email']], ['id' => '2', 'name' => $signer, 'email' => $signer_email]],
-            'apply_signing_order' => true, // the customer first, then the business
-            'reminders' => true,
-            'expires_in' => $days,
-            'allow_decline' => true,
-            'allow_reassign' => false,
-            'custom_requester_name' => mb_substr((string) setting('business_name'), 0, 100),
-            'custom_requester_email' => (string) setting('email'),
-            'redirect_url' => booking_link($b),
-            'metadata' => ['booking_ref' => $b['ref']],
-        ]);
-        if (empty($r['id'])) throw new RuntimeException('SignWell didn\'t return the document\'s id.');
-    } catch (Throwable $e) {
-        $why = $e->getMessage() . ($e instanceof SignwellRefused ? '' : ' Check in SignWell whether it was sent before you send it again.');
-        if ($e instanceof SignwellRefused && $e->getCode() === 429) {
-            q('DELETE FROM agreements WHERE id = ?', [$id]); // nothing was made; it's tried again in a few minutes
-            throw $e;
-        }
-        update('agreements', $id, ['status' => 'failed', 'error' => mb_substr($why, 0, 500), 'updated_at' => now_utc()]);
-        log_event((int) $b['id'], 'attention', 'The agreement couldn\'t be sent for signature. ' . $why);
-        notify_booking_alert('agreement', 'agreement:failed:' . $id, $b, 'Agreement not sent: ' . $b['ref'] . ', ' . $b['name'], 'An agreement couldn\'t be sent',
-            ['The agreement for booking ' . h($b['ref']) . ' couldn\'t be sent for signature. Open the order to send it again.'], ['Reason' => $why]);
-        throw new RuntimeException($why);
-    }
-    $url = '';
-    foreach ($r['recipients'] ?? [] as $p) if ((string) ($p['id'] ?? '') === '1') $url = (string) ($p['signing_url'] ?? '');
-    update('agreements', $id, ['status' => 'sent', 'provider_id' => (string) $r['id'], 'sign_url' => $url !== '' && strlen($url) <= 600 ? $url : null, 'sent_at' => now_utc(), 'checked_at' => now_utc(), 'updated_at' => now_utc()]);
-    log_event((int) $b['id'], 'agreement', 'Agreement sent to ' . $b['email'] . ' to sign' . ($test ? ' (test document)' : '') . ($by !== '' ? ', by ' . $by : '') . '.');
-    return agreement_of($b);
-}
-
-/* Takes an unsigned agreement back, so it can't be signed any more. */
-function agreement_cancel(array $a, string $why): void
-{
-    if (!in_array($a['status'], AGREEMENT_OPEN, true)) return;
-    try {
-        if ($a['provider_id']) signwell('POST', 'documents/' . rawurlencode($a['provider_id']) . '/cancel', ['reason' => $why]);
-    } catch (SignwellRefused $e) {
-        if ($e->getCode() === 422) { agreement_check($a); $a = row('SELECT * FROM agreements WHERE id = ?', [(int) $a['id']]); } // it may be signed already
-        else error_log('Agreement ' . $a['id'] . ' was not cancelled at SignWell: ' . $e->getMessage());
-    }
-    if (!in_array($a['status'], AGREEMENT_OPEN, true)) return;
-    agreement_set($a, 'cancelled', ['error' => $why]);
-    log_event((int) $a['booking_id'], 'agreement', 'The agreement was taken back. ' . $why);
-}
-
-/* ---------- its status ---------- */
-/* Moves an agreement to a new status, once. False when it was there already. */
-function agreement_set(array $a, string $status, array $more = []): bool
-{
-    $set = ['status' => $status, 'checked_at' => now_utc(), 'updated_at' => now_utc()] + $more;
-    $sql = 'UPDATE agreements SET ' . implode(', ', array_map(fn($k) => "$k = ?", array_keys($set))) . " WHERE id = ? AND status <> ? AND status <> 'signed'";
-    return q($sql, [...array_values($set), (int) $a['id'], $status])->rowCount() === 1;
-}
-
-/* Asks SignWell where the document stands, and does what follows from it. */
-function agreement_check(array $a): void
-{
-    if (!$a['provider_id'] || !signwell_on()) return;
-    $id = (int) $a['id'];
-    update('agreements', $id, ['checked_at' => now_utc()]);
-    if ($a['status'] === 'signed') { agreement_fetch($a); return; }
-    if (!in_array($a['status'], AGREEMENT_OPEN, true)) return;
-    $d = signwell('GET', 'documents/' . rawurlencode($a['provider_id']));
-    if ((string) ($d['id'] ?? '') !== $a['provider_id']) return;
-    $b = booking_by_id((int) $a['booking_id']);
-    if (!$b) return;
-    $done = fn(string $rid): bool => (bool) array_filter($d['recipients'] ?? [], fn($p) => (string) ($p['id'] ?? '') === $rid && preg_match('/^(signed|completed)$/i', (string) ($p['status'] ?? '')));
-    $state = strtolower((string) ($d['status'] ?? ''));
-
-    if ($state === 'completed') {
-        if (!agreement_set($a, 'signed', ['signed_at' => now_utc(), 'client_signed_at' => $a['client_signed_at'] ?: now_utc(), 'sign_url' => null, 'error' => null])) return;
-        log_event((int) $b['id'], 'agreement', 'The agreement is signed by the customer and by you' . ((int) $a['test'] ? ' (test document, not legally binding)' : '') . '.');
-        notify_booking_alert('agreement', 'agreement:signed:' . $id, $b, 'Agreement signed: ' . $b['ref'] . ', ' . $b['name'], 'An agreement was signed',
-            ['Everyone has signed the agreement for booking ' . h($b['ref']) . '. The signed copy is saved with the order.' . ((int) $a['test'] ? ' This was a test document: it isn\'t legally binding.' : '')]);
-        agreement_fetch(row('SELECT * FROM agreements WHERE id = ?', [$id]));
-        return;
-    }
-    $bad = ['declined' => 'declined', 'expired' => 'expired', 'canceled' => 'cancelled', 'cancelled' => 'cancelled', 'bounced' => 'failed', 'blocked' => 'failed', 'error' => 'failed', 'manually completed' => 'failed'][$state] ?? '';
-    if ($bad !== '') {
-        $why = ['canceled' => 'It was cancelled in SignWell.', 'cancelled' => 'It was cancelled in SignWell.', 'bounced' => 'SignWell\'s email didn\'t reach the customer. Check the address.', 'blocked' => 'SignWell blocked the document.',
-            'error' => 'SignWell reported an error.', 'manually completed' => 'It was closed by hand in SignWell without every signature.'][$state] ?? null;
-        if (!agreement_set($a, $bad, ['error' => $why, 'sign_url' => null])) return;
-        $say = AGREEMENT_LABELS[$bad][1] ?: (string) $why;
-        log_event((int) $b['id'], $bad === 'cancelled' ? 'agreement' : 'attention', 'The agreement isn\'t signed. ' . $say);
-        if ($bad !== 'cancelled') {
-            notify_booking_alert('agreement', 'agreement:' . $bad . ':' . $id, $b, 'Agreement not signed: ' . $b['ref'] . ', ' . $b['name'], 'An agreement wasn\'t signed',
-                [h($say) . ' No work can start without it. You can send a new one from the order.']);
-        }
-        return;
-    }
-    if ($done('1')) {
-        if (agreement_set($a, 'client_signed', ['client_signed_at' => now_utc(), 'sign_url' => null])) log_event((int) $b['id'], 'agreement', 'The customer signed the agreement. It waits for your signature.');
-    } elseif ($state === 'viewed' && $a['status'] === 'sent') {
-        if (agreement_set($a, 'viewed', ['viewed_at' => now_utc()])) log_event((int) $b['id'], 'agreement', 'The customer opened the agreement.');
-    }
-}
-
-/* Saves the signed PDF, then sends the customer their copy. SignWell needs a moment to
-   seal it, so this can be tried again later. */
-function agreement_fetch(array $a): void
-{
-    if ($a['status'] !== 'signed') return;
-    if ((int) $a['signed_size'] === 0) {
-        $pdf = http_file(signwell_base() . 'documents/' . rawurlencode($a['provider_id']) . '/completed_pdf', ['X-Api-Key: ' . cfg('SIGNWELL_API_KEY')], 'SignWell');
-        if ($pdf === null || !str_starts_with($pdf, '%PDF-')) return;
-        q('UPDATE agreements SET signed_pdf = ?, signed_size = ?, signed_hash = ?, updated_at = ? WHERE id = ? AND signed_size = 0', [base64_encode($pdf), strlen($pdf), hash('sha256', $pdf), now_utc(), (int) $a['id']]);
-        log_event((int) $a['booking_id'], 'agreement', 'The signed copy of the agreement was saved.');
-    }
-    $b = booking_by_id((int) $a['booking_id']);
-    if ($b) auto_now('agreement_signed', 'agreement:' . $a['id'], ['booking' => $b]);
-}
-
-function agreement_pdf_signed(int $id): ?array
-{
-    $a = row("SELECT * FROM agreements WHERE id = ? AND status = 'signed' AND signed_size > 0", [$id]);
-    if (!$a) return null;
-    $data = base64_decode((string) $a['signed_pdf'], true);
-    $ref = row('SELECT ref FROM bookings WHERE id = ?', [(int) $a['booking_id']])['ref'] ?? $a['id'];
-    return $data === false ? null : ['Signed-Agreement-' . $ref . '.pdf', 'application/pdf', $data];
+    if (run_find('alert_agreement', 'agreement:signed:' . $a['id'])) return;
+    notify_booking_alert('agreement', 'agreement:signed:' . $a['id'], $b, 'Agreement signed: ' . $b['ref'] . ', ' . $b['name'], 'An agreement was signed',
+        ['The agreement for booking ' . h($b['ref']) . ' is signed by ' . h($a['client_name']) . ' and by you. The signed copy is attached and saved with the order.'], [], ['agreement' => (int) $a['id']]);
 }
 
 function send_signed_agreement(array $b): bool|string
 {
     $a = agreement_of($b);
     if (!$a || $a['status'] !== 'signed' || (int) $a['signed_size'] === 0) return 'Not sent: the agreement isn\'t signed.';
+    agreement_alert($b, $a);
     $rows = array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Time', 'Address']));
     $ok = send_template('agreement_signed', ['booking' => $b, 'vars' => booking_vars($b), 'rows' => $rows, 'button' => ['View your booking', booking_link($b)],
         'files' => ['agreement' => (int) $a['id']], 'key' => 'customer:agreement_signed:' . $a['id']]);
@@ -459,20 +564,14 @@ function send_signed_agreement(array $b): bool|string
     return $ok;
 }
 
-/* Part of run_due_jobs(): asks about open agreements every half hour, in case a webhook
-   got lost, and closes ones that never got an answer. */
-function agreements_poll(): int
+/* ---------- what the customer sees ---------- */
+/* On the page of an order that is placed. page: what to read and sign, while it's due. */
+function agreement_public(array $b): ?array
 {
-    foreach (rows("SELECT * FROM agreements WHERE status = 'sending' AND updated_at < ?", [gmdate('Y-m-d H:i:s', time() - 900)]) as $a) {
-        agreement_set($a, 'failed', ['error' => 'SignWell gave no answer. Check there whether it was sent before you send it again.']);
-    }
-    if (!signwell_on()) return 0;
-    $n = 0;
-    $list = rows("SELECT id FROM agreements WHERE (status IN ('sent', 'viewed', 'client_signed') AND (checked_at IS NULL OR checked_at < ?)) OR (status = 'signed' AND signed_size = 0 AND checked_at < ?) ORDER BY checked_at LIMIT 8",
-        [gmdate('Y-m-d H:i:s', time() - 1800), gmdate('Y-m-d H:i:s', time() - 120)]);
-    foreach ($list as $x) {
-        try { agreement_check(row('SELECT * FROM agreements WHERE id = ?', [(int) $x['id']])); $n++; }
-        catch (Throwable $e) { error_log('Agreement ' . $x['id'] . ': ' . $e->getMessage()); }
-    }
-    return $n;
+    $a = agreement_of($b);
+    if (agreement_due($b, $a)) return ['status' => 'to_sign', 'label' => 'Waiting for your signature', 'pdf' => '', 'page' => agreement_page($b)];
+    if (!$a || !in_array($a['status'], ['client_signed', 'signed'], true)) return null;
+    return ['status' => $a['status'], 'label' => $a['status'] === 'signed' ? 'Signed by both of us' : 'Signed by you', 'pdf' => app_url('api/agreement.php?ref=' . $b['ref'] . '&t=' . $b['token']), 'page' => null,
+        // the business's signature follows in a moment: the page looks again
+        'soon' => $a['status'] === 'client_signed' && agreement_waits($b, $a) === ''];
 }

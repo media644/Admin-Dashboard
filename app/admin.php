@@ -87,7 +87,7 @@ function stage_badge(array $b): string
     return badge('stage-' . $s, ORDER_STAGES[$s]);
 }
 
-/* What SignWell last said about an order's agreement. */
+/* How far an order's agreement is. */
 function agreement_badge(array $b, ?array $a = null): string
 {
     [$status, $label] = agreement_state($b, $a);
@@ -153,7 +153,7 @@ function admin_head(string $title, string $nav = ''): void
     if ($me) { sync_overdue(); release_stale_holds(); run_due_jobs_later(); }
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' | Admin</title>'
-        . '<link rel="icon" href="img/favicon.png"><link rel="stylesheet" href="admin.css?v=8"><script src="admin.js?v=8" defer></script></head><body' . ($me ? ' class="app"' : '') . '>';
+        . '<link rel="icon" href="img/favicon.png"><link rel="stylesheet" href="admin.css?v=9">' . ($title === 'Settings' ? '<script src="sign.js?v=9" defer></script>' : '') . '<script src="admin.js?v=9" defer></script></head><body' . ($me ? ' class="app"' : '') . '>';
     if ($me) {
         $counts = menu_counts();
         $waiting = array_sum(array_column($counts, 0));
@@ -245,11 +245,10 @@ function local_stamp(?string $utc): string
 }
 
 /* ---------- the automations' log ---------- */
-/* May the owner try this one again from the log? An agreement is sent again on its order,
-   where it's clear whether SignWell already has one. */
+/* May the owner try this one again from the log? */
 function run_can_retry(array $r): bool
 {
-    return $r['status'] === 'failed' && $r['automation'] !== 'agreement_send' && ($r['email_id'] || run_handler($r['automation']) !== null);
+    return $r['status'] === 'failed' && ($r['email_id'] || run_handler($r['automation']) !== null);
 }
 
 /* Rows of automation_runs as a table. Each row also has mail_status, mail_kind and
@@ -277,12 +276,9 @@ function runs_table(array $list, bool $all, string $back = ''): string
         if (run_can_retry($r)) {
             $out .= '<form method="post" action="automations.php?view=log">' . csrf_field() . '<input type="hidden" name="action" value="retry"><input type="hidden" name="id" value="' . (int) $r['id'] . '">'
                 . '<input type="hidden" name="back" value="' . h($back) . '"><button class="linkish nowrap" type="submit">Try again</button></form>';
-        } elseif ($r['status'] === 'failed' && $r['automation'] === 'agreement_send' && $all && $r['booking_id']) {
-            $out .= '<br><a class="text-link" href="booking.php?id=' . (int) $r['booking_id'] . '#agreement">Send it again on the order</a>';
         }
         $out .= '</td><td>';
         if ($r['mail_status']) $out .= h($mail[$r['mail_status']] ?? $r['mail_status']) . '<br><span class="muted">' . h($r['mail_kind'] === 'customer' ? (string) $r['recipient'] : 'to you') . '</span>';
-        elseif ($r['automation'] === 'agreement_send' && $r['status'] === 'successful') $out .= 'Sent by SignWell';
         $out .= '</td></tr>';
     }
     return $out . '</tbody></table></div>';
