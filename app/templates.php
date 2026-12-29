@@ -14,8 +14,8 @@ const EMAIL_TEMPLATES = [
         ['service']],
     'order_confirmation' => ['Order received', 'When an order is placed but isn\'t confirmed yet: we wait for a transfer, an invoice to be paid, or a price to confirm.',
         'We received your order ({booking})', 'We received your order',
-        "Hi {first_name}, thanks for your order. {payment}\n\n{details}\n\nNeed to change something? Reply to this email or call {business_phone}.",
-        ['booking', 'service', 'package', 'date', 'time', 'address', 'total', 'payment']],
+        "Hi {first_name}, thanks for your order. {payment}\n\n{agreement}\n\n{details}\n\nNeed to change something? Reply to this email or call {business_phone}.",
+        ['booking', 'service', 'package', 'date', 'time', 'address', 'total', 'payment', 'agreement']],
     'booking_confirmation' => ['Booking confirmed', 'When a booking is confirmed: once it\'s paid, or right away with Book now, pay later.',
         'Your shoot is booked ({booking})', 'Your shoot is booked',
         "Hi {first_name}, your shoot is confirmed for {date} at {time} Eastern Time. {payment}\n\n{agreement}\n\n{details}\n\nNeed to change something? Reply to this email or call {business_phone}.",
@@ -56,10 +56,10 @@ const EMAIL_TEMPLATES = [
         'Invoice {invoice} is overdue', 'Your invoice is overdue',
         "Hi {first_name}, invoice {invoice} for booking {booking} was due on {due_date}, and {balance} is still to pay. Please pay it as soon as you can.\n\n{how_to_pay}\n\n{details}\n\nIf there's a problem with this invoice, reply to this email or call {business_phone}.",
         ['invoice', 'booking', 'balance', 'due_date', 'how_to_pay']],
-    'agreement_request' => ['Agreement to sign', 'SignWell sends this with the agreement and its secure signing button. It can hold text only.',
-        'Please sign your Media Services Agreement ({booking})', '',
-        "Hi {first_name},\n\nPlease read and sign the Media Services Agreement for your shoot on {date}. You can do it on a phone or a computer. We can't start work until it's signed.\n\nQuestions? Call us at {business_phone}.",
-        ['booking', 'service', 'date', 'time']],
+    'agreement_request' => ['Agreement to sign', 'When an order got its price after it was placed, or when you ask for a signature on an order. The button opens the agreement.',
+        'Please sign your Media Services Agreement ({booking})', 'Your agreement is ready to sign',
+        "Hi {first_name}, the Media Services Agreement for your shoot on {date} is ready. Please read and sign it with the button below. It takes a minute, on a phone or a computer. We can't start work until it's signed.\n\n{details}\n\nQuestions? Reply to this email or call {business_phone}.",
+        ['booking', 'service', 'package', 'date', 'time', 'address', 'total']],
     'agreement_signed' => ['Signed agreement', 'When the customer and you have both signed. The signed copy is attached.',
         'Your signed agreement ({booking})', 'Your agreement is signed',
         "Hi {first_name}, the Media Services Agreement for booking {booking} is now signed by both of us. Your copy is attached. Please keep it.\n\n{details}",
@@ -107,7 +107,7 @@ const TEMPLATE_WORDS = [
     'due_date' => ['The invoice\'s due date', 'Mar 31, 2027'],
     'documents' => ['The names of the attached documents', 'Residential pre shoot checklist'],
     'payment' => ['What happens next with the payment. It depends on how the customer pays', 'Your payment went through, and your paid invoice is attached.'],
-    'agreement' => ['A line about the agreement they\'ll get to sign. Empty when none is sent', 'Next, look for an email with your Media Services Agreement. Please sign it before the shoot.'],
+    'agreement' => ['A line about their agreement: signed, or still to sign', 'Your Media Services Agreement is signed by both of us. We\'ll email you the signed copy.'],
     'how_to_pay' => ['How the invoice can be paid', 'Pay online with the button below.'],
     'note' => ['The note you type on the order', ''],
     'details' => ['The table with the details, and the button', ''],
@@ -126,8 +126,8 @@ function email_template(string $key): array
     $own = $changed[$key] ?? null;
     return [
         'key' => $key, 'name' => $t[0], 'when' => $t[1],
-        'subject' => $own['subject'] ?? $t[2], 'title' => $own['title'] ?? $t[3], 'body' => $own['body'] ?? $t[4],
-        'words' => array_merge(['first_name', 'name'], $t[5], ['business_name', 'business_phone', 'business_email'], $key === 'agreement_request' ? [] : ['details']),
+        'subject' => $own['subject'] ?? $t[2], 'title' => ($own['title'] ?? '') !== '' ? $own['title'] : $t[3], 'body' => $own['body'] ?? $t[4],
+        'words' => array_merge(['first_name', 'name'], $t[5], ['business_name', 'business_phone', 'business_email', 'details']),
         'changed' => $own !== null,
     ];
 }
@@ -170,14 +170,6 @@ function fill_template(array $t, array $vars): array
         if ($seen) $after[] = $out; else $before[] = $out;
     }
     return [mb_substr($plain($t['subject']), 0, 200), $plain($t['title']), $before, $after];
-}
-
-/* Plain text of a template, for SignWell's email. */
-function fill_template_text(array $t, array $vars): array
-{
-    [$subject, , $before, $after] = fill_template($t, $vars);
-    $text = array_map(fn($p) => html_entity_decode(strip_tags(str_replace('<br>', "\n", $p)), ENT_QUOTES, 'UTF-8'), array_merge($before, $after));
-    return [$subject, implode("\n\n", $text)];
 }
 
 /* What a booking (and its invoice) puts in the {words}. */

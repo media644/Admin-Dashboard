@@ -102,10 +102,10 @@ function invoice_lines_for(array $b): array
     return $lines;
 }
 
-/* When an invoice made today is due: in 30 days with Book now, pay later or once the
-   owner approved Net 30, otherwise after the days set in Settings, and before the shoot
-   when it's the invoice that confirms the booking. After a deposit the rest is due by the
-   shoot at the earliest. */
+/* When an invoice made today is due: today, because payment is due at booking (the client's
+   rule, December 29, 2026). Only Book now, pay later, for residential real estate, gives
+   more time (30 days), and Net 30 when that is switched on and the owner approved it.
+   After a deposit the rest is due by the shoot. */
 function invoice_due_day(array $b, DateTimeImmutable $today): string
 {
     $terms = $b['terms'] ?? '';
@@ -114,11 +114,18 @@ function invoice_due_day(array $b, DateTimeImmutable $today): string
         $before = row('SELECT due_on FROM invoices WHERE booking_id = ? AND terms = ? ORDER BY id LIMIT 1', [(int) $b['id'], 'paylater']);
         if ($before && $before['due_on'] >= $today->format('Y-m-d')) return $before['due_on'];
     }
-    $days = $terms === 'paylater' ? paylater_days() : ($terms === 'net30' ? 30 : max(1, (int) setting('invoice_days', '7')));
+    $days = $terms === 'paylater' ? paylater_days() : ($terms === 'net30' ? 30 : 0);
     $due = $today->modify('+' . $days . ' days')->format('Y-m-d');
-    if (is_deposit($b)) return max($due, $b['day']);
-    if (!is_pay_after($b) && $b['status'] === 'pending') $due = max($today->format('Y-m-d'), min($due, $b['day']));
-    return $due;
+    return is_deposit($b) ? max($due, $b['day']) : $due;
+}
+
+/* Is it due on the day it was made? */
+function due_at_booking(array $inv): bool { return $inv['due_on'] <= $inv['issued_on']; }
+
+/* When it's due, as a sentence for the customer. */
+function due_words(array $inv): string
+{
+    return due_at_booking($inv) ? 'Payment is due at booking, so please pay it now.' : 'It\'s due by ' . short_day($inv['due_on']) . '.';
 }
 
 /* Makes a new invoice for the booking's current price. An earlier invoice is replaced
@@ -315,6 +322,7 @@ function send_invoice_email(array $b, array $inv, string $kind = 'new', ?string 
     $remind = in_array($kind, ['reminder', 'due', 'overdue'], true);
     $terms = ['approved' => 'We approved your request to pay within 30 days (Net 30). ', 'declined' => 'We can\'t offer 30 days on this order, so our usual terms apply. '][$b['terms_status'] ?? ''] ?? '';
     if ($b['payment_method'] === 'paylater') $terms = 'With Book now, pay later you have until ' . short_day($inv['due_on']) . ' to pay it. ';
+    elseif (due_at_booking($inv)) $terms .= due_words($inv) . ' ';
     $words = $kind === 'again' ? '' : $terms . ($b['status'] === 'confirmed' ? 'Your shoot is confirmed.' : ($b['status'] === 'pending' ? 'Your shoot is confirmed when this invoice is paid.' : ''));
     $ok = send_template(['reminder' => 'invoice_reminder', 'due' => 'invoice_due', 'overdue' => 'invoice_overdue'][$kind] ?? 'invoice_delivery', [
         'booking' => $b,
@@ -371,7 +379,7 @@ function invoice_pdf(array $inv, array $b): string
     if ($state === 'paid') $details['Paid'] = local_day_of($inv['paid_at'] ?: $inv['updated_at']);
     else $details['Due'] = short_day($inv['due_on']);
     $details += [
-        'Terms' => ($inv['terms'] ?? '') === 'net30' ? 'Net 30' : (($inv['terms'] ?? '') === 'paylater' ? 'Book now, pay later' : (is_deposit($b) ? 'Deposit, rest before delivery' : 'Net ' . max(1, (int) ((strtotime($inv['due_on']) - strtotime($inv['issued_on'])) / 86400)))),
+        'Terms' => ($inv['terms'] ?? '') === 'net30' ? 'Net 30' : (($inv['terms'] ?? '') === 'paylater' ? 'Book now, pay later' : (is_deposit($b) ? 'Deposit, rest before delivery' : (due_at_booking($inv) ? 'Due at booking' : 'Net ' . max(1, (int) ((strtotime($inv['due_on']) - strtotime($inv['issued_on'])) / 86400))))),
         'Booking' => $b['ref'],
     ];
     if (!empty($inv['po_number'])) $details['PO number'] = $inv['po_number'];

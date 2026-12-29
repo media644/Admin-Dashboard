@@ -788,7 +788,6 @@ function seed(PDO $pdo): void
         'area_text' => 'Serving Northeast Florida. South Georgia, Palm Coast and locations farther out include a travel fee.',
         'allow_card' => '1',
         'allow_invoice' => '0',
-        'invoice_days' => '7',
     ] + PAY_DEFAULTS + [
         'agreement_url' => 'assets/docs/Media-Services-Agreement.pdf',
     ];

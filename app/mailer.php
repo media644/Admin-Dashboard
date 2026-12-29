@@ -85,7 +85,7 @@ function mail_files(?array $ref): array
         $b = $inv ? booking_by_id((int) $inv['booking_id']) : null;
         if ($inv && $b) $files[] = invoice_attachment($inv, $b);
     }
-    if (!empty($ref['agreement']) && ($signed = agreement_pdf_signed((int) $ref['agreement']))) $files[] = $signed;
+    if (!empty($ref['agreement'])) $files = array_merge($files, agreement_files((int) $ref['agreement']));
     foreach ($ref['docs'] ?? [] as $id) if ($doc = document_file((int) $id)) $files[] = $doc;
     $size = 0;
     return array_values(array_filter($files, function ($f) use (&$size) { $size += strlen($f[2]); return $size <= 18 * 1048576; }));

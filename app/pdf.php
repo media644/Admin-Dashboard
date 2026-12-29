@@ -1,6 +1,6 @@
 <?php
-/* A small PDF writer, enough for invoices: US Letter pages, Helvetica text, lines, filled
-   boxes and one JPEG image. No outside libraries. Coordinates are in points from the
+/* A small PDF writer, enough for invoices and signed agreements: US Letter pages, Helvetica
+   text, lines, filled boxes, JPEG images and signatures. No outside libraries. Coordinates are in points from the
    top left corner (the PDF itself counts from the bottom; this class turns them). */
 defined('CDI') || exit;
 
@@ -116,6 +116,45 @@ final class Pdf
         return $h;
     }
 
+    /* Places a signature (a PNG from signature.php) inside a box, as big as fits, standing
+       on the box's bottom line. */
+    public function ink(string $png, float $x, float $y, float $w, float $h): void
+    {
+        $ink = png_ink($png);
+        if (!$ink) return;
+        $key = 'Ink' . (count($this->images) + 1);
+        foreach ($this->images as $k => $img) if ($img['file'] === $png) $key = $k;
+        $this->images[$key] ??= ['file' => $png, 'ink' => $ink];
+        $this->page .= self::inkAt($key, $ink, $x, self::H - $y - $h, $w, $h);
+    }
+
+    /* The words that draw a signature called $key. $y is the box's bottom, from the page's bottom. */
+    public static function inkAt(string $key, array $ink, float $x, float $y, float $w, float $h): string
+    {
+        $scale = min($w / $ink[0], $h / $ink[1]);
+        return sprintf("q %.2F 0 0 %.2F %.2F %.2F cm /%s Do Q\n", $ink[0] * $scale, $ink[1] * $scale, $x, $y, $key);
+    }
+
+    /* A signature as two PDF objects: black, seen through its ink. $mask is the number the
+       second one gets. */
+    public static function inkObjects(array $ink, int $mask): array
+    {
+        [$w, $h, $a] = $ink;
+        $size = "/Type /XObject /Subtype /Image /Width $w /Height $h /ColorSpace /DeviceGray /Filter /FlateDecode";
+        $black = gzcompress(str_repeat("\0", intdiv($w + 7, 8) * $h), 9);
+        $seen = gzcompress($a, 9);
+        return [
+            ["<< $size /BitsPerComponent 1 /SMask $mask 0 R /Length " . strlen($black) . ' >>', $black],
+            ["<< $size /BitsPerComponent 8 /Length " . strlen($seen) . ' >>', $seen],
+        ];
+    }
+
+    /* What is on the page so far, to add it to another PDF. */
+    public function content(): string { return $this->page; }
+
+    /* Another page, already written (content() of another one). */
+    public function addContent(string $page): void { $this->addPage(); $this->page = $page; }
+
     private static function rgb(array $c): string
     {
         return sprintf('%.3F %.3F %.3F', $c[0] / 255, $c[1] / 255, $c[2] / 255);
@@ -132,6 +171,12 @@ final class Pdf
         $n = 5;
         $xobj = [];
         foreach ($this->images as $key => $img) {
+            if (isset($img['ink'])) {
+                [$objs[$n], $objs[$n + 1]] = self::inkObjects($img['ink'], $n + 1);
+                $xobj[] = '/' . $key . ' ' . $n . ' 0 R';
+                $n += 2;
+                continue;
+            }
             $objs[$n] = ['<< /Type /XObject /Subtype /Image /Width ' . $img['w'] . ' /Height ' . $img['h'] . ' /ColorSpace ' . $img['cs']
                 . ' /BitsPerComponent 8 /Filter /DCTDecode /Length ' . strlen($img['data']) . ' >>', $img['data']];
             $xobj[] = '/' . $key . ' ' . $n . ' 0 R';
