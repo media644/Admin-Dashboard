@@ -9,6 +9,18 @@
 		respond 403
 	}
 
+	# browsers and Vercel's network keep the dashboard's own files, so a page opens without
+	# asking for them again; a changed file gets a new ?v= mark (asset() in app/admin.php)
+	@marked {
+		path /admin/*.css /admin/*.js
+		query v=*
+	}
+	header @marked Cache-Control "public, max-age=31536000, s-maxage=31536000, immutable"
+	@fonts path /admin/fonts/*
+	header @fonts Cache-Control "public, max-age=31536000, s-maxage=31536000, immutable"
+	@pictures path /admin/img/*
+	header @pictures Cache-Control "public, max-age=2592000, s-maxage=2592000"
+
 	handle / {
 		redir * /admin/ 302
 	}

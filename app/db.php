@@ -38,6 +38,10 @@ const CRM_DEFAULTS = [
 
 function migrate(PDO $pdo): void
 {
+    // nearly always the tables are there and up to date: one question instead of two
+    try {
+        if ((int) $pdo->query("SELECT v FROM settings WHERE k = 'schema_version'")->fetchColumn() >= SCHEMA_VERSION) return;
+    } catch (PDOException $e) { /* no tables yet */ }
     $driver = db_driver($pdo);
     $exists = match ($driver) {
         'sqlite' => (bool) $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'settings'")->fetch(),

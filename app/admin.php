@@ -7,7 +7,7 @@ header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 header('X-Robots-Tag: noindex, nofollow');
-header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self' 'inline-speculation-rules'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
 header('Cache-Control: no-store');
 
 start_session();
@@ -25,9 +25,14 @@ function admin(): ?array
         return null;
     }
     $_SESSION['seen'] = time();
+    if (loaded_ahead()) { csrf_token(); session_write_close(); } // so it can't undo what a click saves meanwhile
     $me = row('SELECT id, email, name FROM admins WHERE id = ?', [(int) $_SESSION['admin_id']]);
     return $me;
 }
+
+/* The browser is only getting a page of the menu ready (see the rules in admin_head()):
+   nobody has opened it yet, so messages stay for the page that is really opened. */
+function loaded_ahead(): bool { return !is_post() && str_contains((string) ($_SERVER['HTTP_SEC_PURPOSE'] ?? ''), 'prefetch'); }
 
 function require_admin(): array
 {
@@ -134,26 +139,40 @@ const NEEDS_OWNER = "status IN ('pending', 'confirmed') AND (total_cents IS NULL
 /* What waits for someone, shown next to the menu's items: [number, what it means]. */
 function menu_counts(): array
 {
-    $n = fn(string $sql) => (int) row($sql)['n'];
-    return [
-        'orders' => [$n('SELECT COUNT(*) AS n FROM bookings WHERE ' . NEEDS_OWNER), 'waiting for you'],
-        'inquiries' => [$n("SELECT COUNT(*) AS n FROM inquiries WHERE status = 'new'"), 'new'],
-        'invoices' => [$n("SELECT COUNT(*) AS n FROM bookings WHERE payment_status = 'overdue' AND status <> 'cancelled'"), 'overdue'],
-        'payments' => [$n("SELECT COUNT(*) AS n FROM bookings WHERE payment_status IN ('failed', 'expired', 'disputed') AND status <> 'cancelled'"), 'to look at'],
-        'automations' => [$n("SELECT COUNT(*) AS n FROM automation_runs WHERE status = 'failed' AND updated_at >= '" . gmdate('Y-m-d H:i:s', time() - 14 * 86400) . "'"), 'failed'],
-        'notifications' => [alerts_unread(), 'unread'],
-    ];
+    // one trip to the database for all six: this is on every page
+    $n = row('SELECT (SELECT COUNT(*) FROM bookings WHERE ' . NEEDS_OWNER . ") AS orders,
+        (SELECT COUNT(*) FROM inquiries WHERE status = 'new') AS inquiries,
+        (SELECT COUNT(*) FROM bookings WHERE payment_status = 'overdue' AND status <> 'cancelled') AS invoices,
+        (SELECT COUNT(*) FROM bookings WHERE payment_status IN ('failed', 'expired', 'disputed') AND status <> 'cancelled') AS payments,
+        (SELECT COUNT(*) FROM automation_runs WHERE status = 'failed' AND updated_at >= ?) AS automations,
+        (SELECT COUNT(*) FROM alerts WHERE read_at IS NULL) AS notifications", [gmdate('Y-m-d H:i:s', time() - 14 * 86400)]);
+    $means = ['orders' => 'waiting for you', 'inquiries' => 'new', 'invoices' => 'overdue', 'payments' => 'to look at', 'automations' => 'failed', 'notifications' => 'unread'];
+    return array_map(fn($key) => [(int) $n[$key], $means[$key]], array_combine(array_keys($means), array_keys($means)));
 }
+
+/* A stylesheet or script of the dashboard with a mark made from the file itself. Browsers
+   keep these for a year (Caddyfile), and a changed file gets a new mark. */
+function asset(string $file): string { return $file . '?v=' . substr((string) md5_file(ROOT . '/admin/' . $file), 0, 8); }
 
 /* Starts a page: the menu on the left, the page's content on the right. On phones the
    menu slides in from the left. */
 function admin_head(string $title, string $nav = ''): void
 {
     $me = admin();
-    if ($me) { sync_overdue(); release_stale_holds(); run_due_jobs_later(); }
+    if ($me && !loaded_ahead()) {
+        sync_overdue();
+        register_shutdown_function(function () { // asks Stripe or PayPal, so it waits until the page was sent
+            if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+            try { release_stale_holds(); } catch (Throwable $e) { error_log('Stale holds: ' . $e->getMessage()); }
+        });
+        run_due_jobs_later();
+    }
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' | Admin</title>'
-        . '<link rel="icon" href="img/favicon.png"><link rel="stylesheet" href="admin.css?v=10">' . ($title === 'Settings' ? '<script src="sign.js?v=10" defer></script>' : '') . '<script src="admin.js?v=10" defer></script></head><body' . ($me ? ' class="app"' : '') . '>';
+        . '<link rel="icon" href="img/favicon.png"><link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="fonts/michroma-latin.woff2" as="font" type="font/woff2" crossorigin>'
+        . '<link rel="stylesheet" href="' . asset('admin.css') . '">' . ($title === 'Settings' ? '<script src="' . asset('sign.js') . '" defer></script>' : '') . '<script src="' . asset('admin.js') . '" defer></script>'
+        // a page of the menu starts loading as the pointer or finger reaches its link
+        . ($me ? '<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".side nav a, .log-filter a"},"eagerness":"moderate"}]}</script>' : '') . '</head><body' . ($me ? ' class="app"' : '') . '>';
     if ($me) {
         $counts = menu_counts();
         $waiting = array_sum(array_column($counts, 0));
@@ -180,7 +199,7 @@ function admin_head(string $title, string $nav = ''): void
     echo '<main class="main" id="main" tabindex="-1">';
     if (((stripe_on() && stripe_test_mode()) || (paypal_on() && !paypal_live())) && $me) echo '<p class="banner">Online payments are in test mode: payments here are not real.</p>';
     if ($me && $nav !== 'notifications' && !mail_status()['ready']) echo '<p class="banner">Emails aren\'t being sent yet, so you and your customers won\'t get them. <a href="notifications.php?view=email">See what\'s needed</a></p>';
-    foreach (take_flashes() as [$kind, $msg]) echo '<p class="flash flash-' . h($kind) . '" role="' . ($kind === 'error' ? 'alert' : 'status') . '">' . h($msg) . '</p>';
+    if (!loaded_ahead()) foreach (take_flashes() as [$kind, $msg]) echo '<p class="flash flash-' . h($kind) . '" role="' . ($kind === 'error' ? 'alert' : 'status') . '">' . h($msg) . '</p>';
 }
 
 function admin_foot(): void
