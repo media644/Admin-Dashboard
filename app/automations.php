@@ -68,7 +68,7 @@ const AUTOMATIONS = [
     'alert_invoice_overdue' => ['group' => 'payments', 'name' => 'Tell you about an overdue invoice', 'trigger' => 'An unpaid invoice passes its due date',
         'what' => 'Emails you which invoice it is.', 'switch' => 'notify_on_invoice_overdue'],
 
-    'agreement_send' => ['group' => 'documents', 'name' => 'Ask for a signature', 'trigger' => 'You set the price of an order that was placed without one. Every other order is signed on the website before it\'s placed',
+    'agreement_send' => ['group' => 'documents', 'name' => 'Ask for a signature', 'trigger' => 'You set the price of an order that was placed without a signature. Every new order is signed on the website before it\'s placed',
         'what' => 'Emails the customer a secure link to read and sign the Media Services Agreement.', 'template' => 'agreement_request'],
     'agreement_sign' => ['group' => 'documents', 'name' => 'Add your signature', 'trigger' => 'The customer signs on the website',
         'what' => 'Adds your name, title and signature from Settings with the same date, and saves the finished PDF with the order.'],

@@ -56,7 +56,7 @@ const EMAIL_TEMPLATES = [
         'Invoice {invoice} is overdue', 'Your invoice is overdue',
         "Hi {first_name}, invoice {invoice} for booking {booking} was due on {due_date}, and {balance} is still to pay. Please pay it as soon as you can.\n\n{how_to_pay}\n\n{details}\n\nIf there's a problem with this invoice, reply to this email or call {business_phone}.",
         ['invoice', 'booking', 'balance', 'due_date', 'how_to_pay']],
-    'agreement_request' => ['Agreement to sign', 'When an order got its price after it was placed, or when you ask for a signature on an order. The button opens the agreement.',
+    'agreement_request' => ['Agreement to sign', 'When you ask for a signature on an order, or set the price of one that was placed without a signature. The button opens the agreement.',
         'Please sign your Media Services Agreement ({booking})', 'Your agreement is ready to sign',
         "Hi {first_name}, the Media Services Agreement for your shoot on {date} is ready. Please read and sign it with the button below. It takes a minute, on a phone or a computer. We can't start work until it's signed.\n\n{details}\n\nQuestions? Reply to this email or call {business_phone}.",
         ['booking', 'service', 'package', 'date', 'time', 'address', 'total']],

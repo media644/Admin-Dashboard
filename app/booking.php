@@ -365,9 +365,9 @@ function create_booking(array $in): array
     if (strlen(preg_replace('/\D/', '', $phone)) < 10) throw new InvalidArgumentException('Enter a phone number we can reach you on.');
     if ($street === '' || $city === '' || $state === '') throw new InvalidArgumentException('Enter the shoot address.');
     if (!preg_match('/^\d{5}(-\d{4})?$/', $zip)) throw new InvalidArgumentException('Enter a 5 digit ZIP code.');
-    // A price that is final goes into the agreement, so it's signed with the order. Any other
-    // order gets a link to sign once the owner has set its price.
-    $sig = $priced['total'] !== null && $priced['total'] > 0 && agreement_for_quote($in, $priced, null) ? signature_from($in) : null;
+    // The agreement is signed with every order. While a part of the price isn't final, it
+    // says "To be confirmed" in the place of the amount.
+    $sig = ($priced['total'] === null || $priced['total'] > 0) && agreement_for_quote($in, $priced, null) ? signature_from($in) : null;
 
     foreach (['website', 'payment'] as $p) { // the boxes before the last button, for every way to pay
         if (!is_array($in['policies'] ?? null) || ($in['policies'][$p] ?? null) !== true) throw new InvalidArgumentException('Tick that you have read and agree to the website policies and the payment policies first.');
@@ -397,7 +397,10 @@ function create_booking(array $in): array
     // customer saw: if a price changed meanwhile, they look at it again first.
     $tax = $priced['total'] === null ? null : tax_for(array_map(fn($l) => [$l[0], (int) $l[1]], price_lines_of($priced)), ['street' => $street, 'city' => $city, 'state' => $state, 'zip' => $zip]);
     $total = $priced['total'] === null ? null : $priced['total'] + (int) ($tax['cents'] ?? 0);
-    if ($total !== null && isset($in['expect']) && (int) $in['expect'] !== $total) throw new PriceChanged('The total is now ' . money($total) . '. Check it, then place your order again.');
+    $seen = $in['expect'] ?? null; // null when the page said "to confirm", and that is in the agreement they signed
+    if (array_key_exists('expect', $in) && ($seen === null ? null : (int) $seen) !== $total) {
+        throw new PriceChanged($total === null ? 'Part of the price has to be confirmed first. Check it, then place your order again.' : 'The total is now ' . money($total) . '. Check it, then place your order again.');
+    }
 
     $now = now_utc();
     $data = [
