@@ -60,7 +60,7 @@ if ($method === 'release') {
     expire_booking($b, 'The customer went back to change the order before paying, so this one was cancelled.', false);
     json_out(['ok' => true, 'redirect' => null]);
 }
-if ($method === 'invoice' && (!$opt['invoice'] || is_deposit($b))) fail('Paying by invoice isn\'t available for this order. Please contact us.', 409);
+if ($method === 'invoice' && (!$opt['invoice'] || (is_deposit($b) && !is_web($b)))) fail('Paying by invoice isn\'t available for this order. Please contact us.', 409);
 
 // The time is held for 40 minutes; after that, check it's still free before holding it again.
 $taken = with_booking_lock(function () use ($b, $method, $id) {

@@ -1,5 +1,5 @@
 <?php
-/* The Media Services Agreement as a PDF while it's being signed: the official pages with
+/* The agreement of an order as a PDF while it's being signed: the official pages with
    the order's details, the business's signature and the customer's, as far as they are
    there. Pressing Open the PDF on the order page does two things at once: it posts the
    details under a random key ({d, order}: the same as quote.php plus sign, or {ref, t,
@@ -14,7 +14,7 @@ function draft_problem(string $text, int $code): never
     http_response_code($code);
     header('Content-Type: text/html; charset=utf-8');
     header('Cache-Control: private, no-store');
-    echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Media Services Agreement</title>'
+    echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Agreement</title>'
         . '<body style="margin:0;padding:12vh 24px;font:17px/1.6 system-ui,sans-serif;color:#111;background:#fff"><p style="max-width:34em;margin:0 auto">' . h($text) . '</p></body></html>';
     exit;
 }
@@ -58,6 +58,6 @@ try {
 }
 header('Content-Type: application/pdf');
 header('Content-Length: ' . strlen($pdf));
-header('Content-Disposition: inline; filename="Media-Services-Agreement.pdf"');
+header('Content-Disposition: inline; filename="' . basename(agreement_kind($b)['file']) . '"');
 header('Cache-Control: private, no-store');
 echo $pdf;

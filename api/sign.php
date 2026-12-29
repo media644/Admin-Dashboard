@@ -14,5 +14,5 @@ if (isset($in['seen']) && is_array($in['seen'])) {
     $now = agreement_facts($b);
     foreach (['services', 'place', 'day', 'time', 'amount'] as $k) if ((string) ($in['seen'][$k] ?? '') !== $now[$k]) fail('The order changed a moment ago. Check the agreement, then sign it again.', 409);
 }
-agreement_sign_order($b, signature_from($in));
+agreement_sign_order($b, signature_from($in, true, is_web($b)));
 json_out(['ok' => true, 'booking' => booking_public(booking_by_id((int) $b['id']))]);
