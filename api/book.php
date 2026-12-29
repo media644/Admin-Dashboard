@@ -3,6 +3,7 @@
    payment the page pays with Stripe's fields (in_page), or a Stripe page to go to.
    With scan, the address for a QR code: the customer pays on a phone.
    PayPal: a PayPal page to go to. Transfer, pay later and invoice: finished.
+   With a final price the order carries the customer's signature on the agreement (sign).
    The browser sends the total it showed (expect), so nobody pays an amount they haven't
    seen, and a request_id, so an order sent twice is made once. */
 require __DIR__ . '/../app/api.php';

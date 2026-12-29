@@ -2,7 +2,8 @@
 /* Paying online after ordering. JSON: {ref, t, method}.
    - An invoice or the rest after a deposit: card opens Stripe's page for what is due (it
      also takes bank accounts), paypal opens PayPal.
-   - An order whose payment wasn't finished: the same, or switch it to an invoice.
+   - An order whose payment wasn't finished: the same.
+   - An agreement that still has to be signed comes before any payment.
    - Method release: the customer went back to change the order, so this unpaid one is
      cancelled and its time freed. */
 require __DIR__ . '/../app/api.php';
@@ -16,6 +17,7 @@ $method = (string) ($in['method'] ?? 'card');
 $id = (int) $b['id'];
 if ($method === 'release' && $b['status'] === 'cancelled') json_out(['ok' => true, 'redirect' => null]);
 if ($b['status'] === 'cancelled') fail('This booking was cancelled. Please contact us.', 409);
+if ($method !== 'release' && agreement_due($b)) fail('Please read and sign the agreement first. Then you can pay.', 409);
 $opt = pay_options();
 
 // A payment started earlier may have gone through after all: then nothing is replaced.
@@ -65,7 +67,7 @@ $taken = with_booking_lock(function () use ($b, $method, $id) {
     $held = $b['hold_until'] && $b['hold_until'] > now_utc();
     if (!$held && !in_array($b['start_time'], open_times($b['day'], (int) $b['duration_minutes'], $id), true)) return true;
     update('bookings', $id, $method === 'invoice'
-        ? ['payment_method' => 'invoice', 'payment_status' => 'unpaid', 'status' => setting_on('allow_invoice', '0') ? 'confirmed' : 'pending', 'hold_until' => null, 'updated_at' => now_utc()]
+        ? ['payment_method' => 'invoice', 'payment_status' => 'unpaid', 'status' => 'pending', 'hold_until' => null, 'updated_at' => now_utc()]
         : ['hold_until' => gmdate('Y-m-d H:i:s', time() + HOLD_SECONDS), 'updated_at' => now_utc()]);
     return false;
 });
