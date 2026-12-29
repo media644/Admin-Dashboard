@@ -3,8 +3,9 @@
 
    The customer reads the document's own pages on the order page, with their order's details
    and the business's name, title, signature and date written on them, and signs there
-   before paying: drawn on the screen, or a photo of their signature. An order whose price
-   is set later is signed from a secure link, once the price is final.
+   before paying: drawn on the screen, or a photo of their signature. Every order is signed
+   there, also one whose price is set later: its amount says "To be confirmed". Orders that
+   were placed without a signature get a secure link, once the price is final.
    The business's signature from Settings goes on the moment the customer signs, with the
    same date, and the PDF is saved with the order. Once the booking is confirmed, both
    sides get it by email.
@@ -24,6 +25,8 @@ const AGREEMENT_FILE = __DIR__ . '/docs/Media-Services-Agreement.pdf'; // versio
 const AGREEMENT_SHA = '16c3f01d2331d3ea0b317090b5b9b4c52595e557e4aac1687360cb5d1a689b7c'; // its blanks are known to agreement_marks(); its pages are pictures in assets/docs/pages of the website, its text is in order.html
 const PROCESS_SLUG = 'creative-process'; // version 16; its text is in order.html too
 const PROCESS_SHA = '0ec5dc53324de03eb7ccc3e0b000e2022964e99e9a4b4abc085b6afcdff965a1';
+
+const AMOUNT_OPEN = 'To be confirmed'; // the amount on it while part of the price isn't final
 
 /* status => label, what it means for the owner */
 const AGREEMENT_LABELS = [
@@ -150,13 +153,13 @@ function agreement_facts(array $b): array
         'place' => booking_address($b),
         'day' => $day ? $day->format('m/d/Y') : '',
         'time' => $b['start_time'] ? nice_time($b['start_time']) : '',
-        'amount' => $b['total_cents'] === null ? 'To be confirmed' : money((int) $b['total_cents'], true),
+        'amount' => $b['total_cents'] === null ? AMOUNT_OPEN : money((int) $b['total_cents'], true),
     ];
 }
 
 /* Who signs, for an order that isn't signed yet: the customer, with a signature once there
    is one, and the business as it will sign, with today's date. Also while a part of the
-   price still has to be confirmed: the customer signs after that. Nobody before we know
+   price still has to be confirmed. Nobody before we know
    who, where and when: the business's signature is for real orders. */
 function agreement_sides(array $b, ?array $sig = null): array
 {
