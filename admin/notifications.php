@@ -28,6 +28,8 @@ if (is_post()) {
         if ($action === 'smtp_pass') {
             if ((string) cfg('MAIL_TRANSPORT', 'log') !== 'smtp') throw new InvalidArgumentException('Emails aren\'t set to go through a mail server (MAIL_TRANSPORT), so there is no password to save.');
             if (smtp_pass_source() === 'env') throw new InvalidArgumentException('The password is already set in the hosting environment (SMTP_PASS), which is used instead.');
+            $user = strtolower(clean($_POST['smtp_user'] ?? '', 190)) ?: (string) cfg('SMTP_USER', '');
+            if (!valid_email($user)) throw new InvalidArgumentException('Enter the email address that should send the emails.');
             $pass = trim((string) ($_POST['smtp_pass'] ?? ''));
             unset($_POST['smtp_pass']);
             // Google shows app passwords in four groups of four letters
@@ -35,21 +37,23 @@ if (is_post()) {
             if ($pass === '') throw new InvalidArgumentException('Paste the app password first.');
             if (strlen($pass) > 200) throw new InvalidArgumentException('That is too long to be an app password.');
             try {
-                smtp_login_test($pass);
+                smtp_login_test($pass, $user);
             } catch (Throwable $e) {
                 throw new InvalidArgumentException('Not saved. ' . $e->getMessage());
             }
             save_setting('smtp_pass_enc', secret_lock($pass));
+            save_setting('smtp_user', $user === strtolower((string) cfg('SMTP_USER', '')) ? '' : $user);
             save_setting('smtp_pass_saved', json_encode(['at' => now_utc(), 'by' => $who]));
             $pass = '';
-            notify_admin_change('admin_account', 'Email password saved', 'The email password was saved', $who,
-                ['Email password: saved after a successful sign in to ' . cfg('SMTP_USER', '')], 'notifications.php?view=email');
+            notify_admin_change('admin_account', 'Email account connected: ' . $user, 'The account that sends emails was connected', $who,
+                ['Emails now go out from ' . $user . ', after a successful sign in'], 'notifications.php?view=email');
             $failed = (int) row('SELECT COUNT(*) AS n FROM email_log WHERE ' . FAILED_SQL, [stuck_before()])['n'];
             flash('The email account accepted the password and it\'s saved. Emails send from now on.'
                 . ($failed ? ' Use "Send failed emails again" below for the ' . $failed . ' that failed before.' : ''));
         } elseif ($action === 'smtp_pass_remove') {
             if (smtp_pass_stored() === '') throw new InvalidArgumentException('No email password is saved here.');
             save_setting('smtp_pass_enc', '');
+            save_setting('smtp_user', '');
             save_setting('smtp_pass_saved', '');
             flash('The saved email password was removed. Emails stop sending until a new one is added.');
         } elseif ($action === 'recipients') {
@@ -211,17 +215,18 @@ $unread = alerts_unread();
 
 <?php if ($smtp): ?>
 <section class="card" id="password">
-  <h2>Email password</h2>
+  <h2>Email account</h2>
   <?php if ($status['pass'] === 'env'): ?>
     <p>The password is set in the hosting environment (SMTP_PASS) and is used from there.</p>
   <?php else: ?>
     <p><?php if ($status['pass'] === 'saved'): ?>Saved<?= !empty($saved['at']) ? ' ' . h(local_stamp($saved['at'])) : '' ?><?= !empty($saved['by']) ? ' by ' . h($saved['by']) : '' ?>. To change it, paste a new one.
       <?php elseif ($status['pass'] === 'unreadable'): ?>The saved password can't be read any more. Paste it again.
-      <?php else: ?>Emails go out through <?= h(cfg('SMTP_USER', '')) ?>, which needs its app password.<?php endif; ?></p>
+      <?php else: ?>Nothing is sent until an account is connected. It can be <?= h(cfg('SMTP_USER', '')) ?>, or another Google account while you are testing.<?php endif; ?></p>
     <form method="post" class="inline-form" autocomplete="off">
       <?= csrf_field() ?><input type="hidden" name="action" value="smtp_pass">
-      <?= input('smtp_pass', '', 'App password for ' . cfg('SMTP_USER', ''), ['type' => 'password', 'required' => true, 'autocomplete' => 'new-password', 'spellcheck' => 'false', 'autocapitalize' => 'off',
-        'hint' => 'Google shows it as 16 letters in four groups; spaces are fine. It is checked with the email account before it is saved, kept locked in the database, and never shown again.']) ?>
+      <?= input('smtp_user', smtp_user(), 'Email address that sends', ['type' => 'email', 'required' => true, 'autocomplete' => 'off', 'hint' => 'Customers see this address. Their answers go to ' . setting('email', '') . '.']) ?>
+      <?= input('smtp_pass', '', 'App password of that account', ['type' => 'password', 'required' => true, 'autocomplete' => 'new-password', 'spellcheck' => 'false', 'autocapitalize' => 'off',
+        'hint' => 'Not the normal password: Google makes one of 16 letters at myaccount.google.com/apppasswords. It is checked before it is saved, kept locked, and never shown again.']) ?>
       <button class="btn" type="submit">Check and save</button>
     </form>
     <?php if ($status['pass'] === 'saved' || $status['pass'] === 'unreadable'): ?>
