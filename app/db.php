@@ -5,7 +5,7 @@
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 14; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
+const SCHEMA_VERSION = 15; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
                           // 7: US payment methods, deposits, sales tax, Net 30, dashboard alerts, aerials as an add on,
                           // 8: contacts, automations with their log, email templates, agreement signing, document purposes, residential pay later,
                           // 9: the way a customer wants to pay when the price isn't final yet, a separate billing email and address,
@@ -418,6 +418,7 @@ function migrate(PDO $pdo): void
                 foreach (['totp VARCHAR(400)', 'totp_last INT NOT NULL DEFAULT 0', 'totp_codes TEXT'] as $col) $pdo->exec('ALTER TABLE admins ADD COLUMN ' . $col);
             }
             if ($v < 14) $pdo->exec('CREATE TABLE IF NOT EXISTS ' . $resets . $end);
+            if ($v < 15) remove_test_records($pdo);
             $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
             if ($pdo->inTransaction()) $pdo->commit();
         } catch (Throwable $e) {
@@ -601,6 +602,24 @@ function migrate(PDO $pdo): void
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $e;
     }
+}
+
+/* The orders the owner's team placed on the live site to try it out, December 28 and 29,
+   2026, with everything that belongs to them, and the emails, alerts and automation runs of
+   that time. Asked for on December 31, 2026 ("I sent all of these for testing"). The orders
+   are named, so an order that isn't on this list stays, with its emails and its customer. */
+function remove_test_records(PDO $pdo): void
+{
+    $until = '2026-12-31 00:00:00'; // UTC
+    $run = function (string $sql, array $args = []) use ($pdo): array { $st = $pdo->prepare($sql); $st->execute($args); return $st->columnCount() ? $st->fetchAll(PDO::FETCH_COLUMN) : []; };
+    $ids = $run("SELECT id FROM bookings WHERE ref IN ('CDI-QNAHCK', 'CDI-XZMXEU', 'CDI-3GZFST', 'CDI-FEM2JP') AND paid_at IS NULL");
+    foreach ($ids as $id) {
+        foreach (['payments', 'invoices', 'agreements', 'events', 'alerts', 'automation_runs', 'email_log'] as $table) $run("DELETE FROM $table WHERE booking_id = ?", [(int) $id]);
+        $run('DELETE FROM bookings WHERE id = ?', [(int) $id]);
+    }
+    $run("DELETE FROM inquiries WHERE created_at < ? AND LOWER(email) = 'media@completedroneimagery.com'", [$until]); // a message of random letters, from the business to itself
+    foreach (['alerts', 'automation_runs', 'email_log', 'events'] as $table) $run("DELETE FROM $table WHERE created_at < ? AND (booking_id IS NULL OR booking_id NOT IN (SELECT id FROM bookings))", [$until]);
+    $run('DELETE FROM contacts WHERE created_at < ? AND LOWER(email) NOT IN (SELECT LOWER(email) FROM bookings) AND LOWER(email) NOT IN (SELECT LOWER(email) FROM inquiries)', [$until]);
 }
 
 /* The four sample orders made while the system was being set up, with their invoices, the

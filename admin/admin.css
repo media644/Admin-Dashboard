@@ -451,3 +451,86 @@ td .badge-discuss, td .badge-stage-discuss { white-space: normal; border-radius:
 /* the email account: one field under the other where there is little room */
 #password .field { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 760px) { #password .inline-form { display: grid; grid-template-columns: minmax(0, 1fr); } }
+
+/* calendar: how a booking looks, by whether it's paid */
+.mark-paid { background: #000; border-color: #000; color: #fff; }
+.mark-part { background: #d6d6d6; border-color: #d6d6d6; color: #000; }
+.mark-wait { background: #fff; border-color: #000; color: #000; }
+.mark-late { background: #fff; border-color: var(--red); color: var(--red); }
+.split.is-calendar { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
+.cal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 8px; }
+.cal-head h2 { margin: 0; font-family: "Michroma", sans-serif; font-weight: 400; font-size: 1.15rem; }
+.cal-head nav { display: flex; gap: 8px; }
+.cal-head .btn { min-height: 44px; padding: 8px 16px; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 14px; }
+.cal-name { padding: 0 8px 2px; color: var(--muted); font-size: 0.82rem; font-weight: 600; }
+.cal-day { display: flex; flex-direction: column; gap: 4px; min-height: 112px; padding: 7px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; text-decoration: none; transition: border-color 0.2s ease; }
+.cal-day:hover { border-color: #8a8a8a; }
+.cal-day[aria-current] { border-color: #000; box-shadow: inset 0 0 0 1px #000; }
+.cal-day.is-off { background: var(--bg); }
+.cal-day.is-past .cal-num { color: var(--muted); }
+.cal-num { align-self: flex-start; min-width: 26px; padding: 1px 4px; font-weight: 650; }
+.is-today .cal-num { border-radius: 999px; background: #000; color: #fff !important; text-align: center; }
+.cal-chip b { display: block; }
+.cal-chip { display: block; overflow: hidden; padding: 2px 6px; border-width: 1.5px; border-style: solid; border-radius: 7px; font-size: 0.74rem; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.cal-more { padding: 0 4px; color: var(--muted); font-size: 0.76rem; }
+.cal-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 16px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 0.86rem; }
+.cal-key li { display: flex; align-items: center; gap: 7px; }
+.cal-key .cal-chip { width: 20px; height: 13px; padding: 0; border-radius: 4px; }
+#day { scroll-margin-top: 80px; }
+.day-free { padding: 18px; border-radius: 12px; background: var(--bg); }
+.day-off { margin-top: 18px; }
+.schedule { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.schedule li { padding: 14px; border-radius: 12px; background: var(--bg); }
+.schedule p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.schedule-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 10px; }
+.schedule-what { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; margin-top: 10px !important; }
+.schedule-what a { font-weight: 700; }
+.track { display: block; }
+.track-day { fill: #fff; }
+.track-kept { fill: #b9b9b9; }
+.track-shoot { fill: #000; }
+.track-axis { display: flex; justify-content: space-between; margin: 0 14px 6px; color: var(--muted); font-size: 0.78rem; }
+
+/* the week on the Overview */
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.week a { display: grid; gap: 2px; align-content: start; height: 100%; min-height: 104px; padding: 12px; border: 1.5px solid var(--line); border-radius: 12px; text-decoration: none; }
+.week a:hover { border-color: #000; }
+.week strong { font-family: "Michroma", sans-serif; font-weight: 400; font-size: 1.2rem; }
+.week span { color: var(--muted); font-size: 0.86rem; line-height: 1.35; }
+.week .is-busy { border-color: #000; background: #000; color: #fff; }
+.week .is-busy span { color: #d5d5d5; }
+
+/* analytics */
+.stats.is-report { margin-top: 14px; }
+.stats.is-report li > div { display: grid; align-content: start; gap: 2px; height: 100%; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end; height: 186px; margin: 0; padding: 0; list-style: none; }
+.months li { display: grid; align-items: end; text-align: center; }
+.months svg { display: block; overflow: hidden; }
+.months rect, .bars rect { fill: #000; }
+.months .is-none, .bars .is-back { fill: #e6e6e6; }
+.months li:hover rect:not(.is-none) { fill: #5e5e5e; }
+.months-n { padding-bottom: 5px; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.months-name { padding-top: 7px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.78rem; }
+.bars { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 14px; }
+.bars svg { display: block; grid-column: 1 / -1; }
+.bars-n { color: var(--muted); font-size: 0.92rem; }
+
+@media (max-width: 1240px) { .split.is-calendar { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .cal { gap: 4px; }
+  .cal-name { padding: 0; text-align: center; font-size: 0.74rem; }
+  .cal-day { gap: 3px; min-height: 58px; padding: 4px; border-radius: 9px; }
+  .cal-num { align-self: center; }
+  .cal-day .cal-chip { height: 7px; padding: 0; border-radius: 4px; font-size: 0; }
+  .cal-day .cal-more { display: none; }
+  .cal-head nav { width: 100%; }
+  .cal-head .btn { flex: 1; padding: 8px 10px; }
+  .week { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .week a { grid-template-columns: 54px 34px minmax(0, 1fr); align-items: center; min-height: 48px; padding: 8px 12px; }
+  .week br { display: none; }
+  .week a span:last-child { text-align: right; }
+  .months-name { font-size: 0.68rem; }
+  .months-n { font-size: 0.7rem; }
+}

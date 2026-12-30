@@ -1,6 +1,7 @@
 <?php
 /* Overview: what needs doing, what's new, the next shoots and the latest orders. */
 require __DIR__ . '/../app/admin.php';
+require_once __DIR__ . '/../app/schedule.php';
 $me = require_admin();
 
 $today = now_local()->format('Y-m-d');
@@ -18,6 +19,10 @@ $stats = [
     ['Received this month', $whole($paid), 'payments.php'],
 ];
 $upcoming = rows("SELECT * FROM bookings WHERE day >= ? AND status IN ('pending','confirmed') ORDER BY day, start_time LIMIT 6", [$today]);
+$end = now_local()->modify('+6 days')->format('Y-m-d');
+$week = schedule_days($today, $end);
+$off = array_column(rows('SELECT day FROM blocked_dates WHERE day >= ? AND day <= ?', [$today, $end]), 'day');
+$open = hours();
 $undated = $n("SELECT COUNT(*) AS n FROM bookings WHERE day = '' AND status IN ('pending', 'confirmed')");
 $recent = rows('SELECT * FROM bookings ORDER BY id DESC LIMIT 8');
 $news = rows('SELECT * FROM alerts WHERE read_at IS NULL ORDER BY id DESC LIMIT 6');
@@ -43,6 +48,16 @@ admin_head('Overview', 'index');
     <li><a href="<?= h($href) ?>"><strong><?= h((string) $count) ?></strong><span><?= h($label) ?></span></a></li>
   <?php endforeach; ?>
 </ul>
+<section class="card">
+  <div class="card-head"><h2>The next 7 days</h2><a class="text-link" href="calendar.php">Calendar</a></div>
+  <ul class="week">
+    <?php for ($i = 0; $i < 7; $i++): $x = now_local()->modify("+$i days"); $k = $x->format('Y-m-d'); $list = $week[$k] ?? []; ?>
+      <li><a href="calendar.php?day=<?= $k ?>#day"<?= $list ? ' class="is-busy"' : '' ?>><span><?= $i === 0 ? 'Today' : h($x->format('D')) ?></span><strong><?= $x->format('j') ?></strong>
+        <span><?= $list ? count($list) . (count($list) === 1 ? ' booking' : ' bookings') . '<br> from ' . h(nice_time($list[0]['start_time'])) : (in_array($k, $off, true) ? 'Day off' : ($open[(int) $x->format('w')] ? 'Free' : 'Closed')) ?></span></a></li>
+    <?php endfor; ?>
+  </ul>
+  <?php if (!empty($week[$today])): ?><h3>Today's schedule</h3><?= schedule_list($week[$today]) ?><?php endif; ?>
+</section>
 <div class="split">
   <section class="card">
     <div class="card-head"><h2>Coming up</h2><a class="text-link" href="bookings.php">All bookings</a></div>

@@ -128,7 +128,9 @@ function icon(string $name): string
     static $paths = [
         'index' => '<path d="M4 11.5 12 5l8 6.5V20h-5.5v-5h-5v5H4z"/>',
         'orders' => '<path d="M6 8h12l1 12H5zM9 8V6.5a3 3 0 0 1 6 0V8"/>',
-        'bookings' => '<path d="M5 6h14v14H5zM5 10.5h14M9 3.5V7m6-3.5V7"/>',
+        'calendar' => '<path d="M5 6h14v14H5zM5 10.5h14M9 3.5V7m6-3.5V7M8.5 14h2m3 0h2m-7 3h2"/>',
+        'analytics' => '<path d="M5 20V11m5 9V5m5 15v-7m5 7V8M3 20h18"/>',
+        'bookings' => '<path d="M9 7h10M9 12h10M9 17h10M5 7h.01M5 12h.01M5 17h.01"/>',
         'inquiries' => '<path d="M4 6h16v11H11l-4 3.5V17H4z"/>',
         'invoices' => '<path d="M7 4h7l4 4v12H7zM14 4v4h4M10 12.5h5M10 16h5"/>',
         'payments' => '<path d="M4 7h16v11H4zM4 10.5h16M7.5 14.5H11"/>',
@@ -150,14 +152,27 @@ function icon(string $name): string
 
 const ADMIN_MENU = [
     '' => [
-        'index' => 'Overview', 'orders' => 'Orders', 'bookings' => 'Bookings', 'inquiries' => 'Contacts / Inquiries', 'invoices' => 'Invoices',
-        'payments' => 'Payments', 'documents' => 'Documents', 'automations' => 'Automations', 'notifications' => 'Notifications', 'settings' => 'Settings',
+        'index' => 'Overview', 'calendar' => 'Calendar', 'orders' => 'Orders', 'bookings' => 'Bookings', 'inquiries' => 'Contacts / Inquiries', 'invoices' => 'Invoices',
+        'payments' => 'Payments', 'analytics' => 'Analytics', 'documents' => 'Documents', 'automations' => 'Automations', 'notifications' => 'Notifications', 'settings' => 'Settings',
     ],
     'Website' => ['services' => 'Services and prices', 'areas' => 'Areas and travel', 'hours' => 'Hours', 'content' => 'Website text'],
 ];
 
 /* Orders where the next step is the owner's: a price to confirm, a payment to discuss or a Net 30 answer. */
 const NEEDS_OWNER = "status IN ('pending', 'confirmed') AND (total_cents IS NULL OR terms_status = 'requested' OR payment_status = 'discuss')";
+
+/* The start of a report's time (UTC), for the Analytics page and its downloads. */
+function report_from(string $period): string
+{
+    $d = now_local()->setTime(0, 0);
+    $d = match ($period) {
+        'month' => $d->modify('first day of this month'),
+        'year' => $d->setDate((int) $d->format('Y'), 1, 1),
+        '12' => $d->modify('first day of this month')->modify('-11 months'),
+        default => $d->setDate(2000, 1, 1),
+    };
+    return $d->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+}
 
 /* What waits for someone, shown next to the menu's items: [number, what it means]. */
 function menu_counts(): array

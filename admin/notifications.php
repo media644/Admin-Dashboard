@@ -314,7 +314,7 @@ $unread = alerts_unread();
           <?php if ($r['booking_id']): ?><br><a class="text-link" href="booking.php?id=<?= (int) $r['booking_id'] ?>">Booking</a><?php endif; ?></td>
         <td class="to"><?= implode('<br>', array_map('h', mail_recipients($r['recipient']) ?: [$r['recipient']])) ?></td>
         <td><span class="badge badge-<?= $st === 'sent' ? 'paid' : ($st === 'failed' ? 'failed' : 'pending') ?>"><?= h($status_names[$st] ?? $st) ?></span>
-          <?php if ((int) $r['attempts'] > 1): ?><br><span class="muted"><?= (int) $r['attempts'] ?> tries</span><?php endif; ?>
+          <?php if ((int) $r['attempts'] > 1 && $r['type'] !== 'reset_code'): ?><br><span class="muted"><?= (int) $r['attempts'] ?> tries</span><?php endif; ?>
           <?php if ($st === 'failed' && $r['error']): ?><br><span class="log-error"><?= h($r['error']) ?></span><?php endif; ?></td>
         <td><?php if ($st === 'failed'): ?>
           <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="retry"><input type="hidden" name="id" value="<?= (int) $r['id'] ?>"><button class="linkish nowrap" type="submit">Send again</button></form>
