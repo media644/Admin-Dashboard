@@ -36,13 +36,6 @@ admin_head('Overview', 'index');
   <h1>Hello<?= h($hello) ?></h1>
   <p class="muted"><?= h(now_local()->format('l, F j')) ?></p>
 </div>
-<?php if (!stripe_on()): ?>
-  <div class="card notice">
-    <h2>Online payment is off</h2>
-    <p>Card and bank payments start working once the Stripe keys are added. Until then customers can still order. Contact them to take the payment, then record it on the order.</p>
-    <a class="text-link" href="golive.php">See what's left before you go live</a>
-  </div>
-<?php endif; ?>
 <ul class="stats">
   <?php foreach ($stats as [$label, $count, $href]): ?>
     <li><a href="<?= h($href) ?>"><strong><?= h((string) $count) ?></strong><span><?= h($label) ?></span></a></li>
