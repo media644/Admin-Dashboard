@@ -26,7 +26,7 @@ foreach ($list as $b) $days[$b['day']][] = $b;
 
 admin_head('Bookings', 'bookings');
 ?>
-<div class="page-head"><h1>Bookings</h1><p class="muted">Your shoots and website meetings by day, in <?= h(business_tz()->getName() === 'America/New_York' ? 'Eastern Time' : business_tz()->getName()) ?>. Customers and you get a reminder 24 hours and 1 hour before each one.</p></div>
+<div class="page-head"><h1>Bookings</h1><p class="muted">Your shoots and website meetings by day, in <?= h(business_tz()->getName() === 'America/New_York' ? 'Eastern Time' : business_tz()->getName()) ?>. Customers and you get a reminder 24 hours and 1 hour before each one. <a class="text-link" href="calendar.php">Open the calendar</a></p></div>
 <?= filter_tabs('bookings.php', 'when', $when, ['upcoming' => 'Upcoming', 'past' => 'Past', 'all' => 'All'], ['q' => $search, 'status' => $status]) ?>
 <form class="search card" method="get" role="search">
   <input type="hidden" name="when" value="<?= h($when) ?>">
