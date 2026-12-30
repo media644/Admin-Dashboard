@@ -1,23 +1,21 @@
 <?php
-/* Forgot password, for the dashboard (admin/forgot.php). Three things have to be right
-   before a new password can be chosen:
-     1. a code of 8 digits, emailed to the address of the login. It works for 10 minutes,
-        for 5 tries, once, and only in the browser that asked for it
-     2. a second proof: the code of the authenticator app (or a backup code) when two step
-        login is on, or else a code texted to the business's own phone when texts are
-        connected
-     3. a password that is long enough, new, and not easy to guess
+/* Forgot password, for the dashboard (admin/forgot.php), in three steps:
+     1. the email address of the login
+     2. the code of 6 digits that is emailed to it. It works for 10 minutes, for 5 tries,
+        once, and only in the browser that asked for it. When two step login is on for that
+        login, the code of the authenticator app (or a backup code) is asked for as well
+     3. the new password, twice: long enough, new, and not easy to guess
    The page never says whether an address has a login. Afterwards every open login ends, and
    the owner of the login and the business both hear about it.
 
    When no email can arrive (nothing is connected yet, or the mailbox is lost), whoever
-   runs the hosting can put a long phrase in ADMIN_RESET_KEY. It stands for both proofs,
-   works once, and turns two step login off for that login. */
+   runs the hosting can put a long phrase in ADMIN_RESET_KEY. It takes the place
+   of the codes, works once, and turns two step login off for that login. */
 defined('CDI') || exit;
 
 const RESET_SECONDS = 600;       // how long a code works
 const RESET_TRIES = 5;           // wrong codes before it is thrown away
-const RESET_SENDS = 3;           // text messages for one reset
+const RESET_SENDS = 3;           // emails for one reset
 const RESET_PASSWORD_SECONDS = 900; // to choose the new password, once everything is proved
 
 function reset_mark(int $id, string $kind, string $code): string { return hash_hmac('sha256', $id . '|' . $kind . '|' . preg_replace('/\D/', '', $code), smtp_secret_key()); }
@@ -53,15 +51,22 @@ function reset_open(?array $a, string $stage, array $more = []): int
 function reset_start(string $email): void
 {
     $a = row('SELECT * FROM admins WHERE email = ?', [$email]);
-    $code = str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT);
-    $id = reset_open($a, 'email');
-    if (!$a) return;
+    reset_send(reset_open($a, 'email'), $a);
+}
+
+/* Emails a new code, up to three for one reset. The wrong tries go on counting: a new code
+   gives no new guesses. False when there are no more. */
+function reset_send(int $id, ?array $a): bool
+{
+    if (q('UPDATE admin_resets SET sends = sends + 1, until_at = ? WHERE id = ? AND sends < ?', [time() + RESET_SECONDS, $id, RESET_SENDS])->rowCount() < 1) return false;
+    if (!$a) return true;
+    $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     update('admin_resets', $id, ['code' => reset_mark($id, 'email', $code)]);
     $ip = client_ip();
     $agent = clean_line((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 160);
     register_shutdown_function(function () use ($a, $code, $ip, $agent) {
         if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
-        $shown = substr($code, 0, 4) . ' ' . substr($code, 4);
+        $shown = substr($code, 0, 3) . ' ' . substr($code, 3);
         $say = ['Someone asked for a new password for the dashboard login ' . h($a['email']) . '. Type this code on the page that asked for it:',
             '<strong style="font-size:28px;letter-spacing:0.12em">' . $shown . '</strong>',
             'It works for 10 minutes, once. Never give it to anyone: nobody from us will ask you for it.',
@@ -73,6 +78,7 @@ function reset_start(string $email): void
                 ['kind' => 'account', 'type' => 'reset_code', 'secret' => $shown]);
         } catch (Throwable $e) { error_log('Reset code: ' . $e->getMessage()); }
     });
+    return true;
 }
 
 /* A wrong try costs one; after five the code is gone. True when the code was right. */
@@ -83,28 +89,11 @@ function reset_try(array $r, string $kind, string $code): bool
     return (string) $r['code'] !== '' && hash_equals((string) $r['code'], reset_mark((int) $r['id'], $kind, $code));
 }
 
-/* What proves it a second time for this login: app, text or '' (nothing is set up). */
-function reset_second(array $a): string { return twostep_on($a) ? 'app' : (sms_ready() && sms_owner_numbers() ? 'text' : ''); }
-
-/* The email code was right: on to the second proof, or straight to the new password. */
+/* The email code was right: on to the new password, or to the authenticator app first. */
 function reset_next(array $r, array $a): void
 {
-    $how = reset_second($a);
-    update('admin_resets', (int) $r['id'], ['stage' => $how === '' ? 'password' : $how, 'code' => null, 'tries' => 0, 'until_at' => time() + ($how === '' ? RESET_PASSWORD_SECONDS : RESET_SECONDS)]);
-    if ($how === 'text') reset_text((int) $r['id']);
-}
-
-function reset_text(int $id): bool
-{
-    if (q('UPDATE admin_resets SET sends = sends + 1 WHERE id = ? AND sends < ?', [$id, RESET_SENDS])->rowCount() < 1) return false;
-    $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-    update('admin_resets', $id, ['code' => reset_mark($id, 'text', $code)]); // tries go on counting: a new text gives no new guesses
-    $sent = false;
-    foreach (sms_owner_numbers() as $to) {
-        try { sms_send($to, setting('business_name', 'Complete Drone Imagery') . ': ' . substr($code, 0, 3) . ' ' . substr($code, 3) . ' is your code for a new dashboard password. Never share it. Not you? Ignore this text.'); $sent = true; }
-        catch (Throwable $e) { error_log('Reset text: ' . $e->getMessage()); }
-    }
-    return $sent;
+    if (!twostep_on($a)) { reset_proved($r); return; }
+    update('admin_resets', (int) $r['id'], ['stage' => 'app', 'code' => null, 'tries' => 0, 'until_at' => time() + RESET_SECONDS]);
 }
 
 function reset_proved(array $r): void { update('admin_resets', (int) $r['id'], ['stage' => 'password', 'code' => null, 'tries' => 0, 'until_at' => time() + RESET_PASSWORD_SECONDS]); }

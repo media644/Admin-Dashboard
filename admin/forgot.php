@@ -22,25 +22,25 @@ if (is_post()) {
     elseif (rate_limited('reset', 20, 3600)) $error = 'Too many attempts. Wait an hour and try again.';
     elseif ($action === 'start' && !$r) {
         if (!valid_email($email)) $error = 'Enter the email address you log in with.';
-        elseif (!$ready) $error = 'This dashboard can\'t send emails yet, so no code can reach you.';
-        elseif (rate_limited('reset_start', 5, 3600) || rate_limited('reset_mail', 4, 3600, $email)) $error = 'Too many codes were asked for. Wait an hour and try again.';
+        elseif (!$ready) $error = 'No email account is connected to this dashboard yet, so no code can be sent.';
+        elseif (rate_limited('reset_start', 5, 3600) || rate_limited('reset_mail', 4, 3600, $email) || rate_limited('reset_day', 10, 86400, $email)) $error = 'Too many codes were asked for. Wait an hour or more and try again.';
         else { reset_start($email); redirect('forgot.php'); }
     } elseif ($action === 'key' && !$r) {
         if (rate_limited('reset_key', 5, 3600) || rate_limited('reset_key_all', 20, 3600, 'everyone')) $error = 'Too many attempts. Wait an hour and try again.';
         elseif (reset_by_key($email, (string) ($_POST['key'] ?? ''))) redirect('forgot.php');
         else $error = 'That email and key don\'t match, or the key was used before.';
-    } elseif ($action === 'code' && $r && in_array($r['stage'], ['email', 'app', 'text'], true)) {
+    } elseif ($action === 'code' && $r && in_array($r['stage'], ['email', 'app'], true)) {
         $code = (string) ($_POST['code'] ?? '');
         if ($r['stage'] === 'app') {
             if ($a && !rate_limited('login_code', 8, 900, 'admin ' . $a['id']) && twostep_check($a, $code)) { reset_proved($r); redirect('forgot.php'); }
             $error = 'That code isn\'t right, or it was used already. Type the newest one from your app.';
-        } elseif (reset_try($r, $r['stage'], $code) && $a) {
-            $r['stage'] === 'email' ? reset_next($r, $a) : reset_proved($r);
+        } elseif (reset_try($r, 'email', $code) && $a) {
+            reset_next($r, $a);
             redirect('forgot.php');
         } else $error = $gone;
-    } elseif ($action === 'text' && $r && $r['stage'] === 'text') {
-        if (reset_text((int) $r['id'])) flash('A new text is on its way.');
-        else flash('No more texts for now. Start again, or wait a while.', 'error');
+    } elseif ($action === 'resend' && $r && $r['stage'] === 'email') {
+        if (reset_send((int) $r['id'], $a)) flash('A new code is on its way. Use the newest one.');
+        else flash('No more codes for now. Start again.', 'error');
         redirect('forgot.php');
     } elseif ($action === 'password' && $r && $r['stage'] === 'password' && $a) {
         $new = (string) ($_POST['password'] ?? '');
@@ -58,22 +58,21 @@ if (is_post()) {
 }
 
 $stage = $r['stage'] ?? ($by_key ? 'key' : 'start');
-$numbers = $stage === 'text' ? implode(' and ', array_map(fn($n) => substr($n, -2), sms_owner_numbers())) : '';
-$titles = ['start' => 'Forgot your password?', 'key' => 'Use the hosting key', 'email' => 'Check your email', 'app' => 'One more proof', 'text' => 'One more proof', 'password' => 'Choose a new password'];
-$step = ['start' => 1, 'key' => 1, 'email' => 1, 'app' => 2, 'text' => 2, 'password' => 3][$stage];
+$titles = ['start' => 'Forgot your password?', 'key' => 'Use the hosting key', 'email' => 'Enter your code', 'app' => 'One more code', 'password' => 'Choose a new password'];
+$step = ['start' => 1, 'key' => 1, 'email' => 2, 'app' => 2, 'password' => 3][$stage];
 admin_head('Forgot password');
 ?>
 <div class="login">
   <img src="img/logo.png" alt="Complete Drone Imagery" width="220" height="146">
   <h1><?= $titles[$stage] ?></h1>
-  <ol class="proofs" aria-label="Step <?= $step ?> of 3"><?php foreach (['Your email', 'Second proof', 'New password'] as $i => $t): ?><li class="<?= $i + 1 < $step ? 'is-done' : ($i + 1 === $step ? 'is-now' : '') ?>"><?= $t ?></li><?php endforeach; ?></ol>
+  <ol class="proofs" aria-label="Step <?= $step ?> of 3"><?php foreach (['Your email', 'Code', 'New password'] as $i => $t): ?><li class="<?= $i + 1 < $step ? 'is-done' : ($i + 1 === $step ? 'is-now' : '') ?>"><?= $t ?></li><?php endforeach; ?></ol>
   <?php if ($error): ?><p class="flash flash-error" role="alert"><?= h($error) ?></p><?php endif; ?>
   <form method="post" class="card" action="forgot.php<?= $stage === 'key' ? '?key=1' : '' ?>">
     <?= csrf_field() ?>
     <?php if ($stage === 'start'): ?>
       <input type="hidden" name="action" value="start">
-      <?php if (!$ready): ?><p class="flash flash-info">This dashboard can't send emails yet, so no code can reach you. Use the key from the hosting instead.</p><?php endif; ?>
-      <?= input('email', $email, 'The email you log in with', ['type' => 'email', 'autocomplete' => 'username', 'required' => true, 'autofocus' => true, 'hint' => 'We email a code to it. Nothing changes until you have typed the code and chosen a new password.']) ?>
+      <?php if (!$ready): ?><p class="flash flash-info">No email account is connected to this dashboard yet, so no code can be sent. Someone who can log in connects it under Notifications, Email account.</p><?php endif; ?>
+      <?= input('email', $email, 'The email you log in with', ['type' => 'email', 'autocomplete' => 'username', 'required' => true, 'autofocus' => true, 'hint' => 'We email you a code of 6 digits.']) ?>
       <button class="btn" type="submit"<?= $ready ? '' : ' disabled' ?>>Email me a code</button>
     <?php elseif ($stage === 'key'): ?>
       <input type="hidden" name="action" value="key">
@@ -84,17 +83,12 @@ admin_head('Forgot password');
       <button class="btn" type="submit">Continue</button><?php endif; ?>
     <?php elseif ($stage === 'email'): ?>
       <input type="hidden" name="action" value="code">
-      <p>If that address has a login here, a code of 8 digits is on its way to it. It can take a minute. Look in the spam folder too.</p>
-      <?= input('code', '', 'Code from the email', ['autocomplete' => 'one-time-code', 'inputmode' => 'numeric', 'maxlength' => '12', 'required' => true, 'autofocus' => true, 'hint' => 'It works for 10 minutes, and only in this browser.']) ?>
+      <p>If that address has a login here, a code of 6 digits is on its way to it. It can take a minute. Look in the spam folder too.</p>
+      <?= input('code', '', 'Code from the email', ['autocomplete' => 'one-time-code', 'inputmode' => 'numeric', 'maxlength' => '7', 'pattern' => '[0-9 ]{6,7}', 'required' => true, 'autofocus' => true, 'hint' => 'It works for 10 minutes, and only in this browser.']) ?>
       <button class="btn" type="submit">Continue</button>
     <?php elseif ($stage === 'app'): ?>
       <input type="hidden" name="action" value="code">
       <?= input('code', '', 'Code from your authenticator app', ['autocomplete' => 'one-time-code', 'inputmode' => 'numeric', 'maxlength' => '14', 'required' => true, 'autofocus' => true, 'hint' => 'Two step login is on for this login. No phone? Type one of your backup codes.']) ?>
-      <button class="btn" type="submit">Continue</button>
-    <?php elseif ($stage === 'text'): ?>
-      <input type="hidden" name="action" value="code">
-      <p>We texted a second code to the business phone ending in <?= h($numbers) ?>.</p>
-      <?= input('code', '', 'Code from the text', ['autocomplete' => 'one-time-code', 'inputmode' => 'numeric', 'maxlength' => '9', 'required' => true, 'autofocus' => true]) ?>
       <button class="btn" type="submit">Continue</button>
     <?php else: ?>
       <input type="hidden" name="action" value="password">
@@ -104,7 +98,7 @@ admin_head('Forgot password');
       <button class="btn" type="submit">Change password</button>
     <?php endif; ?>
   </form>
-  <?php if ($stage === 'text'): ?><form method="post" class="login-more"><?= csrf_field() ?><input type="hidden" name="action" value="text"><button class="linkish" type="submit">Send the text again</button></form><?php endif; ?>
-  <p class="login-more"><?php if ($r): ?><a class="text-link" href="forgot.php?again=1">Start again</a><?php else: ?><a class="text-link" href="login.php">Back to login</a><?php if ($stage === 'start'): ?><a class="text-link" href="forgot.php?key=1">I can't get the email</a><?php endif; endif; ?></p>
+  <?php if ($stage === 'email'): ?><form method="post" class="login-more" action="forgot.php"><?= csrf_field() ?><input type="hidden" name="action" value="resend"><button class="linkish" type="submit">Send a new code</button><a class="text-link" href="forgot.php?again=1">Use another email</a></form><?php endif; ?>
+  <p class="login-more"><?php if ($r): ?><?php if ($stage !== 'email'): ?><a class="text-link" href="forgot.php?again=1">Start again</a><?php endif; ?><?php else: ?><a class="text-link" href="login.php">Back to login</a><?php if ($stage === 'start'): ?><a class="text-link" href="forgot.php?key=1">I can't get the email</a><?php endif; endif; ?></p>
 </div>
 <?php admin_foot();
