@@ -9,12 +9,16 @@
    A booking's payment_method is one of:
      card      card, Apple Pay or Google Pay, through Stripe
      ach       bank account, ACH Direct Debit through Stripe (up to 4 business days)
-     transfer  the customer sends a bank or wire transfer
+     transfer  the customer sends a bank or wire transfer. Not offered: the client wants one
+               way to pay by bank, and that is ach (December 29, 2026)
      paypal    PayPal
      paylater  Book now, pay later: residential real estate only, an invoice due in 30 days
-     invoice   an invoice due at booking: the price had to be confirmed first, or no online
-               payment is connected and the business takes the payment itself. Customers
-               can't choose it (the client's decision, December 29, 2026)
+     contact   Pay Later – We Will Contact You: construction progress and web development only
+               (the client's decision, December 30, 2026). The order is booked without a payment
+               and waits as "Awaiting payment discussion" until the owner has talked it through
+               with the customer and makes the invoice, or records a payment
+     invoice   an invoice due at booking, for an order whose price had to be confirmed first.
+               Customers can't choose it
 
    A QR code on the page is a card order too: the code opens the order on the customer's
    phone, which pays on Stripe's page (card, Apple Pay or Google Pay).
@@ -25,24 +29,16 @@ defined('CDI') || exit;
 
 require_once __DIR__ . '/paypal.php';
 
-const PAY_WAYS = ['card' => 'Card', 'ach' => 'Bank account (ACH)', 'transfer' => 'Bank or wire transfer', 'paypal' => 'PayPal', 'invoice' => 'Invoice', 'paylater' => 'Book now, pay later'];
+const PAY_WAYS = ['card' => 'Card', 'ach' => 'Bank account (ACH)', 'transfer' => 'Bank or wire transfer', 'paypal' => 'PayPal', 'invoice' => 'Invoice', 'paylater' => 'Book now, pay later',
+    'contact' => 'Pay Later – We Will Contact You'];
+const CONTACT_SERVICES = ['construction', 'web-development']; // the only services with Pay Later – We Will Contact You
 const PAYLATER_SERVICE = 'residential'; // the only service that can be booked now and paid later
 const WISH_WAYS = ['card' => 'card', 'ach' => 'bank account', 'paypal' => 'PayPal']; // for an order whose price isn't final
 const HELD_WAYS = ['card', 'ach', 'paypal']; // paid straight away: the time is held for 40 minutes meanwhile
 const HOLD_SECONDS = 40 * 60;
+const SCAN_SECONDS = 30 * 60; // a QR code: Stripe's page stays open a minute longer
 
 function pay_way_label(string $way): string { return PAY_WAYS[$way] ?? ucfirst($way); }
-
-/* Was this order placed without a way to pay, because none works on the website yet? Then
-   the business contacts the customer. Orders from before the agreement step chose Invoice. */
-function pay_to_arrange(array $b): bool
-{
-    return $b['payment_method'] === 'invoice' && in_array($b['payment_status'], ['unpaid', 'pending', 'overdue'], true)
-        && ($b['terms_status'] ?? '') === '' && $b['created_at'] >= (string) setting('sign_since', '9');
-}
-
-/* How an order is paid, for the business. */
-function pay_way_of(array $b): string { return pay_to_arrange($b) ? 'Contact them for payment' : pay_way_label($b['payment_method']); }
 
 /* ---------- what is on ---------- */
 /* What is paid first, in percent. Websites have their own (web.php). */
@@ -53,6 +49,12 @@ function paylater_days(): int { return max(1, min(90, (int) setting('paylater_da
 /* Can this service be booked now and paid later? Checked here for every order, whatever
    the page showed. */
 function paylater_for(string $service): bool { return $service === PAYLATER_SERVICE && setting_on('allow_paylater'); }
+
+/* Can this service be ordered with Pay Later – We Will Contact You? */
+function contact_for(string $service): bool { return in_array($service, CONTACT_SERVICES, true) && setting_on('allow_contact'); }
+
+/* Booked without paying, and not talked through with the customer yet? */
+function to_discuss(array $b): bool { return $b['payment_status'] === 'discuss'; }
 
 function setting_on(string $key, string $default = '1'): bool { return (string) setting($key, $default) === '1'; }
 
@@ -78,17 +80,21 @@ function pay_options(): array
         'wallets' => $card && setting_on('allow_wallets') && stripe_publishable_key() !== '',
         'scan' => $card && setting_on('allow_scan'),
         'ach' => setting_on('allow_ach') && stripe_on(),
-        'transfer' => setting_on('allow_transfer') && (transfer_by_stripe() || own_bank_rows()),
+        'transfer' => setting_on('allow_transfer', '0') && (transfer_by_stripe() || own_bank_rows()),
         'paypal' => setting_on('allow_paypal') && paypal_on(),
     ];
-    $online = $ways['card'] || $ways['ach'] || $ways['transfer'] || $ways['paypal'];
     return $ways + [
-        'invoice' => !$online, // nothing can be paid here yet: the business contacts the customer
+        'invoice' => false,
         'net30' => false,
         'paylater' => setting_on('allow_paylater'),
         'paylater_service' => PAYLATER_SERVICE,
         'paylater_days' => paylater_days(),
+        'contact' => setting_on('allow_contact'),
+        'contact_services' => CONTACT_SERVICES,
         'transfer_days' => transfer_days(),
+        'card_verify' => setting_on('card_verify'),
+        'coupon' => coupon_code() !== '', // whether there is one, never the code itself
+        'texts' => sms_ready() && auto_on('sms_payment'), // the order page then says that payments are texted
         'deposit_percent' => deposit_percent(),
         'web_deposit_percent' => web_deposit_percent(),
         'sales_tax' => tax_on(),
@@ -138,6 +144,7 @@ function delivery_block(array $b): ?string
     if ($b['payment_status'] === 'disputed') return 'The payment is disputed.';
     if ($b['payment_status'] === 'refunded') return 'The payment was refunded.';
     if ($b['payment_status'] === 'processing') return 'The bank payment is still processing.';
+    if (to_discuss($b)) return 'Awaiting payment discussion: ' . money((int) $b['total_cents'], true) . ' isn\'t paid or invoiced yet.';
     if ($b['payment_status'] === 'paid' || (int) $b['total_cents'] === 0) return null;
     if (is_pay_after($b)) return null; // Net 30 or pay later: delivered first, paid later
     $inv = current_invoice($b);
@@ -164,7 +171,7 @@ function tax_for(array $lines, array $address, bool $web = false): ?array
         'line_items' => [],
     ];
     $code = trim((string) setting($web ? 'web_tax_code' : 'stripe_tax_code', ''));
-    foreach (array_values($lines) as $i => [$label, $cents]) {
+    foreach (net_lines(array_values($lines)) as $i => [$label, $cents]) {
         if ((int) $cents <= 0) continue;
         $params['line_items'][] = ['amount' => (int) $cents, 'reference' => ($i + 1) . '. ' . mb_substr($label, 0, 200), 'tax_behavior' => 'exclusive'] + ($code !== '' ? ['tax_code' => $code] : []);
     }
@@ -206,12 +213,56 @@ function tax_reverse(array $b): void
     }
 }
 
+/* ---------- the thank you coupon ----------
+   One code for everyone who has booked before (the client's Creative Process: "a 10% off
+   coupon code to use on your next service"). It goes out with the signed Media Services
+   Agreement and is typed with the details on the order page. It takes its percent off the
+   package and the add ons, not off a travel fee, and is a line of its own on the order.
+   Code and percent are in Settings; without a code there is no coupon. */
+function coupon_clean(string $s): string { return strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $s), 0, 20)); }
+function coupon_code(): string { return coupon_clean((string) setting('coupon_code', 'CDI10')); }
+function coupon_percent(): int { return max(1, min(90, (int) setting('coupon_percent', '10'))); }
+
+/* The sentence in the email, or '' without a coupon. */
+function coupon_words(): string
+{
+    return coupon_code() === '' ? '' : 'As a thank you for choosing us, here is ' . coupon_percent() . '% off your next service. Your coupon code is ' . coupon_code() . '. Enter it with your details on your next order, with the same email address.';
+}
+
+/* Why this code can't be used by this customer, or '' when it can. */
+function coupon_problem(string $code, string $email, string $phone): string
+{
+    if (coupon_code() === '' || !hash_equals(coupon_code(), $code)) return 'We don\'t know this coupon code. Check it, or leave it empty.';
+    $email = strtolower(trim($email));
+    $digits = substr(preg_replace('/\D/', '', $phone), -10);
+    $plain = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', ''), '.', '')";
+    $before = row("SELECT id FROM bookings WHERE status IN ('confirmed', 'completed') AND (email = ?" . (strlen($digits) === 10 ? " OR $plain LIKE ?" : '') . ') LIMIT 1',
+        array_merge([$email], strlen($digits) === 10 ? ['%' . $digits] : []));
+    return $before ? '' : 'This code is for your next order after your first booking with us. Booked before? Use the same email address, or leave the code empty.';
+}
+
+/* Lines with a discount among them, as positive amounts: the discount spread over the rest. */
+function net_lines(array $lines): array
+{
+    $plus = array_values(array_filter($lines, fn($l) => (int) $l[1] > 0));
+    $off = -array_sum(array_map(fn($l) => min(0, (int) $l[1]), $lines));
+    $sum = array_sum(array_map(fn($l) => (int) $l[1], $plus));
+    if ($off <= 0 || $sum <= 0) return $plus;
+    $left = max(0, $sum - $off);
+    foreach ($plus as $i => $l) {
+        $mine = $i === count($plus) - 1 ? $left : (int) round((int) $l[1] * max(0, $sum - $off) / $sum);
+        $plus[$i][1] = min($left, $mine);
+        $left -= $plus[$i][1];
+    }
+    return $plus;
+}
+
 /* ---------- the price, for the checkout page ---------- */
 function price_lines_of(array $priced): array
 {
     $lines = [];
     foreach ($priced['items'] as $it) $lines[] = [$it['label'], $it['cents'] === null ? null : (int) $it['cents'], ($it['kind'] ?? '') === 'monthly' ? MONTHLY_SAYS : null];
-    if ($priced['travel'] === null || (int) $priced['travel'] > 0) $lines[] = ['Travel fee, ' . $priced['area_name'], $priced['travel']];
+    if ($priced['travel'] > 0) $lines[] = [travel_label($priced), $priced['travel']];
     return $lines;
 }
 
@@ -239,6 +290,7 @@ function checkout_quote(array $in): array
         'total' => $total,
         'deposit' => $total !== null && deposit_percent($web) > 0 ? deposit_of($total, $web) : null,
         'deposit_percent' => deposit_percent($web),
+        'coupon' => $priced['coupon'], // when a code was sent: what it takes off, or why it can't be used
         // what the customer reads and signs before paying, with this order's details filled in
         'agreement' => agreement_for_quote($in, $priced, $total),
     ];
@@ -332,6 +384,7 @@ function mark_processing(array $b, string $reference): array
     log_event($id, 'processing', 'A bank payment of ' . money(booking_due_now($b), true) . ' was started' . ($b['payment_method'] === 'paypal' ? ' in PayPal, which is still checking it.' : '. Banks take up to 4 business days.'));
     $b = booking_by_id($id);
     if ($first) notify_booking($b);
+    sms_payment($b, 'processing:' . $id . ':' . $reference);
     crm_sync($id);
     return booking_by_id($id);
 }

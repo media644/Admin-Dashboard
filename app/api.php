@@ -4,6 +4,8 @@ require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/booking.php';
 
 header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: SAMEORIGIN');
+header('Referrer-Policy: no-referrer');
 header('X-Robots-Tag: noindex');
 
 // The website may live at another address (for example on Vercel, with this system on

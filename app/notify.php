@@ -192,7 +192,8 @@ function change_value(string $k, $v): string
     if ($v === null || $v === '') return 'empty';
     if (str_ends_with($k, '_cents')) return money((int) $v);
     if ($k === 'tiers') return implode(', ', array_map(fn($x) => $x === '' ? 'to confirm' : money((int) $x), explode(',', (string) $v)));
-    if ((in_array($k, ['active', 'dark', 'starting_at', 'stripe_tax'], true) || str_starts_with($k, 'allow_'))) return (string) $v === '1' ? 'on' : 'off';
+    if ((in_array($k, ['active', 'timed', 'starting_at', 'stripe_tax'], true) || str_starts_with($k, 'allow_'))) return (string) $v === '1' ? 'on' : 'off';
+    if ($k === 'book_rules') return implode('; ', rules_words((string) $v));
     $s = preg_replace('/\s*\n\s*/', ', ', trim((string) $v));
     return mb_strlen($s) > 90 ? mb_substr($s, 0, 87) . '...' : $s;
 }

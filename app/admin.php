@@ -2,10 +2,12 @@
 /* Shared start for the admin pages: login, security headers, layout and form helpers. */
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/booking.php';
+require_once __DIR__ . '/twostep.php';
 
 header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
+header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
 header('X-Robots-Tag: noindex, nofollow');
 header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self' 'inline-speculation-rules'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
 header('Cache-Control: no-store');
@@ -13,6 +15,19 @@ header('Cache-Control: no-store');
 start_session();
 
 const ADMIN_IDLE_SECONDS = 4 * 3600;
+const ADMIN_MAX_SECONDS = 24 * 3600; // then the password is asked again, however busy the day was
+
+/* Starts a login. The session carries a mark of the password it was opened with, so a
+   changed password ends every other login at once (see admin()). */
+function sign_in(int $id): void
+{
+    $a = row('SELECT id, password_hash FROM admins WHERE id = ?', [$id]);
+    session_regenerate_id(true);
+    $_SESSION = ['admin_id' => $id, 'seen' => time(), 'since' => time(), 'pw' => password_mark($a['password_hash']), 'csrf' => bin2hex(random_bytes(32))];
+    update('admins', $id, ['last_login' => now_utc()]);
+}
+
+function password_mark(string $hash): string { return substr(hash('sha256', 'login ' . $hash), 0, 24); }
 
 function admin(): ?array
 {
@@ -20,14 +35,16 @@ function admin(): ?array
     if ($me !== false) return $me;
     $me = null;
     if (empty($_SESSION['admin_id'])) return null;
-    if (time() - (int) ($_SESSION['seen'] ?? 0) > ADMIN_IDLE_SECONDS) {
+    $a = row('SELECT id, email, name, password_hash FROM admins WHERE id = ?', [(int) $_SESSION['admin_id']]);
+    if (!$a || time() - (int) ($_SESSION['seen'] ?? 0) > ADMIN_IDLE_SECONDS || time() - (int) ($_SESSION['since'] ?? 0) > ADMIN_MAX_SECONDS
+        || !hash_equals(password_mark($a['password_hash']), (string) ($_SESSION['pw'] ?? ''))) {
         $_SESSION = [];
         return null;
     }
     $_SESSION['seen'] = time();
     if (loaded_ahead()) { csrf_token(); session_write_close(); } // so it can't undo what a click saves meanwhile
-    $me = row('SELECT id, email, name FROM admins WHERE id = ?', [(int) $_SESSION['admin_id']]);
-    return $me;
+    unset($a['password_hash']);
+    return $me = $a;
 }
 
 /* The browser is only getting a page of the menu ready (see the rules in admin_head()):
@@ -61,11 +78,11 @@ function take_flashes(): array
 }
 
 /* "$1,250.50" or "1250.5" to cents; empty to null. */
-function parse_money(?string $s): ?int
+function parse_money(?string $s, bool $below = false): ?int
 {
     $s = trim(str_replace([',', '$', ' '], '', (string) $s));
     if ($s === '') return null;
-    if (!preg_match('/^\d+(\.\d{1,2})?$/', $s)) throw new InvalidArgumentException('Enter amounts like 350 or 350.50.');
+    if (!preg_match('/^' . ($below ? '-?' : '') . '\d+(\.\d{1,2})?$/', $s)) throw new InvalidArgumentException('Enter amounts like 350 or 350.50.');
     return (int) round(((float) $s) * 100);
 }
 
@@ -139,8 +156,8 @@ const ADMIN_MENU = [
     'Website' => ['services' => 'Services and prices', 'areas' => 'Areas and travel', 'hours' => 'Hours', 'content' => 'Website text'],
 ];
 
-/* Orders where the next step is the owner's: a price to confirm or a Net 30 answer. */
-const NEEDS_OWNER = "status IN ('pending', 'confirmed') AND (total_cents IS NULL OR terms_status = 'requested')";
+/* Orders where the next step is the owner's: a price to confirm, a payment to discuss or a Net 30 answer. */
+const NEEDS_OWNER = "status IN ('pending', 'confirmed') AND (total_cents IS NULL OR terms_status = 'requested' OR payment_status = 'discuss')";
 
 /* What waits for someone, shown next to the menu's items: [number, what it means]. */
 function menu_counts(): array
@@ -176,7 +193,7 @@ function admin_head(string $title, string $nav = ''): void
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' | Admin</title>'
         . '<link rel="icon" href="img/favicon.png"><link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="fonts/michroma-latin.woff2" as="font" type="font/woff2" crossorigin>'
-        . '<link rel="stylesheet" href="' . asset('admin.css') . '">' . ($title === 'Settings' ? '<script src="' . asset('sign.js') . '" defer></script>' : '') . '<script src="' . asset('admin.js') . '" defer></script>'
+        . '<link rel="stylesheet" href="' . asset('admin.css') . '">' . ($title === 'Settings' ? '<script src="' . asset('sign.js') . '" defer></script><script src="' . asset('qr.js') . '" defer></script>' : '') . '<script src="' . asset('admin.js') . '" defer></script>'
         // a page of the menu starts loading as the pointer or finger reaches its link
         . ($me ? '<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".side nav a, .log-filter a"},"eagerness":"moderate"}]}</script>' : '') . '</head><body' . ($me ? ' class="app"' : '') . '>';
     if ($me) {
@@ -203,7 +220,7 @@ function admin_head(string $title, string $nav = ''): void
             . '<li><form method="post" action="logout.php">' . csrf_field() . '<button type="submit">' . icon('logout') . '<span>Log out</span></button></form></li></ul></aside>';
     }
     echo '<main class="main" id="main" tabindex="-1">';
-    if (((stripe_on() && stripe_test_mode()) || (paypal_on() && !paypal_live())) && $me) echo '<p class="banner">Online payments are in test mode: payments here are not real.</p>';
+    if (((stripe_on() && stripe_test_mode()) || (paypal_on() && !paypal_live())) && $me) echo '<p class="banner">Online payments are in test mode: payments here are not real. <a href="golive.php">See what\'s left</a></p>';
     if ($me && $nav !== 'notifications' && !mail_status()['ready']) echo '<p class="banner">Emails aren\'t being sent yet, so you and your customers won\'t get them. <a href="notifications.php?view=email">See what\'s needed</a></p>';
     if (!loaded_ahead()) foreach (take_flashes() as [$kind, $msg]) echo '<p class="flash flash-' . h($kind) . '" role="' . ($kind === 'error' ? 'alert' : 'status') . '">' . h($msg) . '</p>';
 }
@@ -253,6 +270,16 @@ function select(string $name, $value, string $label, array $options): string
     $out = '<div class="field"><label for="' . $id . '">' . h($label) . '</label><select id="' . $id . '" name="' . h($name) . '">';
     foreach ($options as $k => $v) $out .= '<option value="' . h($k) . '"' . ((string) $k === (string) $value ? ' selected' : '') . '>' . h($v) . '</option>';
     return $out . '</select></div>';
+}
+
+/* The calendar blocks to choose from, by minutes; $now stays in the list. */
+function block_choices(string $none, ?int $now = null): array
+{
+    $list = [];
+    for ($m = 60; $m <= 720; $m += 30) $list[$m] = block_words($m);
+    if ($now !== null && $now < WHOLE_DAY) $list[$now] = block_words($now);
+    ksort($list);
+    return ['' => $none] + $list + [WHOLE_DAY => 'The entire day'];
 }
 
 function short_date(string $day): string

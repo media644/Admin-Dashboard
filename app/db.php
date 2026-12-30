@@ -5,12 +5,15 @@
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 11; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
+const SCHEMA_VERSION = 14; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
                           // 7: US payment methods, deposits, sales tax, Net 30, dashboard alerts, aerials as an add on,
                           // 8: contacts, automations with their log, email templates, agreement signing, document purposes, residential pay later,
                           // 9: the way a customer wants to pay when the price isn't final yet, a separate billing email and address,
                           // 10: agreements signed on the website, with both signatures,
-                          // 11: web development ordered like every other service: its packages, first meeting, agreement and first payment
+                          // 11: web development ordered like every other service: its packages, first meeting, agreement and first payment,
+                          // 12: no aerial add on for events, construction and business, new lines in the construction packages, no bank transfers,
+                          //     drone coverage in the packages, the 2 hour event video, services ordered without a date,
+                          //     each package with its own start times and calendar block
 
 /* Payment choices when the booking system starts, and for a database that is upgraded
    to version 7. All of them are changed on the admin's Settings page. Orders are paid in
@@ -19,8 +22,9 @@ const PAY_DEFAULTS = [
     'allow_wallets' => '1',      // Apple Pay and Google Pay (with the card fields)
     'allow_scan' => '1',         // a QR code on the page, paid on a phone
     'allow_ach' => '1',          // bank account, ACH Direct Debit through Stripe
-    'allow_transfer' => '1',     // bank or wire transfer
+    'allow_transfer' => '0',     // bank or wire transfer: off, the client wants one way to pay by bank (December 29, 2026)
     'allow_paypal' => '1',       // needs PayPal's keys
+    'card_verify' => '1',        // the customer's bank confirms a card payment (3D Secure)
     'deposit_percent' => '0',    // 0 turns deposits off
     'transfer_days' => '5',      // how long a transfer is waited for
     'stripe_tax' => '1',         // Stripe Tax works out sales tax from the address
@@ -30,6 +34,9 @@ const PAY_DEFAULTS = [
 const CRM_DEFAULTS = [
     'allow_paylater' => '1',            // Book now, pay later: residential real estate only
     'paylater_days' => '30',
+    'coupon_code' => 'CDI10',           // the thank you coupon for a customer's next order; empty: none
+    'coupon_percent' => '10',
+    'allow_contact' => '1',             // Pay Later – We Will Contact You: construction progress and web development only
     'signer_name' => '',                // who signs for the business; the owner fills these in
     'signer_title' => '',
     'remind_before' => '7, 2',          // days before an invoice is due
@@ -99,6 +106,20 @@ function migrate(PDO $pdo): void
             created_at VARCHAR(19) NOT NULL
         )",
     ];
+    // new passwords asked for with "Forgot password?" (app/reset.php): only fingerprints of the codes
+    $resets = "admin_resets (
+            id $pk,
+            admin_id INT NULL,
+            browser VARCHAR(64) NOT NULL,
+            stage VARCHAR(10) NOT NULL,
+            code VARCHAR(64),
+            tries INT NOT NULL DEFAULT 0,
+            sends INT NOT NULL DEFAULT 0,
+            by_key INT NOT NULL DEFAULT 0,
+            until_at INT NOT NULL,
+            ip VARCHAR(45),
+            created_at VARCHAR(19) NOT NULL
+        )";
     /* Every email the system sends (alerts to the business and emails to customers), so
        the admin can see what was delivered, what failed, and send a failed one again.
        dedupe_key stops one event from being emailed twice. */
@@ -384,6 +405,19 @@ function migrate(PDO $pdo): void
             if ($v < 9) $bill_upgrade();
             if ($v < 10) $sign_upgrade();
             if ($v < 11) $web_upgrade();
+            if ($v < 12) {
+                require_once __DIR__ . '/seed.php';
+                catalog_december_29($pdo);
+                $pdo->exec('ALTER TABLE services ADD COLUMN timed INT NOT NULL DEFAULT 1');
+                $pdo->exec('ALTER TABLE packages ADD COLUMN book_rules TEXT');
+                $pdo->exec('ALTER TABLE bookings ADD COLUMN block_minutes INT NULL');
+                catalog_december_30($pdo);
+                booking_rules_start($pdo);
+            }
+            if ($v < 13) {
+                foreach (['totp VARCHAR(400)', 'totp_last INT NOT NULL DEFAULT 0', 'totp_codes TEXT'] as $col) $pdo->exec('ALTER TABLE admins ADD COLUMN ' . $col);
+            }
+            if ($v < 14) $pdo->exec('CREATE TABLE IF NOT EXISTS ' . $resets . $end);
             $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
             if ($pdo->inTransaction()) $pdo->commit();
         } catch (Throwable $e) {
@@ -406,6 +440,7 @@ function migrate(PDO $pdo): void
             description TEXT,
             image VARCHAR(255),
             duration_minutes INT NOT NULL DEFAULT 120,
+            timed INT NOT NULL DEFAULT 1,
             sort INT NOT NULL DEFAULT 0,
             active INT NOT NULL DEFAULT 1
         )",
@@ -431,6 +466,7 @@ function migrate(PDO $pdo): void
             tiers TEXT,
             bullets TEXT,
             duration_minutes INT NULL,
+            book_rules TEXT,
             dark INT NOT NULL DEFAULT 0,
             sort INT NOT NULL DEFAULT 0,
             active INT NOT NULL DEFAULT 1
@@ -471,6 +507,7 @@ function migrate(PDO $pdo): void
             day VARCHAR(10) NOT NULL,
             start_time VARCHAR(5) NOT NULL,
             duration_minutes INT NOT NULL,
+            block_minutes INT NULL,
             name VARCHAR(160) NOT NULL,
             email VARCHAR(190) NOT NULL,
             phone VARCHAR(40),
@@ -515,7 +552,10 @@ function migrate(PDO $pdo): void
             name VARCHAR(120),
             password_hash VARCHAR(255) NOT NULL,
             created_at VARCHAR(19) NOT NULL,
-            last_login VARCHAR(19)
+            last_login VARCHAR(19),
+            totp VARCHAR(400),
+            totp_last INT NOT NULL DEFAULT 0,
+            totp_codes TEXT
         )",
         "events (
             id $pk,
@@ -536,7 +576,7 @@ function migrate(PDO $pdo): void
 
     $pdo->beginTransaction();
     try {
-        foreach (array_merge($tables, $money, [$email_log], $content) as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
+        foreach (array_merge($tables, $money, [$email_log, $resets], $content) as $t) $pdo->exec('CREATE TABLE ' . $t . $end);
         $pdo->exec($sessions);
         foreach (array_merge($money_indexes, $email_log_indexes) as $sql) $pdo->exec($sql);
         $pdo->exec('CREATE INDEX bookings_day ON bookings (day)');
@@ -552,6 +592,8 @@ function migrate(PDO $pdo): void
         crm_start($pdo);
         $sign_upgrade();
         $web_upgrade();
+        services_without_dates($pdo);
+        booking_rules_start($pdo);
         $st = $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)');
         $st->execute(['schema_version', (string) SCHEMA_VERSION]);
         if ($pdo->inTransaction()) $pdo->commit();

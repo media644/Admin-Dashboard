@@ -12,7 +12,7 @@ const EMAIL_TEMPLATES = [
         'We received your message', 'Thanks for getting in touch',
         "Hi {first_name}, thanks for writing to us. We received your message and will reply within one business day.\n\nIf it's urgent, call us at {business_phone}.\n\n{details}",
         ['service']],
-    'order_confirmation' => ['Order received', 'When an order is placed but isn\'t confirmed yet: we wait for a transfer, an invoice to be paid, or a price to confirm.',
+    'order_confirmation' => ['Order received', 'When an order is placed but isn\'t confirmed yet: an invoice has to be paid first, or part of the price confirmed.',
         'We received your order ({booking})', 'We received your order',
         "Hi {first_name}, thanks for your order. {payment}\n\n{agreement}\n\n{details}\n\nNeed to change something? Reply to this email or call {business_phone}.",
         ['booking', 'service', 'package', 'date', 'time', 'address', 'total', 'payment', 'agreement']],
@@ -60,10 +60,10 @@ const EMAIL_TEMPLATES = [
         'Please sign your Media Services Agreement ({booking})', 'Your agreement is ready to sign',
         "Hi {first_name}, the Media Services Agreement for your shoot on {date} is ready. Please read and sign it with the button below. It takes a minute, on a phone or a computer. We can't start work until it's signed.\n\n{details}\n\nQuestions? Reply to this email or call {business_phone}.",
         ['booking', 'service', 'package', 'date', 'time', 'address', 'total']],
-    'agreement_signed' => ['Signed agreement', 'When the customer and you have both signed. The signed copy is attached.',
+    'agreement_signed' => ['Signed agreement', 'When the customer and you have both signed. The signed copy is attached, and the 10% coupon code for their next service is in the same email.',
         'Your signed agreement ({booking})', 'Your agreement is signed',
-        "Hi {first_name}, the Media Services Agreement for booking {booking} is now signed by both of us. Your copy is attached. Please keep it.\n\n{details}",
-        ['booking', 'service', 'date', 'time']],
+        "Hi {first_name}, the Media Services Agreement for booking {booking} is now signed by both of us. Your copy is attached. Please keep it.\n\n{coupon}\n\n{details}",
+        ['booking', 'service', 'date', 'time', 'coupon']],
     'status_confirmed' => ['Order update: confirmed', 'When you confirm a booking on the dashboard and choose to email the customer.',
         'Your shoot is confirmed ({booking})', 'Your shoot is confirmed',
         "Hi {first_name}, your shoot is confirmed. Here are the details.\n\n{note}\n\n{details}",
@@ -71,6 +71,10 @@ const EMAIL_TEMPLATES = [
     'status_rescheduled' => ['Order update: new time', 'When you move a booking on the dashboard and choose to email the customer.',
         'Your shoot has a new time ({booking})', 'Your shoot has a new time',
         "Hi {first_name}, your shoot has been moved to {date} at {time} Eastern Time.\n\n{note}\n\n{details}",
+        ['booking', 'service', 'date', 'time', 'address', 'note']],
+    'status_scheduled' => ['Order update: date set', 'When you add the date to an order that was placed without one, and choose to email the customer.',
+        'Your shoot has a date ({booking})', 'Your shoot has a date',
+        "Hi {first_name}, your shoot is set for {date} at {time} Eastern Time.\n\n{note}\n\n{details}\n\nDoes another time suit you better? Reply to this email or call {business_phone}.",
         ['booking', 'service', 'date', 'time', 'address', 'note']],
     'status_cancelled' => ['Order update: cancelled', 'When you cancel a booking on the dashboard and choose to email the customer.',
         'Your booking was cancelled ({booking})', 'Your booking was cancelled',
@@ -85,15 +89,29 @@ const EMAIL_TEMPLATES = [
         "Hi {first_name}, your project is complete. Thank you for choosing us.\n\n{note}\n\n{details}",
         ['booking', 'service', 'date', 'note']],
 
+    // orders without a date, like construction progress: these take the place of the ones above
+    'open_booking_confirmation' => ['No date yet: booking confirmed', 'When a booking without a date is confirmed, for example construction progress: once it\'s paid, or right away with Pay Later – We Will Contact You.',
+        'Your project is booked ({booking})', 'Your project is booked',
+        "Hi {first_name}, your project is confirmed. {plan} {payment}\n\n{agreement}\n\n{details}\n\nNeed to change something? Reply to this email or call {business_phone}.",
+        ['booking', 'service', 'package', 'plan', 'address', 'total', 'payment', 'agreement']],
+    'open_agreement_request' => ['No date yet: agreement to sign', 'When you ask for a signature on an order without a date. The button opens the agreement.',
+        'Please sign your Media Services Agreement ({booking})', 'Your agreement is ready to sign',
+        "Hi {first_name}, the Media Services Agreement for your project is ready. Please read and sign it with the button below. It takes a minute, on a phone or a computer. We can't start work until it's signed.\n\n{details}\n\nQuestions? Reply to this email or call {business_phone}.",
+        ['booking', 'service', 'package', 'address', 'total']],
+    'open_status_confirmed' => ['No date yet: update, confirmed', 'When you confirm a booking without a date on the dashboard and choose to email the customer.',
+        'Your project is confirmed ({booking})', 'Your project is confirmed',
+        "Hi {first_name}, your project is confirmed. {plan}\n\n{note}\n\n{details}",
+        ['booking', 'service', 'plan', 'address', 'note']],
+
     // websites: these take the place of the ones above on a web development order
     'web_order_confirmation' => ['Website: order received', 'When a website is ordered but isn\'t confirmed yet: we wait for the first payment, or a price to confirm.',
         'We received your order ({booking})', 'We received your order',
         "Hi {first_name}, thanks for choosing us for your website. {payment}\n\n{agreement}\n\n{details}\n\nNeed to change something? Reply to this email or call {business_phone}.",
         ['booking', 'service', 'package', 'date', 'time', 'meeting', 'address', 'total', 'payment', 'agreement']],
-    'web_booking_confirmation' => ['Website: order confirmed', 'When the first payment for a website, or all of it, arrives.',
+    'web_booking_confirmation' => ['Website: order confirmed', 'When the first payment for a website, or all of it, arrives, or right away with Pay Later – We Will Contact You.',
         'Your website project is booked ({booking})', 'Your website project is booked',
-        "Hi {first_name}, your first meeting is on {date} at {time} Eastern Time. {meeting} {payment}\n\nBefore we meet, think about the pages you need and gather your logo, photos and text. After the meeting we confirm the final scope and price with you in writing.\n\n{agreement}\n\n{details}\n\nNeed to change something? Reply to this email or call {business_phone}.",
-        ['booking', 'service', 'package', 'date', 'time', 'meeting', 'address', 'total', 'payment', 'agreement']],
+        "Hi {first_name}, your website project is booked. {payment}\n\n{plan} {meeting}\n\nBefore we meet, think about the pages you need and gather your logo, photos and text. After the meeting we confirm the final scope and price with you in writing.\n\n{agreement}\n\n{details}\n\nNeed to change something? Reply to this email or call {business_phone}.",
+        ['booking', 'service', 'package', 'plan', 'date', 'time', 'meeting', 'address', 'total', 'payment', 'agreement']],
     'web_reminder_24h' => ['Website: reminder, 24 hours before', '24 hours before the first meeting.',
         'Reminder: our meeting is {when}', 'Our meeting is {when}',
         "Hi {first_name}, a friendly reminder that we talk about your website {when} Eastern Time. {meeting}\n\nIf something changed, call us at {business_phone}.\n\n{details}",
@@ -112,11 +130,15 @@ const EMAIL_TEMPLATES = [
         ['booking', 'service', 'date', 'time']],
     'web_status_confirmed' => ['Website: update, confirmed', 'When you confirm a website order on the dashboard and choose to email the customer.',
         'Your website project is confirmed ({booking})', 'Your website project is confirmed',
-        "Hi {first_name}, your website project is confirmed. Our first meeting is on {date} at {time} Eastern Time. {meeting}\n\n{note}\n\n{details}",
-        ['booking', 'service', 'date', 'time', 'meeting', 'address', 'note']],
+        "Hi {first_name}, your website project is confirmed. {plan} {meeting}\n\n{note}\n\n{details}",
+        ['booking', 'service', 'plan', 'date', 'time', 'meeting', 'address', 'note']],
     'web_status_rescheduled' => ['Website: update, new meeting time', 'When you move the first meeting on the dashboard and choose to email the customer.',
         'Our meeting has a new time ({booking})', 'Our meeting has a new time',
         "Hi {first_name}, our first meeting has been moved to {date} at {time} Eastern Time. {meeting}\n\n{note}\n\n{details}",
+        ['booking', 'service', 'date', 'time', 'meeting', 'address', 'note']],
+    'web_status_scheduled' => ['Website: update, meeting date set', 'When you add the first meeting\'s date to an order and choose to email the customer.',
+        'Our first meeting has a date ({booking})', 'Our first meeting has a date',
+        "Hi {first_name}, our first meeting is set for {date} at {time} Eastern Time. {meeting}\n\n{note}\n\n{details}\n\nDoes another time suit you better? Reply to this email or call {business_phone}.",
         ['booking', 'service', 'date', 'time', 'meeting', 'address', 'note']],
     'web_final_payment' => ['Website: final payment', 'When you ask for the final payment on a website order.',
         'Your website is ready to go live ({booking})', 'Your website is ready to go live',
@@ -128,10 +150,12 @@ const EMAIL_TEMPLATES = [
         ['booking', 'service', 'package', 'note']],
 ];
 
-/* The email a booking really gets: a website order has its own words for some of them. */
+/* The email a booking really gets: a website order has its own words for some of them, and
+   so has an order without a date yet. */
 function template_for(string $key, ?array $b): string
 {
-    return $b && is_web($b) && isset(EMAIL_TEMPLATES['web_' . $key]) ? 'web_' . $key : $key;
+    if ($b && is_web($b) && isset(EMAIL_TEMPLATES['web_' . $key])) return 'web_' . $key;
+    return $b && !has_day($b) && isset(EMAIL_TEMPLATES['open_' . $key]) ? 'open_' . $key : $key;
 }
 
 /* What each {word} stands for, with an example for the preview. */
@@ -147,6 +171,7 @@ const TEMPLATE_WORDS = [
     'date' => ['The day of the shoot or the first meeting', 'Monday, March 1, 2027'],
     'time' => ['The start time', '10:00 AM'],
     'when' => ['Today or tomorrow, with the start time', 'tomorrow at 10:00 AM'],
+    'plan' => ['When it happens, or that you plan the dates with the customer', 'We\'ll plan the dates with you.'],
     'meeting' => ['How the first meeting for a website happens', 'Phone call. We call you at the number you gave us.'],
     'address' => ['The shoot\'s address, or the business address', '100 Example St, Ponte Vedra, FL 32081'],
     'total' => ['The order\'s total', '$100.00'],
@@ -157,6 +182,7 @@ const TEMPLATE_WORDS = [
     'documents' => ['The names of the attached documents', 'Residential pre shoot checklist'],
     'payment' => ['What happens next with the payment. It depends on how the customer pays', 'Your payment went through, and your paid invoice is attached.'],
     'agreement' => ['A line about their agreement: signed, or still to sign', 'Your Media Services Agreement is signed by both of us. We\'ll email you the signed copy.'],
+    'coupon' => ['The thank you coupon for their next order. Its code and percent are in Settings, Payments', 'As a thank you for choosing us, here is 10% off your next service. Your coupon code is CDI10. Enter it with your details on your next order, with the same email address.'],
     'how_to_pay' => ['How the invoice can be paid', 'Pay online with the button below.'],
     'note' => ['The note you type on the order', ''],
     'details' => ['The table with the details, and the button', ''],
@@ -231,13 +257,15 @@ function booking_vars(array $b, ?array $inv = null): array
     $v = [
         'first_name' => first_name($b['name']), 'name' => $b['name'], 'booking' => $b['ref'],
         'service' => $b['service_name'], 'package' => (string) $b['package_name'],
-        'date' => nice_date($day), 'time' => $time,
-        'when' => ($day === $today ? 'today' : ($day === $tomorrow ? 'tomorrow' : 'on ' . nice_date($day))) . ' at ' . $time,
+        // an order without a date: {plan} says what happens, the others only fill a gap
+        'plan' => has_day($b) ? (is_web($b) ? 'Your first meeting is on ' . nice_date($day) . ' at ' . $time . ' Eastern Time.' : 'Your shoot is on ' . nice_date($day) . ' at ' . $time . ' Eastern Time.') : plan_words($b),
+        'date' => has_day($b) ? nice_date($day) : 'a day we plan with you', 'time' => has_day($b) ? $time : 'a time that suits you',
+        'when' => !has_day($b) ? 'on a day we plan with you' : ($day === $today ? 'today' : ($day === $tomorrow ? 'tomorrow' : 'on ' . nice_date($day))) . ' at ' . $time,
         'address' => booking_address($b),
         'total' => $b['total_cents'] === null ? 'to be confirmed' : money((int) $b['total_cents'], true),
         'meeting' => is_web($b) ? meeting_words($b) : '',
     ];
-    if ($inv) $v += ['invoice' => $inv['number'], 'due_date' => rest_open($inv) ? 'the launch' : short_day($inv['due_on']), 'balance' => money(owed_now($b, $inv), true)];
+    if ($inv) $v += ['invoice' => $inv['number'], 'due_date' => rest_open($inv) ? kind_word($b, 'the delivery', 'the launch') : short_day($inv['due_on']), 'balance' => money(owed_now($b, $inv), true)];
     return $v;
 }
 

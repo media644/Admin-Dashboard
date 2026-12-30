@@ -62,9 +62,22 @@ return [
     'MAIL_FROM' => 'media@completedroneimagery.com',
     'MAIL_FROM_NAME' => 'Complete Drone Imagery',
 
+    // Text messages about payments (optional), through the company's own Twilio account:
+    // twilio.com, Account Info. TWILIO_FROM is its number (+19045550100) or a messaging
+    // service (MG...). US numbers have to be registered in Twilio (A2P 10DLC) before the
+    // phone networks deliver texts. SMS_TRANSPORT 'log' only saves the texts in
+    // storage/sms (for testing). Leave everything empty to keep texts off.
+    'TWILIO_ACCOUNT_SID' => '',
+    'TWILIO_AUTH_TOKEN' => '',
+    'TWILIO_FROM' => '',
+    'SMS_TRANSPORT' => '',
+
     // Needed once, to create the first admin login at /admin/setup.php. Choose a long
     // random phrase (12 characters or more), use it on the setup page, then delete it.
     'ADMIN_SETUP_KEY' => '',
     // Or the SHA-256 (hex) of a one-time setup code, so the code itself is never stored.
     'ADMIN_SETUP_HASH' => '',
+    // Only when a dashboard password is lost and no email can arrive: a new random phrase of
+    // 20 characters or more, for admin/forgot.php?key=1. It works once. Delete it afterwards.
+    'ADMIN_RESET_KEY' => '',
 ];

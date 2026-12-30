@@ -173,8 +173,8 @@ function h($s): string { return htmlspecialchars((string) $s, ENT_QUOTES | ENT_S
 function money(?int $cents, bool $always_cents = false): string
 {
     if ($cents === null) return 'To be confirmed';
-    $d = $cents / 100;
-    return '$' . number_format($d, ($always_cents || $cents % 100) ? 2 : 0);
+    $d = abs($cents) / 100;
+    return ($cents < 0 ? '-$' : '$') . number_format($d, ($always_cents || $cents % 100) ? 2 : 0);
 }
 
 function json_out($data, int $code = 200): void
@@ -262,10 +262,20 @@ function client_ip(): string
     return substr($ip, 0, 45);
 }
 
-/* Allows at most $max hits per $seconds for one visitor and bucket. */
-function rate_limited(string $bucket, int $max, int $seconds): bool
+/* The visitor's address for counting. A home or phone has a whole block of IPv6 addresses
+   (a /64) to pick from, so that block counts as one. */
+function ip_group(): string
 {
-    $key = substr($bucket . ':' . client_ip(), 0, 120);
+    $ip = client_ip();
+    $raw = str_contains($ip, ':') ? inet_pton($ip) : false;
+    return $raw === false ? $ip : bin2hex(substr($raw, 0, 8));
+}
+
+/* Allows at most $max hits per $seconds for one visitor and bucket, or with $who for one
+   account, wherever the visitor is. */
+function rate_limited(string $bucket, int $max, int $seconds, string $who = ''): bool
+{
+    $key = substr($bucket . ':' . ($who === '' ? ip_group() : substr(hash('sha256', $who), 0, 32)), 0, 120);
     $since = time() - $seconds;
     q('DELETE FROM hits WHERE at < ?', [time() - 86400]);
     $n = (int) row('SELECT COUNT(*) AS n FROM hits WHERE bucket = ? AND at >= ?', [$key, $since])['n'];
