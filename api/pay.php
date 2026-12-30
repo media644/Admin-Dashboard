@@ -26,6 +26,7 @@ if ($b['payment_status'] === 'paid') json_out(['ok' => true, 'redirect' => null,
 if ($b['payment_status'] === 'processing') json_out(['ok' => true, 'redirect' => null, 'paid' => true]);
 
 $pay_page = function (array $b, ?array $inv) use ($method, $opt, $id): never {
+    if ($inv) stripe_cancel_payment($b['stripe_session_id']); // a payment page still open from before, so nobody pays twice
     if ($method === 'paypal' && $opt['paypal']) {
         [$order, $url] = paypal_order_for($b, booking_due_now($b));
         update('bookings', $id, ['paypal_order_id' => $order, 'updated_at' => now_utc()] + ($inv ? [] : ['payment_method' => 'paypal', 'payment_status' => 'pending']));
@@ -42,7 +43,7 @@ $pay_page = function (array $b, ?array $inv) use ($method, $opt, $id): never {
 $waiting = $b['status'] === 'pending' && in_array($b['payment_method'], HELD_WAYS, true) && !in_array($b['payment_status'], ['deposit_paid', 'paid'], true);
 if (!$waiting) {
     if ($method === 'release') fail('This booking can\'t be changed here. Please contact us.', 409);
-    if (in_array($b['payment_status'], ['refunded', 'disputed'], true) || ($b['terms_status'] ?? '') === 'requested' || booking_due_now($b) <= 0) fail('There is nothing to pay on this booking right now.', 409);
+    if (in_array($b['payment_status'], ['refunded', 'disputed', 'discuss'], true) || ($b['terms_status'] ?? '') === 'requested' || booking_due_now($b) <= 0) fail('There is nothing to pay on this booking right now.', 409);
     $inv = current_invoice($b);
     // a transfer that never came can be paid online instead: the bank details stop working
     if (!$inv && $b['payment_status'] !== 'paid') {
@@ -60,15 +61,12 @@ if ($method === 'release') {
     expire_booking($b, 'The customer went back to change the order before paying, so this one was cancelled.', false);
     json_out(['ok' => true, 'redirect' => null]);
 }
-if ($method === 'invoice' && (!$opt['invoice'] || (is_deposit($b) && !is_web($b)))) fail('Paying by invoice isn\'t available for this order. Please contact us.', 409);
 
 // The time is held for 40 minutes; after that, check it's still free before holding it again.
-$taken = with_booking_lock(function () use ($b, $method, $id) {
+$taken = with_booking_lock(function () use ($b, $id) {
     $held = $b['hold_until'] && $b['hold_until'] > now_utc();
-    if (!$held && !in_array($b['start_time'], open_times($b['day'], (int) $b['duration_minutes'], $id), true)) return true;
-    update('bookings', $id, $method === 'invoice'
-        ? ['payment_method' => 'invoice', 'payment_status' => 'unpaid', 'status' => 'pending', 'hold_until' => null, 'updated_at' => now_utc()]
-        : ['hold_until' => gmdate('Y-m-d H:i:s', time() + HOLD_SECONDS), 'updated_at' => now_utc()]);
+    if (has_day($b) && !$held && !in_array($b['start_time'], open_times($b['day'], slot_of_booking($b), $id), true)) return true;
+    update('bookings', $id, ['hold_until' => gmdate('Y-m-d H:i:s', time() + HOLD_SECONDS), 'updated_at' => now_utc()]);
     return false;
 });
 // the payment started before is replaced, so it can't also be paid
@@ -77,8 +75,4 @@ if ($taken) {
     expire_booking($b, 'The customer came back to pay after the hold ran out, and the time had been booked by someone else, so this booking was cancelled.');
     fail('Sorry, that time was booked by someone else while payment was open. Please book a new time.', 409);
 }
-$b = booking_by_id($id);
-if ($method !== 'invoice') $pay_page($b, null);
-log_event($id, 'switched', 'Customer chose to pay by invoice instead.');
-after_booking($b);
-json_out(['ok' => true, 'redirect' => null]);
+$pay_page(booking_by_id($id), null);

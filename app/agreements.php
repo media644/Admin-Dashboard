@@ -34,14 +34,15 @@ const AGREEMENTS = [
     ],
     'web' => [
         'name' => 'Web Development Agreement', 'slug' => 'web-development-agreement', 'file' => __DIR__ . '/docs/Web-Development-Agreement.pdf', // December 2026
-        'sha' => '183731e9ce3e4d50b0a6dd1b0cb7de739ddc8522a2f96a397cd660920fa6b205',
-        'at' => ['place' => [[150, 294.4, 392], [63, 278.9, 478]], 'day' => [267, 263.4], 'time' => [340, 263.4], 'amount' => [178.3, 211.9]],
+        'sha' => '0841de237c579e8d5467d631ab4303f90eae766dd02c0bc732d551573bf967a7',
+        'at' => ['place' => [[150, 294.4, 392], [63, 278.9, 478]], 'amount' => [178.3, 211.9]],
         'process' => ['name' => 'Web Development Process', 'slug' => 'web-development-process', 'file' => __DIR__ . '/docs/Web-Development-Process.pdf',
-            'sha' => 'd6ec1f10ea1da2e04ec15f820587e2ea80c853d87fb4aaabb1b765c326d7aa7e'],
+            'sha' => '0d80ec12380fc9d4a4dba1fe0730097265391fefced959604b1bf7b89e622a98'],
     ],
 ];
 
 const AMOUNT_OPEN = 'To be confirmed'; // the amount on it while part of the price isn't final
+const DATE_OPEN = 'To be agreed'; // the date and time on it for a service that is ordered without them
 
 /* status => label, what it means for the owner */
 const AGREEMENT_LABELS = [
@@ -94,7 +95,8 @@ function agreement_changes(array $b, array $a): string
     $now = agreement_facts($b);
     $out = [];
     foreach (['services' => 'the services', 'place' => kind_word($b, 'the location', 'the address'), 'day' => 'the date', 'time' => 'the time', 'amount' => 'the amount'] as $k => $word) {
-        if (isset($was[$k]) && $was[$k] !== $now[$k]) $out[] = $word;
+        // a first date, for an order signed without one, is what both agreed to add
+        if (isset($was[$k]) && $was[$k] !== $now[$k] && $was[$k] !== DATE_OPEN) $out[] = $word;
     }
     return count($out) > 1 ? implode(', ', array_slice($out, 0, -1)) . ' and ' . end($out) : ($out[0] ?? '');
 }
@@ -170,26 +172,27 @@ function signable_document(array $d, array $k, bool $with_file = false): array
 /* What goes in the blanks. */
 function agreement_facts(array $b): array
 {
-    $items = array_column(json_decode((string) $b['items'], true) ?: [], 'label');
+    $items = array_column(array_filter(json_decode((string) $b['items'], true) ?: [], fn($i) => ($i['kind'] ?? '') !== 'coupon'), 'label'); // a discount is in the amount
     $day = DateTimeImmutable::createFromFormat('!Y-m-d', (string) $b['day'], business_tz());
+    $open = !has_day($b) && !asks_day($b) ? DATE_OPEN : '';
     return [
         'today' => now_local()->format('m/d/Y'),
         'client' => $b['name'] . ($b['company'] ? ', ' . $b['company'] : ''),
         'services' => $b['service_name'] . ': ' . implode('; ', $items ?: [$b['service_name']]),
         'place' => booking_address($b),
-        'day' => $day ? $day->format('m/d/Y') : '',
-        'time' => $b['start_time'] ? nice_time($b['start_time']) : '',
+        'day' => $open ?: ($day ? $day->format('m/d/Y') : ''),
+        'time' => $open ?: ($b['start_time'] ? nice_time($b['start_time']) : ''),
         'amount' => $b['total_cents'] === null ? AMOUNT_OPEN : money((int) $b['total_cents'], true),
     ];
 }
 
 /* Who signs, for an order that isn't signed yet: the customer, with a signature once there
    is one, and the business as it will sign, with today's date. Also while a part of the
-   price still has to be confirmed. Nobody before we know
-   who, where and when: the business's signature is for real orders. */
+   price still has to be confirmed. Nobody before we know who, where and (for a service
+   with a date) when: the business's signature is for real orders. */
 function agreement_sides(array $b, ?array $sig = null): array
 {
-    if ($b['total_cents'] !== null && (int) $b['total_cents'] <= 0 || trim((string) $b['name']) === '' || ($b['street'] ?? '') === '' || !$b['day'] || !$b['start_time']) return [];
+    if ($b['total_cents'] !== null && (int) $b['total_cents'] <= 0 || trim((string) $b['name']) === '' || ($b['street'] ?? '') === '' || (!has_day($b) && asks_day($b))) return [];
     $today = now_local()->format('m/d/Y');
     return [
         'business' => agreement_problem() === '' && auto_on('agreement_sign') ? ['name' => trim((string) setting('signer_name')), 'title' => trim((string) setting('signer_title')), 'png' => (string) company_signature(), 'date' => $today] : null,
@@ -234,12 +237,13 @@ function agreement_for_quote(array $in, array $priced, ?int $total): ?array
 function agreement_order(array $in, array $priced, ?int $total): array
 {
     $text = fn(string $k, int $max) => clean($in[$k] ?? '', $max);
+    $timed = order_timed($priced['service'], $in);
     return address_of($in) + [
         'id' => 2147483647, 'service_id' => (int) $priced['service']['id'], 'service_name' => $priced['service']['name'], 'kind' => $priced['service']['kind'],
         'items' => json_encode($priced['items'], JSON_UNESCAPED_UNICODE), 'name' => $text('name', 160), 'email' => $text('email', 190), 'company' => $text('company', 160),
         'unit' => $text('unit', 60), 'payment_method' => (string) ($in['payment'] ?? ''), 'total_cents' => $total,
-        'day' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($in['date'] ?? '')) ? $in['date'] : '',
-        'start_time' => preg_match('/^\d{2}:\d{2}$/', (string) ($in['time'] ?? '')) ? $in['time'] : '',
+        'day' => $timed && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($in['date'] ?? '')) ? $in['date'] : '',
+        'start_time' => $timed && preg_match('/^\d{2}:\d{2}$/', (string) ($in['time'] ?? '')) ? $in['time'] : '',
     ];
 }
 
@@ -353,6 +357,9 @@ function agreement_pdf(array $a, array $b, ?array $us = null): string
     return agreement_details_page($b, $facts, (string) $a['file_name'], $sides, $record);
 }
 
+/* The date and time on it, in one line. */
+function agreement_when(array $f): string { return $f['day'] === DATE_OPEN ? DATE_OPEN : $f['day'] . ' at ' . $f['time'] . ' Eastern Time'; }
+
 /* The last page: who signed, when and how. */
 function agreement_record(array $a, array $b, array $f, ?array $us): Pdf
 {
@@ -373,7 +380,8 @@ function agreement_record(array $a, array $b, array $f, ?array $us): Pdf
         }
         $y += 16;
     };
-    $part('Order', ['Booking' => $b['ref'], 'Services' => $f['services'], kind_word($b, 'Location', 'Address') => $f['place'], kind_word($b, 'Date and time', 'First meeting') => $f['day'] . ' at ' . $f['time'] . ' Eastern Time', 'Amount' => $f['amount']]);
+    $part('Order', ['Booking' => $b['ref'], 'Services' => $f['services'], kind_word($b, 'Location', 'Address') => $f['place'], kind_word($b, 'Date and time', 'First meeting') => agreement_when($f), 'Amount' => $f['amount']]
+        + ($b['payment_method'] === 'contact' ? ['Payment' => 'Pay later: nothing was paid when the order was placed. ' . setting('business_name') . ' contacts the client to discuss the payment.'] : []));
     $part('Client', [
         'Name' => $a['client_name'] . ($a['client_title'] ? ', ' . $a['client_title'] : ''), 'Email' => $a['client_email'], 'Signed' => $when($a['client_signed_at']),
         'How' => $a['sign_way'] === 'upload' ? 'Added a photo of the signature on the website' : 'Drew the signature on the website',
@@ -420,7 +428,8 @@ function agreement_marks(array $f, array $sides, array $places): array
         while (count($rows = $lines($text, $widths, $size)) > count($at) && $size > 6.5) $size -= 0.25;
         foreach ($at as $i => [$x, $y]) if (isset($rows[$i])) $put(1, $x, $y, $rows[$i], $size);
     }
-    foreach (['day', 'time', 'amount'] as $one) $put(1, $places[$one][0], $places[$one][1], $f[$one], $fit($f[$one], 56));
+    // the agreement for a website has no place for a date
+    foreach (['day', 'time', 'amount'] as $one) if (isset($places[$one])) $put(1, $places[$one][0], $places[$one][1], $f[$one], $fit($f[$one], 56));
 
     // page 3: name, title, signature and date of each side
     foreach (['business' => 120.0, 'client' => 378.0] as $who => $x) {
@@ -486,7 +495,7 @@ function agreement_details_page(array $b, array $f, string $title, array $sides,
     $pdf->text(60, 104, 'Part of the attached document: ' . $title, 10.5);
     $y = 146;
     foreach (['Agreement date' => $f['today'], 'Client' => $f['client'], 'Order' => $b['ref'], 'Services' => $f['services'], 'Location' => $f['place'],
-        'Date and time' => $f['day'] . ' at ' . $f['time'] . ' Eastern Time', 'Total' => $f['amount']] as $label => $value) {
+        'Date and time' => agreement_when($f), 'Total' => $f['amount']] as $label => $value) {
         $pdf->text(60, $y, $label, 10.5, true);
         foreach ($pdf->wrap($value, 372, 10.5) as $line) { $pdf->text(180, $y, $line, 10.5); $y += 15; }
         $y += 7;
@@ -593,7 +602,10 @@ function send_signed_agreement(array $b): bool|string
     if (!$a || $a['status'] !== 'signed' || (int) $a['signed_size'] === 0) return 'Not sent: the agreement isn\'t signed.';
     agreement_alert($b, $a);
     $rows = booking_rows_short($b);
-    $ok = send_template('agreement_signed', ['booking' => $b, 'vars' => booking_vars($b), 'rows' => $rows, 'button' => ['View your booking', booking_link($b)],
+    // the coupon is always in this email, also when the owner's own words for it leave it out
+    $words = email_template('agreement_signed')['body'];
+    if (!is_web($b) && coupon_code() !== '' && !str_contains($words, '{coupon}') && !str_contains($words, coupon_code())) $rows['Coupon code'] = coupon_code() . ', ' . coupon_percent() . '% off your next service';
+    $ok = send_template('agreement_signed', ['booking' => $b, 'vars' => ['coupon' => coupon_words()] + booking_vars($b), 'rows' => $rows, 'button' => ['View your booking', booking_link($b)],
         'files' => ['agreement' => (int) $a['id']], 'key' => 'customer:agreement_signed:' . $a['id']]);
     log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Signed agreement emailed to ' : 'Could not email the signed agreement to ') . $b['email'] . '.');
     return $ok;

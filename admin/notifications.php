@@ -39,7 +39,7 @@ if (is_post()) {
             } catch (Throwable $e) {
                 throw new InvalidArgumentException('Not saved. ' . $e->getMessage());
             }
-            save_setting('smtp_pass_enc', smtp_pass_lock($pass));
+            save_setting('smtp_pass_enc', secret_lock($pass));
             save_setting('smtp_pass_saved', json_encode(['at' => now_utc(), 'by' => $who]));
             $pass = '';
             notify_admin_change('admin_account', 'Email password saved', 'The email password was saved', $who,
@@ -66,6 +66,36 @@ if (is_post()) {
                 notify_admin_change('admin_account', 'Alert recipients changed', 'Who gets email alerts changed', $who, ['Before: ' . $old, 'Now: ' . implode(', ', $list)], 'notifications.php?view=email');
             }
             flash('Saved. Alerts go to ' . implode(', ', $list) . '.');
+        } elseif ($action === 'sms_owner') {
+            $list = [];
+            foreach (preg_split('/[,;\n]+/', (string) ($_POST['sms_owner'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) as $p) {
+                if (trim($p) === '') continue;
+                if (($n = sms_number($p)) === '') throw new InvalidArgumentException('Check this number: ' . clean_line($p, 40) . '. Outside the United States, start with + and the country code.');
+                if (!in_array($n, $list, true)) $list[] = $n;
+            }
+            if (count($list) > 3) throw new InvalidArgumentException('Use up to 3 numbers.');
+            $words = fn(array $l) => implode(', ', array_map('sms_number_text', $l)) ?: 'nobody';
+            $old = sms_owner_numbers();
+            save_setting('sms_owner', implode(', ', $list));
+            $now = $list ?: array_filter([sms_number((string) setting('phone', ''))]);
+            if ($old !== $now) notify_admin_change('admin_account', 'Numbers for payment texts changed', 'Who gets texts about payments changed', $who, ['Before: ' . $words($old), 'Now: ' . $words($now)], 'notifications.php?view=email#texts');
+            flash('Saved. Payment texts go to ' . $words($now) . '.');
+        } elseif ($action === 'sms_test') {
+            if (($why = sms_problem()) !== '') throw new InvalidArgumentException($why);
+            $to = sms_owner_numbers();
+            if (!$to) throw new InvalidArgumentException('Add a phone number first.');
+            $said = [];
+            $good = true;
+            foreach ($to as $n) {
+                try {
+                    $id = sms_send($n, setting('business_name', '') . ': test text from your dashboard, sent ' . notify_stamp() . '. Payment texts will arrive here.');
+                    if (!sms_testing()) sleep(4); // the phone networks answer a moment later
+                    [$state, $bad] = sms_result($id);
+                    if ($bad !== '') $good = false;
+                    $said[] = sms_number_text($n) . ': ' . ($bad !== '' ? $bad : ['saved' => 'saved, not sent (this is the test copy)', 'delivered' => 'delivered'][$state] ?? 'on its way');
+                } catch (Throwable $e) { $good = false; $said[] = sms_number_text($n) . ': ' . $e->getMessage(); }
+            }
+            flash(implode(' ', array_map(fn($s) => rtrim($s, '.') . '.', $said)), $good ? 'ok' : 'error');
         } elseif ($action === 'types') {
             $what = [];
             foreach (notify_types() as $type => [$name]) {
@@ -212,6 +242,20 @@ $unread = alerts_unread();
         'hint' => 'Up to 5, separated by commas. Every alert goes to all of them.']) ?>
       <button class="btn" type="submit">Save</button>
     </form>
+  </section>
+  <section class="card" id="texts">
+    <h2>Text messages</h2>
+    <?php $no_sms = sms_problem(); ?>
+    <p><?= $no_sms === '' ? '<span class="badge badge-paid">' . (sms_testing() ? 'Test copy' : 'Connected') . '</span> ' . (sms_testing() ? 'Texts are saved, not sent.' : 'Texts go out from ' . h(str_starts_with((string) cfg('TWILIO_FROM', ''), '+') ? sms_number_text((string) cfg('TWILIO_FROM', '')) : 'your Twilio messaging service') . '.')
+      : '<span class="badge">Not connected</span> ' . h($no_sms) . ' They go through the company\'s own Twilio account: <a class="text-link" href="settings.php#connections">what to add</a>.' ?></p>
+    <p>When a payment arrives, the customer and you each get a text. <a class="text-link" href="automations.php#a-sms_payment">Turn them on or off</a></p>
+    <form method="post">
+      <?= csrf_field() ?><input type="hidden" name="action" value="sms_owner">
+      <?= input('sms_owner', implode(', ', array_map('sms_number_text', sms_owner_numbers())), 'Your phone numbers', ['type' => 'textarea', 'rows' => '2',
+        'hint' => 'Up to 3, separated by commas. Empty means your business phone. It has to be a mobile number that gets texts.']) ?>
+      <button class="btn" type="submit">Save</button>
+    </form>
+    <?php if ($no_sms === ''): ?><form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="sms_test"><button class="btn btn-line" type="submit">Send a test text</button></form><?php endif; ?>
   </section>
   <section class="card">
     <h2>Alerts on your phone</h2>

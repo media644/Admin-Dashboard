@@ -2,8 +2,8 @@
 /* Stripe, through its REST API (https://docs.stripe.com/api), the same calls the
    official libraries make. Cards and bank logins are typed into Stripe's own fields (the
    Payment Element on the booking page, or Stripe's Checkout page), so card and account
-   numbers never touch this server. The bank may ask the customer to confirm a card
-   payment (3D Secure); Stripe's fields handle that too.
+   numbers never touch this server. The customer's bank is asked to confirm every card
+   payment (3D Secure); Stripe's fields show that step too.
 
    The secret key comes from STRIPE_SECRET_KEY (environment or app/config.php). With no
    key, online payment is simply off. STRIPE_PUBLISHABLE_KEY (pk_...) lets the booking
@@ -42,19 +42,38 @@ function stripe_description(array $b): string
    never with small deposits that take days. */
 const STRIPE_ACH_OPTIONS = ['us_bank_account' => ['verification_method' => 'instant']];
 
+/* Asks the customer's bank to check a card payment before it goes through: a code by text
+   or email, or a tap in the bank's app. How it asks is the bank's choice, and a card
+   without 3D Secure is paid without the step. Apple Pay and Google Pay check with a face,
+   a fingerprint or the phone's code instead. Switched on the Settings page. */
+function stripe_card_options(): array
+{
+    return setting_on('card_verify') ? ['card' => ['request_three_d_secure' => 'challenge']] : [];
+}
+
 /* A payment for a new booking (the total or the deposit), paid on the booking page with
    Stripe's fields: a card, Apple Pay or Google Pay, or a US bank account. */
 function stripe_intent_for(array $b): array
 {
     $ach = $b['payment_method'] === 'ach';
     $amount = booking_due_now($b);
+    $options = $ach ? STRIPE_ACH_OPTIONS : stripe_card_options();
     return stripe('POST', 'payment_intents', [
         'amount' => $amount,
         'currency' => 'usd',
         'payment_method_types' => [$ach ? 'us_bank_account' : 'card'],
         'description' => stripe_description($b),
         'metadata' => ['booking_ref' => $b['ref'], 'part' => is_deposit($b) ? 'deposit' : 'full'],
-    ] + ($ach ? ['payment_method_options' => STRIPE_ACH_OPTIONS] : []), 'intent-' . $b['ref'] . '-' . $b['payment_method'] . '-' . $amount);
+    ] + ($options ? ['payment_method_options' => $options] : []), 'intent-' . $b['ref'] . '-' . $b['payment_method'] . '-' . $amount . ($options && !$ach ? '-check' : ''));
+}
+
+/* Why a payment didn't go through, for the history and the emails. Stripe words some
+   reasons for programmers: those are said in plain words here. */
+function stripe_why(array $error): string
+{
+    $why = (string) ($error['message'] ?? '');
+    if (($error['code'] ?? '') === 'payment_intent_authentication_failure') return 'The bank\'s security check wasn\'t finished.';
+    return preg_match('/Payment(Intent|Method)|payment_method|\bAPI\b/', $why) ? 'The payment wasn\'t finished.' : $why;
 }
 
 /* How a Stripe payment was made, in words for the payment history. */
@@ -193,7 +212,7 @@ function booking_lines(array $b): array
     foreach (json_decode((string) $b['items'], true) ?: [] as $item) {
         if ($item['cents'] !== null && $item['cents'] > 0) $lines[] = [$item['label'], (int) $item['cents']];
     }
-    if ((int) $b['travel_fee_cents'] > 0) $lines[] = ['Travel fee, ' . $b['area_name'], (int) $b['travel_fee_cents']];
+    if ((int) $b['travel_fee_cents'] > 0) $lines[] = [travel_label($b), (int) $b['travel_fee_cents']];
     if ((int) ($b['tax_cents'] ?? 0) > 0) $lines[] = ['Sales tax', (int) $b['tax_cents']];
     return $lines;
 }
@@ -220,11 +239,16 @@ function stripe_checkout_for(array $b, int $attempt = 1, ?array $inv = null): ar
         'success_url' => $back . '&paid={CHECKOUT_SESSION_ID}',
         'cancel_url' => $back . '&cancelled=1',
         'expires_at' => time() + ($inv ? 23 * 3600 : 31 * 60),
+        'adaptive_pricing' => ['enabled' => 'false'], // always US dollars, also for a customer abroad
+        'wallet_options' => ['link' => ['display' => 'never']], // Link would bring Klarna: paying later is only our own, for residential
         'line_items' => [],
     ];
-    if (in_array('us_bank_account', $types, true)) $params['payment_method_options'] = STRIPE_ACH_OPTIONS;
+    $options = (in_array('card', $params['payment_method_types'], true) ? stripe_card_options() : []) + (in_array('us_bank_account', $types, true) ? STRIPE_ACH_OPTIONS : []);
+    if ($options) $params['payment_method_options'] = $options;
     $whole = !$inv && !is_deposit($b) && $due === (int) $b['total_cents'];
-    $lines = $whole ? booking_lines($b)
+    // Stripe's page has no lines below zero: with a discount the order is one line at its final price
+    $less = array_values(array_filter(json_decode((string) $b['items'], true) ?: [], fn($i) => (int) ($i['cents'] ?? 0) < 0));
+    $lines = $whole ? ($less ? [[$b['service_name'] . ($b['package_name'] ? ', ' . $b['package_name'] : '') . ' (' . implode(', ', array_column($less, 'label')) . ')', $due]] : booking_lines($b))
         : [[$inv ? 'Invoice ' . $inv['number'] . ' for booking ' . $b['ref'] . ((int) $inv['paid_cents'] > 0 ? ', amount still due' : '')
                  : deposit_percent(is_web($b)) . '% ' . kind_word($b, 'deposit', 'first payment') . ' for booking ' . $b['ref'] . ', ' . $b['service_name'], $due]];
     foreach ($lines as $i => [$label, $cents]) {

@@ -16,6 +16,8 @@ defined('CDI') || exit;
      key        a name for the event; an email with a key that was already sent isn't sent again
      booking_id the booking it's about
      files_ref  how to make the attachments again for a retry, e.g. ['invoice' => 12] (mail_files)
+     secret     words that are in the email but never in the log, like a code. Such an email
+                isn't sent again by itself
      log_id     (internal) the log row of an email being sent again */
 function send_mail(string $to, string $subject, string $text, ?string $html = null, ?string $reply_to = null, array $files = [], array $meta = []): bool
 {
@@ -189,7 +191,7 @@ function smtp_secret_key(): string
     return hash_hmac('sha256', 'cdi smtp password v1', $secret, true);
 }
 
-function smtp_pass_lock(string $pass): string
+function secret_lock(string $pass): string
 {
     $iv = random_bytes(12);
     $tag = '';
@@ -198,7 +200,7 @@ function smtp_pass_lock(string $pass): string
     return 'v1:' . base64_encode($iv . $tag . $box);
 }
 
-function smtp_pass_unlock(string $stored): ?string
+function secret_unlock(string $stored): ?string
 {
     if (!str_starts_with($stored, 'v1:')) return null;
     $raw = base64_decode(substr($stored, 3), true);
@@ -213,7 +215,7 @@ function smtp_pass_source(): string
     if ((string) cfg('SMTP_PASS', '') !== '') return 'env';
     $stored = smtp_pass_stored();
     if ($stored === '') return '';
-    return smtp_pass_unlock($stored) === null ? 'unreadable' : 'saved';
+    return secret_unlock($stored) === null ? 'unreadable' : 'saved';
 }
 
 function smtp_password(): string
@@ -221,7 +223,7 @@ function smtp_password(): string
     $env = (string) cfg('SMTP_PASS', '');
     if ($env !== '') return $env;
     $stored = smtp_pass_stored();
-    return $stored === '' ? '' : (string) smtp_pass_unlock($stored);
+    return $stored === '' ? '' : (string) secret_unlock($stored);
 }
 
 // read fresh each time: a password saved earlier in the same request counts at once
@@ -258,12 +260,12 @@ function mail_log_start(array $list, string $subject, string $text, ?string $htm
             'booking_id' => isset($meta['booking_id']) ? (int) $meta['booking_id'] : null,
             'recipient' => mb_substr(implode(', ', $list), 0, 500),
             'subject' => mb_substr($subject, 0, 300),
-            'body_text' => $text,
-            'body_html' => $html,
+            'body_text' => mail_hide($text, $meta),
+            'body_html' => $html === null ? null : mail_hide($html, $meta),
             'reply_to' => $reply_to && valid_email($reply_to) ? $reply_to : null,
             'files' => empty($meta['files_ref']) ? null : json_encode($meta['files_ref']),
             'status' => 'sending',
-            'attempts' => 1,
+            'attempts' => empty($meta['secret']) ? 1 : 5, // the log's copy has no code, so it's of no use to send again
             'created_at' => now_utc(),
             'updated_at' => now_utc(),
         ]);
@@ -276,6 +278,8 @@ function mail_log_start(array $list, string $subject, string $text, ?string $htm
         return 0;
     }
 }
+
+function mail_hide(string $s, array $meta): string { return empty($meta['secret']) ? $s : str_replace([(string) $meta['secret'], str_replace(' ', '', (string) $meta['secret'])], '(not kept here)', $s); }
 
 function mail_log_retry_start(int $id): void
 {
@@ -308,7 +312,7 @@ function mail_outdated(array $r, DateTimeImmutable $now): string
 {
     $b = $r['booking_id'] ? booking_by_id((int) $r['booking_id']) : null;
     if (in_array($r['type'], ['booking_reminder', 'reminder_24h', 'reminder_1h', 'preshoot'], true)) {
-        if (!$b || !in_array($b['status'], ['pending', 'confirmed'], true) || booking_starts($b) <= $now
+        if (!$b || !in_array($b['status'], ['pending', 'confirmed'], true) || !has_day($b) || booking_starts($b) <= $now
             || ($r['type'] !== 'preshoot' && !str_ends_with((string) $r['dedupe_key'], $b['day'] . 'T' . $b['start_time']))) return 'Not sent again: the ' . ($b ? event_word($b) : 'shoot') . ' started, moved or was cancelled.';
     }
     if (in_array($r['type'], ['invoice_reminder', 'invoice_due', 'invoice_overdue'], true)) {
@@ -325,7 +329,7 @@ function mail_outdated(array $r, DateTimeImmutable $now): string
 function mail_retry(int $id): bool
 {
     $r = row('SELECT * FROM email_log WHERE id = ?', [$id]);
-    if (!$r || !mail_log_retryable($r)) return false;
+    if (!$r || !mail_log_retryable($r) || $r['type'] === 'reset_code') return false;
     $files = mail_files(json_decode((string) $r['files'], true) ?: []);
     return send_mail($r['recipient'], $r['subject'], $r['body_text'], $r['body_html'], $r['reply_to'], $files, ['log_id' => (int) $r['id']]);
 }

@@ -12,11 +12,17 @@ require_once __DIR__ . '/agreements.php';
 require_once __DIR__ . '/stripe.php';
 require_once __DIR__ . '/invoices.php';
 require_once __DIR__ . '/notify.php';
+require_once __DIR__ . '/sms.php';
 require_once __DIR__ . '/checkout.php';
 require_once __DIR__ . '/webhooks.php';
 require_once __DIR__ . '/reminders.php';
 
 const ACTIVE_STATUSES = ['pending', 'confirmed'];
+const PAYLATER_OPEN = 3;      // unpaid Book now, pay later orders one customer can have at a time
+const PAYLATER_OPEN_KNOWN = 10; // once they have paid for an order
+const US_STATES = ['AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE',
+    'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
+    'OTHER']; // what the website from before December 31, 2026 sends for every state but FL and GA
 
 /* ---------- formatting ---------- */
 function nice_date(string $day): string
@@ -30,6 +36,36 @@ function nice_time(string $hm): string
     $d = DateTimeImmutable::createFromFormat('!H:i', $hm, business_tz());
     return $d ? $d->format('g:i A') : $hm;
 }
+
+/* Does a service ask for a date and time when it's ordered? Web development and construction
+   progress don't (the client's change, December 30, 2026): neither is done in one day, so
+   the dates are planned with the customer after the order. Set on each service. */
+function is_timed(array $service): bool { return (int) ($service['timed'] ?? 1) === 1; }
+
+/* Does this order come with a date and time? Services without one get it later, on the
+   order. The website from before December 31, 2026 still asks for one with construction
+   progress: a date that was chosen there is kept. */
+function order_timed(array $service, array $in): bool
+{
+    return is_timed($service) || (!is_web($service) && is_string($in['date'] ?? null) && $in['date'] !== '' && is_string($in['time'] ?? null) && $in['time'] !== '');
+}
+
+/* The same for the service of an order. */
+function asks_day(array $b): bool
+{
+    static $timed = [];
+    $id = (int) ($b['service_id'] ?? 0);
+    return $timed[$id] ??= is_timed(row('SELECT timed FROM services WHERE id = ?', [$id]) ?? []);
+}
+
+/* Does this order have its day and time? One without them gets them on the order. */
+function has_day(array $b): bool { return (string) ($b['day'] ?? '') !== '' && (string) ($b['start_time'] ?? '') !== ''; }
+
+/* What an order without a date says in its place. */
+function plan_words(array $b): string { return kind_word($b, 'We\'ll plan the dates with you.', 'We\'ll plan your first meeting with you.'); }
+
+/* An order as the customer calls it: the shoot or the meeting, once it has a date. */
+function order_word(array $b): string { return has_day($b) ? event_word($b) : kind_word($b, 'booking', 'website project'); }
 
 function minutes(string $hm): int
 {
@@ -71,7 +107,6 @@ function catalog(bool $web = true): array
             'price' => $p['price_cents'] === null ? null : (int) $p['price_cents'],
             'tiers' => tiers_of($p['tiers']),
             'bullets' => lines_of($p['bullets']),
-            'dark' => (bool) $p['dark'],
         ] + ((int) $p['starting_at'] === 1 ? ['starting' => true] : []) + ($p['monthly_cents'] !== null ? ['monthly' => (int) $p['monthly_cents']] : []);
     }
     foreach ($adds as $a) {
@@ -116,7 +151,7 @@ function catalog(bool $web = true): array
     return [
         'services' => array_map(fn($s) => [
             'slug' => $s['slug'], 'name' => $s['name'], 'description' => $s['description'], 'image' => $s['image'],
-        ] + (is_web($s) ? ['kind' => 'web'] : []), $services),
+        ] + (is_web($s) ? ['kind' => 'web'] : []) + (is_timed($s) ? [] : ['timed' => false]), $services),
         'categories' => $categories,
         'areas' => $areas,
         'payments' => pay_options(),
@@ -154,68 +189,178 @@ function hours_list(): array
     return $out;
 }
 
-/* Bookings that take up time on $day, as [start, end] minutes with the travel buffer. */
-function busy_on(string $day, ?int $ignore_id = null): array
+/* When a package can be booked and how long it blocks the calendar, in minutes: the first
+   and last start time, and the block from the start, with the setup and drive time in it
+   (the client's list, December 30, 2026; edited on each package). A package with sizes has
+   one for each size, and without a size the last one counts. Null while a package has none:
+   then the general rules under Hours do. */
+const WHOLE_DAY = 1440; // a block that takes the entire day
+
+function book_rule(?array $package, ?int $size): ?array
 {
-    $buffer = (int) setting('buffer_minutes', '30');
-    $now = now_utc();
+    $all = json_decode((string) ($package['book_rules'] ?? ''), true);
+    if (!is_array($all) || !$all) return null;
+    $r = count($all) === 1 ? $all[0] : ($all[$size ?? count($all) - 1] ?? null);
+    return is_array($r) && count($r) === 3 ? ['from' => minutes($r[0]), 'until' => minutes($r[1]), 'block' => (int) $r[2]] : null;
+}
+
+/* What the calendar has to know about a shoot: its length, its first and last start time
+   and its block. */
+function slot_of(array $service, ?array $package, ?int $size): array
+{
+    return ['minutes' => max(30, (int) ($package['duration_minutes'] ?? 0) ?: (int) $service['duration_minutes']), 'web' => is_web($service)]
+        + (book_rule($package, $size) ?? ['from' => null, 'until' => null, 'block' => null]);
+}
+
+/* The same for an order: with the length and the block it was booked with. */
+function slot_of_booking(array $b): array
+{
+    $p = row('SELECT p.book_rules, c.sizes FROM packages p JOIN categories c ON c.id = p.category_id WHERE p.id = ?', [(int) ($b['package_id'] ?? 0)]);
+    $size = $p ? array_search((string) $b['size_label'], lines_of($p['sizes']), true) : false;
+    $rule = book_rule($p, $size === false ? null : $size) ?? ['from' => null, 'until' => null];
+    return ['minutes' => (int) $b['duration_minutes'], 'web' => is_web($b), 'block' => isset($b['block_minutes']) ? (int) $b['block_minutes'] : null] + $rule;
+}
+
+/* How long a booking keeps the calendar, in minutes from its start. Without a block of its
+   own, a shoot keeps the hours set under Hours, or its length and the travel time when that
+   is more. A website's first meeting, a call, only keeps its own time. */
+function kept_minutes(array $slot): int
+{
+    if ($slot['block'] !== null) return $slot['block'];
+    $own = $slot['minutes'] + max(0, (int) setting('buffer_minutes', '30'));
+    return $slot['web'] ? $own : max($own, (int) setting('block_minutes', '360'));
+}
+
+/* Bookings that take up time from $from to $to, by day, as [start, end]; one that takes the
+   entire day from midnight to midnight. An online payment that was started keeps its time
+   until release_stale_holds() has stopped it, so nobody else can take it in between. */
+function busy_days(string $from, string $to, ?int $ignore_id = null): array
+{
     $list = rows(
-        "SELECT id, start_time, duration_minutes FROM bookings
-          WHERE day = ? AND status IN ('pending', 'confirmed')
-            AND (hold_until IS NULL OR status = 'confirmed' OR hold_until > ?)",
-        [$day, $now]
+        "SELECT id, day, start_time, duration_minutes, block_minutes, kind FROM bookings
+          WHERE day >= ? AND day <= ? AND status IN ('pending', 'confirmed')
+            AND (hold_until IS NULL OR status = 'confirmed' OR hold_until > ?
+                 OR (payment_method IN ('card', 'ach', 'paypal') AND payment_status IN ('unpaid', 'pending', 'failed')))
+          ORDER BY day, start_time",
+        [$from, $to, now_utc()]
     );
     $out = [];
     foreach ($list as $b) {
         if ($ignore_id && (int) $b['id'] === $ignore_id) continue;
         $s = minutes($b['start_time']);
-        $out[] = [$s - $buffer, $s + (int) $b['duration_minutes'] + $buffer];
+        $kept = kept_minutes(['minutes' => (int) $b['duration_minutes'], 'web' => is_web($b), 'block' => $b['block_minutes'] === null ? null : (int) $b['block_minutes']]);
+        $out[$b['day']][] = $kept >= WHOLE_DAY ? [0, WHOLE_DAY] : [$s, $s + $kept];
     }
     return $out;
 }
 
-/* Start times still open on $day for a shoot of $duration minutes. */
-function open_times(string $day, int $duration, ?int $ignore_id = null): array
+/* Would a booking at $t minutes run into one of $busy? One that takes the entire day needs
+   a day without any other. */
+function clashes(int $t, array $slot, array $busy): bool
 {
-    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $day, business_tz());
-    if (!$date || $date->format('Y-m-d') !== $day) return [];
-    if (row('SELECT id FROM blocked_dates WHERE day = ?', [$day])) return [];
-    $h = hours()[(int) $date->format('w')];
-    if (!$h) return [];
+    $kept = kept_minutes($slot);
+    if ($kept >= WHOLE_DAY) return (bool) $busy;
+    foreach ($busy as [$s, $e]) if ($t < $e && $t + $kept > $s) return true;
+    return false;
+}
 
+/* The first and last start time on a weekday (0 is Sunday), or null when it's closed. The
+   last one is the package's own; without it, the shoot ends by closing time. */
+function start_range(int $weekday, array $slot): ?array
+{
+    $h = hours()[$weekday];
+    if (!$h) return null;
+    return [max(minutes($h[0]), $slot['from'] ?? 0), $slot['until'] ?? minutes($h[1]) - $slot['minutes']];
+}
+
+/* The hours of each weekday that matter for this booking, for the bar under the calendar:
+   from its first start time to the end of what the last one keeps. */
+function slot_hours(array $slot): array
+{
+    $out = [];
+    foreach (hours() as $i => $h) {
+        $r = start_range($i, $slot);
+        if (!$r) { $out[$i] = null; continue; }
+        $end = $slot['until'] === null ? minutes($h[1]) : $r[1] + ($slot['block'] >= WHOLE_DAY ? $slot['minutes'] : (int) $slot['block']);
+        $out[$i] = [hm($r[0]), hm(min(WHOLE_DAY, max($end, $r[0] + 60)))];
+    }
+    return $out;
+}
+
+/* Start times on $date, inside the package's own times and around $busy. */
+function day_times(DateTimeImmutable $date, array $slot, array $busy): array
+{
+    $range = start_range((int) $date->format('w'), $slot);
+    if (!$range) return [];
     $now = now_local();
     $earliest = $now->modify('+' . max(0, (int) setting('lead_hours', '48')) . ' hours');
     $latest = $now->setTime(23, 59)->modify('+' . max(1, (int) setting('window_days', '90')) . ' days');
     if ($date > $latest) return [];
 
     $step = max(15, (int) setting('slot_minutes', '30'));
-    $open = minutes($h[0]);
-    $close = minutes($h[1]);
-    $busy = busy_on($day, $ignore_id);
     $times = [];
-    for ($t = $open; $t + $duration <= $close; $t += $step) {
-        $start = $date->setTime(intdiv($t, 60), $t % 60);
-        if ($start < $earliest) continue;
-        foreach ($busy as [$bs, $be]) {
-            if ($t < $be && $t + $duration > $bs) continue 2;
-        }
+    for ($t = $range[0]; $t <= $range[1]; $t += $step) {
+        if ($date->setTime(intdiv($t, 60), $t % 60) < $earliest || clashes($t, $slot, $busy)) continue;
         $times[] = hm($t);
     }
     return $times;
 }
 
-/* Open times for every day of a month ("YYYY-MM"). */
-function open_month(string $month, int $duration): array
+/* Start times still open on $day. */
+function open_times(string $day, array $slot, ?int $ignore_id = null): array
 {
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $day, business_tz());
+    if (!$date || $date->format('Y-m-d') !== $day) return [];
+    if (row('SELECT id FROM blocked_dates WHERE day = ?', [$day])) return [];
+    return day_times($date, $slot, busy_days($day, $day, $ignore_id)[$day] ?? []);
+}
+
+/* A month ("YYYY-MM"): the open times of every day, and what is booked on the days that
+   could be chosen, as [from, to]. Only times, never whose booking it is. */
+function open_month(string $month, array $slot): array
+{
+    $out = ['days' => [], 'busy' => []];
     $first = DateTimeImmutable::createFromFormat('!Y-m-d', $month . '-01', business_tz());
-    if (!$first) return [];
-    $out = [];
-    $days = (int) $first->format('t');
-    for ($i = 0; $i < $days; $i++) {
-        $day = $first->modify("+$i days")->format('Y-m-d');
-        $t = open_times($day, $duration);
-        if ($t) $out[$day] = $t;
+    if (!$first) return $out;
+    $last = $first->format('Y-m-t');
+    $off = array_column(rows('SELECT day FROM blocked_dates WHERE day >= ? AND day <= ?', [$first->format('Y-m-d'), $last]), 'day');
+    $busy = busy_days($first->format('Y-m-d'), $last);
+    $hours = slot_hours($slot);
+    $whole = kept_minutes($slot) >= WHOLE_DAY;
+    for ($date = $first; $date->format('Y-m-d') <= $last; $date = $date->modify('+1 day')) {
+        $day = $date->format('Y-m-d');
+        if (in_array($day, $off, true)) continue;
+        $list = $busy[$day] ?? [];
+        $times = day_times($date, $slot, $list);
+        if ($times) $out['days'][$day] = $times;
+        if (!$list || (!$times && !day_times($date, $slot, []))) continue;
+        [$open, $close] = array_map('minutes', $hours[(int) $date->format('w')]);
+        $close = max($close, start_range((int) $date->format('w'), $slot)[1] + kept_minutes($slot)); // what the last start time would keep
+        $spans = [];
+        foreach ($list as [$s, $e]) {
+            if (!$whole && ($e <= $open || $s >= $close)) continue; // nothing to do with this booking
+            $n = count($spans);
+            if ($n && $s <= $spans[$n - 1][1]) $spans[$n - 1][1] = max($e, $spans[$n - 1][1]);
+            else $spans[] = [$s, $e];
+        }
+        if ($spans) $out['busy'][$day] = array_map(fn($x) => [hm($x[0]), hm(min(WHOLE_DAY, $x[1]))], $spans);
     }
+    return $out;
+}
+
+/* A block in words: "4 hours", "the entire day". */
+function block_words(int $minutes): string
+{
+    if ($minutes >= WHOLE_DAY) return 'the entire day';
+    $h = rtrim(rtrim(number_format($minutes / 60, 2), '0'), '.');
+    return $h . ($h === '1' ? ' hour' : ' hours');
+}
+
+/* A package's rules in words, one line for each size. */
+function rules_words(?string $json): array
+{
+    $out = [];
+    foreach (json_decode((string) $json, true) ?: [] as $r) $out[] = is_array($r) ? nice_time($r[0]) . ' to ' . nice_time($r[1]) . ', blocks ' . block_words((int) $r[2]) : 'general rules';
     return $out;
 }
 
@@ -277,6 +422,7 @@ function price_choices(array $in): array
     $category = null;
     $items = [];
     $unknown = false;
+    $size = null;
     $sizeLabel = null;
 
     if ($hasPackages) {
@@ -284,7 +430,6 @@ function price_choices(array $in): array
         if (!$package || !in_array((int) $package['category_id'], $catIds, true)) throw new InvalidArgumentException('Choose a package.');
         foreach ($cats as $c) if ((int) $c['id'] === (int) $package['category_id']) $category = $c;
         $sizes = lines_of($category['sizes'] ?? '');
-        $size = null;
         if ($sizes) {
             $size = filter_var($in['size'] ?? null, FILTER_VALIDATE_INT);
             if ($size === false || $size === null || !isset($sizes[$size])) throw new InvalidArgumentException('Choose the property size.');
@@ -315,49 +460,66 @@ function price_choices(array $in): array
         $items[] = ['label' => $service['name'], 'cents' => null, 'kind' => 'service'];
     }
 
-    // Travel: a ZIP code listed on an area decides it; otherwise the area the customer chose.
-    // A website has none: the first meeting is a call.
+    // Travel: the order page doesn't ask where the shoot is (the client's decision, December
+    // 29, 2026), so every order has its final price at booking. A ZIP code listed on an area
+    // adds that area's fee; anywhere else the owner can add one on the order. A website has
+    // none: the first meeting is a call.
     $web = is_web($service);
-    $zip = preg_replace('/[^0-9]/', '', (string) ($in['zip'] ?? ''));
+    $zip = substr(preg_replace('/[^0-9]/', '', (string) ($in['zip'] ?? '')), 0, 5); // 32137-1234 is in 32137
     $area = null;
     if ($zip !== '' && !$web) {
         foreach (rows('SELECT * FROM areas WHERE active = 1 ORDER BY sort, id') as $a) {
             if (in_array($zip, preg_split('/[^0-9]+/', (string) $a['zips']), true)) { $area = $a; break; }
         }
     }
-    $areaChoice = (string) ($in['area'] ?? '');
-    if (!$web && !$area && ctype_digit($areaChoice)) $area = row('SELECT * FROM areas WHERE id = ? AND active = 1', [(int) $areaChoice]);
-    if (!$web && !$area && $areaChoice !== 'other') throw new InvalidArgumentException('Choose where the shoot is.');
-    $travel = $web ? 0 : ($area ? ($area['fee_cents'] === null ? null : (int) $area['fee_cents']) : null);
-    if ($travel === null) $unknown = true;
+    $travel = (int) ($area['fee_cents'] ?? 0);
 
     $subtotal = 0;
     foreach ($items as $it) $subtotal += (int) $it['cents'];
-    $duration = (int) ($package['duration_minutes'] ?? 0) ?: (int) $service['duration_minutes'];
+
+    // the thank you coupon, typed with the details
+    $coupon = null;
+    $code = is_string($in['coupon'] ?? null) ? coupon_clean($in['coupon']) : '';
+    if ($code !== '') {
+        $text = fn(string $k) => is_string($in[$k] ?? null) ? $in[$k] : '';
+        $why = coupon_problem($code, $text('email'), $text('phone'));
+        $off = $why === '' && !$unknown ? (int) round($subtotal * coupon_percent() / 100) : 0;
+        if ($off > 0) {
+            $items[] = ['label' => 'Coupon ' . $code . ', ' . coupon_percent() . '% off', 'cents' => -$off, 'kind' => 'coupon'];
+            $subtotal -= $off;
+        }
+        $coupon = ['code' => $code, 'ok' => $why === '', 'error' => $why, 'percent' => $why === '' ? coupon_percent() : null, 'off' => $off];
+    }
 
     return [
+        'coupon' => $coupon,
         'service' => $service,
         'package' => $package,
         'size_label' => $sizeLabel,
         'items' => $items,
-        'area' => $area,
-        'area_name' => $web ? '' : ($area['name'] ?? 'Outside our listed areas'),
+        'area_name' => (string) ($area['name'] ?? ''),
         'subtotal' => $subtotal,
         'travel' => $travel,
-        'total' => $unknown ? null : $subtotal + (int) $travel,
-        'duration' => max(30, $duration),
+        'total' => $unknown ? null : $subtotal + $travel,
+        'slot' => slot_of($service, $package, $size),
     ];
 }
+
+/* The travel fee's line, with the area when the ZIP code named one. */
+function travel_label(array $b): string { return 'Travel fee' . ((string) ($b['area_name'] ?? '') !== '' ? ', ' . $b['area_name'] : ''); }
 
 /* ---------- creating a booking ---------- */
 function create_booking(array $in): array
 {
     $priced = price_choices($in);
+    if ($priced['coupon'] && !$priced['coupon']['ok']) throw new InvalidArgumentException($priced['coupon']['error']);
     $web = is_web($priced['service']);
 
-    $day = (string) ($in['date'] ?? '');
-    $time = (string) ($in['time'] ?? '');
-    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) || !preg_match('/^\d{2}:\d{2}$/', $time)) throw new InvalidArgumentException('Choose a date and time.');
+    // a service without a date and time gets them later, on the order
+    $timed = order_timed($priced['service'], $in);
+    $day = $timed ? (string) ($in['date'] ?? '') : '';
+    $time = $timed ? (string) ($in['time'] ?? '') : '';
+    if ($timed && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) || !preg_match('/^\d{2}:\d{2}$/', $time))) throw new InvalidArgumentException('Choose a date and time.');
 
     $name = clean($in['name'] ?? '', 160);
     $email = strtolower(clean($in['email'] ?? '', 190));
@@ -369,6 +531,7 @@ function create_booking(array $in): array
     if ($name === '') throw new InvalidArgumentException('Enter your name.');
     if (!valid_email($email)) throw new InvalidArgumentException('Enter a valid email address.');
     if (strlen(preg_replace('/\D/', '', $phone)) < 10) throw new InvalidArgumentException('Enter a phone number we can reach you on.');
+    if (!in_array($state, US_STATES, true)) $state = '';
     if ($street === '' || $city === '' || $state === '') throw new InvalidArgumentException($web ? 'Enter your business address.' : 'Enter the shoot address.');
     if (!preg_match('/^\d{5}(-\d{4})?$/', $zip)) throw new InvalidArgumentException('Enter a 5 digit ZIP code.');
     $about = $web ? web_from($in) : null;
@@ -376,19 +539,32 @@ function create_booking(array $in): array
     // says "To be confirmed" in the place of the amount.
     $sig = ($priced['total'] === null || $priced['total'] > 0) && agreement_for_quote($in, $priced, null) ? signature_from($in, true, $web) : null;
 
-    foreach (['website', 'payment'] as $p) { // the boxes before the last button, for every way to pay
-        if (!is_array($in['policies'] ?? null) || ($in['policies'][$p] ?? null) !== true) throw new InvalidArgumentException('Tick that you have read and agree to the website policies and the payment policies first.');
-    }
+    // the box before the last button, for every way to pay. The page from before December 29,
+    // 2026 had two, for the website and the payment policies: until the new one is live, both count.
+    $title = AGREEMENTS[$web ? 'web' : 'shoot']['name'];
+    $ticked = fn(string $k) => is_array($in['policies'] ?? null) && ($in['policies'][$k] ?? null) === true;
+    if (!$ticked('agreement') && !($ticked('website') && $ticked('payment'))) throw new InvalidArgumentException('Tick that you have viewed, signed and agree with the terms in the ' . $title . ' first.');
 
     $pay = pay_options();
+    // The website from before December 31, 2026 offers "We contact you to pay" while nothing
+    // can be paid online: those orders keep coming in. The new one never sends it.
+    $pay['invoice'] = !($pay['card'] || $pay['ach'] || $pay['paypal']);
     $method = (string) ($in['payment'] ?? '');
+    $contact = $method === 'contact'; // booked without paying: the owner contacts them about it
+    if ($contact && !contact_for($priced['service']['slug'])) throw new InvalidArgumentException('Pay Later – We Will Contact You is only for construction progress and web development. Choose another way to pay.');
     $later = $method === 'paylater';
     if ($later && !paylater_for($priced['service']['slug'])) throw new InvalidArgumentException('Book now, pay later is only for residential real estate. Choose another way to pay.');
     if ($later && clean($in['company'] ?? '', 160) === '') throw new InvalidArgumentException('Enter the name of your brokerage.');
-    if ($priced['total'] === null || $priced['total'] <= 0) $method = $later ? 'paylater' : 'invoice'; // the price is confirmed first, then invoiced
+    if ($later) { // it takes a time in the calendar without a payment, so nobody can fill the calendar with it
+        $mine = fn(string $what, array $args = []) => (int) row("SELECT COUNT(*) AS n FROM bookings WHERE (email = ? OR phone = ?) AND $what", array_merge([$email, $phone], $args))['n'];
+        $open = $mine("payment_method = 'paylater' AND status IN ('pending', 'confirmed') AND payment_status <> 'paid'");
+        if ($open >= PAYLATER_OPEN && $open >= ($mine("payment_status = 'paid'") ? PAYLATER_OPEN_KNOWN : PAYLATER_OPEN) || rate_limited('paylater', 10, 86400)) {
+            throw new InvalidArgumentException('You already have unpaid orders with Book now, pay later. Choose another way to pay, or call us at ' . setting('phone', '') . '.');
+        }
+    }
+    if (!$contact && ($priced['total'] === null || $priced['total'] <= 0)) $method = $later ? 'paylater' : 'invoice'; // the price is confirmed first, then invoiced
     elseif (!isset(PAY_WAYS[$method]) || !$pay[$method]) throw new InvalidArgumentException('Choose how you would like to pay.');
-    // a website's first payment can also be taken by the business itself, while nothing can be paid online
-    $plan = ($in['plan'] ?? '') === 'deposit' && !in_array($method, $web ? ['paylater'] : ['invoice', 'paylater'], true) && $priced['total'] !== null && deposit_percent($web) > 0 ? 'deposit' : 'full';
+    $plan = ($in['plan'] ?? '') === 'deposit' && !in_array($method, ['invoice', 'paylater', 'contact'], true) && $priced['total'] !== null && deposit_percent($web) > 0 ? 'deposit' : 'full';
     $net30 = $method === 'invoice' && ($in['terms'] ?? '') === 'net30' && $pay['net30'];
     $ein = clean($in['ein'] ?? '', 20);
     if ($ein !== '' && !preg_match('/^\d{2}-?\d{7}$/', $ein)) throw new InvalidArgumentException('Enter the EIN as 9 digits, like 12-3456789, or leave it empty.');
@@ -424,7 +600,8 @@ function create_booking(array $in): array
         'items' => json_encode($priced['items'], JSON_UNESCAPED_UNICODE),
         'day' => $day,
         'start_time' => $time,
-        'duration_minutes' => $priced['duration'],
+        'duration_minutes' => $priced['slot']['minutes'],
+        'block_minutes' => $priced['slot']['block'],
         'name' => $name,
         'email' => $email,
         'phone' => $phone,
@@ -452,17 +629,17 @@ function create_booking(array $in): array
         'terms_status' => $net30 ? 'requested' : null,
         'terms' => $later ? 'paylater' : 'standard',
         'request_id' => preg_match('/^[A-Za-z0-9-]{16,64}$/', (string) ($in['request_id'] ?? '')) ? (string) $in['request_id'] : null,
-        'payment_status' => 'unpaid',
-        // pay later confirms the booking right away;
+        'payment_status' => $contact ? 'discuss' : 'unpaid',
+        // both ways to pay later confirm the booking right away;
         // everything else waits for money, a price or the owner
-        'status' => $total !== null && $later ? 'confirmed' : 'pending',
+        'status' => $contact || ($total !== null && $later) ? 'confirmed' : 'pending',
         'hold_until' => in_array($method, HELD_WAYS, true) ? gmdate('Y-m-d H:i:s', time() + HOLD_SECONDS) : null,
         'created_at' => $now,
         'updated_at' => $now,
     ];
 
-    $id = with_booking_lock(function () use ($data, $day, $time, $priced, $sig) {
-        if (!in_array($time, open_times($day, $priced['duration']), true)) {
+    $id = with_booking_lock(function () use ($data, $timed, $day, $time, $priced, $sig) {
+        if ($timed && !in_array($time, open_times($day, $priced['slot']), true)) {
             throw new InvalidArgumentException('That time was just taken or is no longer open. Please choose another time.');
         }
         for ($i = 0; $i < 5; $i++) {
@@ -481,8 +658,10 @@ function create_booking(array $in): array
     });
 
     $b = booking_by_id($id);
-    log_event($id, 'created', 'Ordered online, ' . ($b['total_cents'] === null ? 'price to confirm' . ($wish ? ', would like to pay by ' . WISH_WAYS[$wish] : '') : (pay_to_arrange($b) ? 'contact them to take the payment' : 'paying by ' . lcfirst(pay_way_label($method))) . ($plan === 'deposit' ? ', ' . deposit_percent($web) . '% ' . ($web ? 'first payment' : 'deposit') : '') . ($net30 ? ', asked for Net 30' : '')) . '.');
-    log_event($id, 'policies', $name . ' ticked "I have read and agree to the website policies" and "I have read and agree to the payment policies".');
+    log_event($id, 'created', 'Ordered online, ' . ($b['total_cents'] === null ? 'price to confirm' . ($wish ? ', would like to pay by ' . WISH_WAYS[$wish] : '') : 'paying by ' . lcfirst(pay_way_label($method)) . ($plan === 'deposit' ? ', ' . deposit_percent($web) . '% ' . ($web ? 'first payment' : 'deposit') : '') . ($net30 ? ', asked for Net 30' : '')) . '.');
+    log_event($id, 'policies', $name . ' ticked ' . ($ticked('agreement') ? '"I have viewed, signed and agree with the terms in the ' . $title . '".'
+        : '"I have read and agree to the website policies" and "I have read and agree to the payment policies".'));
+    if ($priced['coupon'] && $priced['coupon']['off'] > 0) log_event($id, 'coupon', 'Used the coupon ' . $priced['coupon']['code'] . ': ' . money($priced['coupon']['off']) . ' off.');
     if ($tax && $tax['cents'] === null) log_event($id, 'attention', 'Sales tax couldn\'t be worked out for this order, so none was added.');
     $b = contact_for_booking($b);
     crm_sync($id);
@@ -516,9 +695,11 @@ function after_booking(array $b, bool $in_page = false, bool $scan = false): arr
 {
     $id = (int) $b['id'];
     if ($scan && $b['payment_method'] === 'card') {
-        update('bookings', $id, ['payment_status' => 'pending', 'updated_at' => now_utc()]);
+        // the code opens Stripe's own page for this order; time and page run out together
+        $session = stripe_checkout_for($b);
+        update('bookings', $id, ['stripe_session_id' => $session['id'], 'payment_status' => 'pending', 'hold_until' => gmdate('Y-m-d H:i:s', time() + SCAN_SECONDS), 'updated_at' => now_utc()]);
         log_event($id, 'checkout', 'Customer asked for a QR code, to pay ' . money(booking_due_now($b), true) . ' on a phone.');
-        return ['redirect' => null, 'link' => scan_link($b)];
+        return ['redirect' => null, 'link' => $session['url']];
     }
     if (in_array($b['payment_method'], ['card', 'ach'], true)) {
         if ($in_page) {
@@ -540,7 +721,8 @@ function after_booking(array $b, bool $in_page = false, bool $scan = false): arr
         return ['redirect' => null];
     }
     $inv = null;
-    if ($b['total_cents'] !== null && (int) $b['total_cents'] > 0 && $b['terms_status'] !== 'requested') {
+    // no invoice while the payment still has to be discussed
+    if ($b['total_cents'] !== null && (int) $b['total_cents'] > 0 && $b['terms_status'] !== 'requested' && !to_discuss($b)) {
         try {
             $inv = create_invoice($b);
             $b = booking_by_id($id);
@@ -557,13 +739,15 @@ function after_booking(array $b, bool $in_page = false, bool $scan = false): arr
 function resume_booking(array $b, bool $scan = false): array
 {
     $pay = (string) $b['stripe_session_id'];
-    if ($scan && $b['status'] === 'pending' && $b['payment_method'] === 'card') return ['redirect' => null, 'link' => scan_link($b)];
     if ($b['status'] === 'pending' && in_array($b['payment_method'], ['card', 'ach'], true)) {
         if (str_starts_with($pay, 'pi_')) {
             $pi = stripe('GET', 'payment_intents/' . rawurlencode($pay));
             return ['redirect' => null, 'client_secret' => $pi['client_secret'], 'amount' => (int) $pi['amount']];
         }
-        if (str_starts_with($pay, 'cs_')) return ['redirect' => stripe('GET', 'checkout/sessions/' . rawurlencode($pay))['url'] ?? null];
+        if (str_starts_with($pay, 'cs_')) {
+            $url = stripe('GET', 'checkout/sessions/' . rawurlencode($pay))['url'] ?? null;
+            return $scan ? ['redirect' => null, 'link' => $url] : ['redirect' => $url];
+        }
     }
     if ($b['status'] === 'pending' && $b['payment_method'] === 'paypal' && $b['paypal_order_id']) {
         [$order, $url] = paypal_order_for($b, booking_due_now($b));
@@ -643,6 +827,7 @@ function mark_paid(array $b, string $how, string $reference = '', ?int $amount =
         notify_booking_alert('payment_problem', 'paid_cancelled:' . (int) $p['id'], $b, 'Payment for a cancelled booking: ' . money($amount, true) . ', ' . $b['ref'],
             'Money arrived for a cancelled booking', ['Booking ' . h($b['ref']) . ' was already cancelled when ' . h(money($amount, true)) . ' was paid. Contact the customer to rebook or refund.'],
             ['Amount' => money($amount, true) . ', ' . $p['method']]);
+        sms_payment($b, 'payment:' . (int) $p['id'], false);
         crm_sync($id);
         return booking_by_id($id);
     }
@@ -659,6 +844,7 @@ function mark_paid(array $b, string $how, string $reference = '', ?int $amount =
         if ($email) auto_now('payment_receipt', $receipt, $refs, fn() => send_receipt_email($b, $inv, $p));
         notify_payment($b, $inv, $p, $by);
     }
+    sms_payment($b, $receipt, $email, $by === '' || $by === 'the website'); // the texts, after the page is answered
     crm_sync($id);
     return booking_by_id($id);
 }
@@ -715,14 +901,14 @@ function release_stale_holds(): void
             error_log('Stale hold check failed for ' . $b['ref'] . ': ' . $e->getMessage());
             continue;
         }
-        expire_booking($b, 'The payment wasn\'t finished in time, so the booking was cancelled and the time released.');
+        expire_booking($b, 'The payment wasn\'t finished in time, so the booking was cancelled' . (has_day($b) ? ' and the time released.' : '.'));
     }
     $late = rows("SELECT * FROM bookings WHERE payment_status = 'awaiting_transfer' AND status <> 'cancelled' AND pay_by IS NOT NULL AND pay_by < ? ORDER BY id LIMIT 5", [now_local()->format('Y-m-d')]);
     foreach ($late as $b) {
         update('bookings', (int) $b['id'], ['payment_status' => 'expired', 'updated_at' => now_utc()]);
         log_event((int) $b['id'], 'attention', 'The bank transfer didn\'t arrive by ' . short_day($b['pay_by']) . '.');
         notify_booking_alert('payment_problem', 'transfer_late:' . (int) $b['id'] . ':' . $b['pay_by'], $b, 'Transfer not received: ' . $b['ref'] . ', ' . $b['name'], 'A bank transfer hasn\'t arrived',
-            ['The transfer for booking ' . h($b['ref']) . ' was expected by ' . h(short_day($b['pay_by'])) . '. The time is still held: contact the customer, or cancel the booking to free it. If the money comes later, it\'s recorded as usual.']);
+            ['The transfer for booking ' . h($b['ref']) . ' was expected by ' . h(short_day($b['pay_by'])) . '. ' . (has_day($b) ? 'The time is still held: contact the customer, or cancel the booking to free it.' : 'The order is still open: contact the customer, or cancel it.') . ' If the money comes later, it\'s recorded as usual.']);
         crm_sync((int) $b['id']);
     }
 }
@@ -748,8 +934,8 @@ function booking_public(array $b): array
 {
     $items = json_decode((string) $b['items'], true) ?: [];
     $web = is_web($b);
-    if ($b['travel_fee_cents'] !== null && (int) $b['travel_fee_cents'] > 0) $items[] = ['label' => 'Travel fee, ' . $b['area_name'], 'cents' => (int) $b['travel_fee_cents']];
-    elseif ($b['travel_fee_cents'] === null) $items[] = ['label' => 'Travel fee, ' . $b['area_name'], 'cents' => null];
+    if ($b['travel_fee_cents'] !== null && (int) $b['travel_fee_cents'] > 0) $items[] = ['label' => travel_label($b), 'cents' => (int) $b['travel_fee_cents']];
+    elseif ($b['travel_fee_cents'] === null) $items[] = ['label' => travel_label($b), 'cents' => null];
     if ((int) ($b['tax_cents'] ?? 0) > 0) $items[] = ['label' => 'Sales tax', 'cents' => (int) $b['tax_cents']];
     $inv = current_invoice($b);
     $live = $b['status'] !== 'cancelled';
@@ -767,7 +953,7 @@ function booking_public(array $b): array
         'payment_status' => $b['payment_status'],
         'payment_label' => pay_state($b),
         'payment_method' => $b['payment_method'],
-        'payment_way' => $b['payment_method'] === 'invoice' && $live && $b['status'] === 'pending' && $pay['invoice'] ? 'We contact you to take the payment' : pay_way_label($b['payment_method']),
+        'payment_way' => pay_way_label($b['payment_method']),
         'pay_wish' => $b['total_cents'] === null && $b['pay_wish'] ? WISH_WAYS[$b['pay_wish']] ?? null : null,
         'plan' => $b['pay_plan'],
         'deposit' => is_deposit($b) ? money((int) $b['deposit_cents'], true) : null,
@@ -782,8 +968,10 @@ function booking_public(array $b): array
         'service' => $b['service_name'],
         'package' => $b['package_name'],
         'size' => $b['size_label'],
-        'date' => nice_date($b['day']),
-        'time' => nice_time($b['start_time']),
+        // without a date yet: what happens instead
+        'date' => has_day($b) ? nice_date($b['day']) : null,
+        'time' => has_day($b) ? nice_time($b['start_time']) : null,
+        'plan' => has_day($b) ? '' : plan_words($b),
         'address' => booking_address($b),
         'name' => $b['name'],
         'email' => $b['email'],
@@ -813,7 +1001,6 @@ function booking_public(array $b): array
         'pay_ways' => $waiting || $can_owe ? array_values(array_filter([
             $pay['card'] || $pay['ach'] ? 'card' : null,
             $pay['paypal'] ? 'paypal' : null,
-            $waiting && $pay['invoice'] && ($web || !is_deposit($b)) ? 'invoice' : null,
         ])) : [],
         'pay_bank' => $pay['ach'],
         'transfer' => $bank ? [
@@ -833,14 +1020,10 @@ function booking_rows(array $b, bool $for_business = false): array
         'Booking' => $b['ref'],
         'Service' => $b['service_name'] . ($b['package_name'] ? "\n" . $b['package_name'] . ($b['size_label'] ? ', ' . $b['size_label'] : '') : ''),
     ] + (is_web($b) ? [
-        'First meeting' => $p['date'] . ' at ' . $p['time'] . ' Eastern Time',
+        'First meeting' => has_day($b) ? $p['date'] . ' at ' . $p['time'] . ' Eastern Time' : $p['plan'],
         'How we meet' => meeting_way($b)[0],
         'Business address' => $p['address'],
-    ] : [
-        'Date' => $p['date'],
-        'Time' => $p['time'] . ' Eastern Time',
-        'Address' => $p['address'],
-    ]);
+    ] : (has_day($b) ? ['Date' => $p['date'], 'Time' => $p['time'] . ' Eastern Time'] : ['Dates' => $p['plan']]) + ['Address' => $p['address']]);
     $lines = [];
     foreach ($p['items'] as $i) $lines[] = $i['label'] . ': ' . $i['amount'];
     $rows['Price'] = implode("\n", $lines);
@@ -860,22 +1043,19 @@ function booking_rows(array $b, bool $for_business = false): array
 /* The rows that say what, when and where, for the shorter emails. */
 function booking_rows_short(array $b, array $more = []): array
 {
-    return array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Time', 'Address', 'First meeting', 'How we meet', ...$more]));
+    return array_intersect_key(booking_rows($b), array_flip(['Booking', 'Service', 'Date', 'Time', 'Dates', 'Address', 'First meeting', 'How we meet', ...$more]));
 }
 
 function payment_label(array $b): string
 {
     $terms = ['requested' => ', Net 30 asked for', 'approved' => ', Net 30'][$b['terms_status'] ?? ''] ?? '';
-    return pay_way_of($b) . $terms . ', ' . strtolower(pay_state($b));
+    return pay_way_label($b['payment_method']) . $terms . ', ' . strtolower(pay_state($b));
 }
 
 function booking_link(array $b): string
 {
     return site_url('order.html?booking=' . $b['ref'] . '&t=' . $b['token']);
 }
-
-/* The address in a QR code: the same page, which then opens the payment by itself. */
-function scan_link(array $b): string { return booking_link($b) . '&pay=1'; }
 
 /* What a deposit means, in one sentence. */
 function deposit_words(array $b, ?array $inv): string
@@ -892,12 +1072,13 @@ function transfer_rows(array $t): array
     return $rows;
 }
 
-/* Which kind of order email this booking gets now: quote, net30, transfer, paid, deposit,
-   processing, later (pay later), invoice (confirmed, paid by invoice) or unpaid (an
+/* Which kind of order email this booking gets now: discuss (Pay Later – We Will Contact
+   You), quote, net30, transfer, paid, deposit, processing, later (pay later), invoice (confirmed, paid by invoice) or unpaid (an
    invoice that confirms the booking once it's paid). */
 function booking_state(array $b): string
 {
     $pay = $b['payment_status'];
+    if (to_discuss($b)) return 'discuss';
     if ($b['total_cents'] === null) return 'quote';
     if (($b['terms_status'] ?? '') === 'requested') return 'net30';
     $by_payment = ['paid' => 'paid', 'deposit_paid' => 'deposit', 'processing' => 'processing', 'awaiting_transfer' => 'transfer'][$pay] ?? '';
@@ -910,13 +1091,16 @@ function booking_state(array $b): string
 function booking_payment_words(array $b, ?array $inv, string $state): string
 {
     $number = $inv ? h($inv['number']) : '';
+    $held = has_day($b) ? ' Your time is held for you.' : '';
     switch ($state) {
+        case 'discuss':
+            return 'You chose to pay later, so there is nothing to pay today. We will contact you shortly to discuss the timeline for your project and the payment details.';
         case 'quote':
             return 'Part of the price needs our confirmation first, so we\'ll review your order and email you the final price with an invoice.'
                 . ($b['payment_method'] === 'paylater' ? ' You\'ll have ' . paylater_days() . ' days to pay it.' : '')
-                . ($b['pay_wish'] ? ' It has a secure link to pay by ' . (WISH_WAYS[$b['pay_wish']] ?? 'card') . '. Nothing is charged before that.' : '') . ($b['payment_method'] === 'paylater' ? '' : ' Payment is due when the invoice arrives.') . ' Your time is held for you.';
+                . ($b['pay_wish'] ? ' It has a secure link to pay by ' . (WISH_WAYS[$b['pay_wish']] ?? 'card') . '. Nothing is charged before that.' : '') . ($b['payment_method'] === 'paylater' ? '' : ' Payment is due when the invoice arrives.') . $held;
         case 'net30':
-            return 'You asked to pay within 30 days (Net 30). We\'ll look at that and email you our answer with your invoice. Your time is held for you.';
+            return 'You asked to pay within 30 days (Net 30). We\'ll look at that and email you our answer with your invoice.' . $held;
         case 'paid':
             return 'Your payment went through' . ($inv ? ', and your paid invoice is attached.' : '.');
         case 'deposit':
@@ -933,7 +1117,7 @@ function booking_payment_words(array $b, ?array $inv, string $state): string
         case 'invoice':
             return (($b['terms'] ?? '') === 'net30' ? 'We approved your request to pay within 30 days (Net 30). ' : '') . ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv, $b) : 'We\'ll email your invoice shortly.') . ' ' . implode(' ', how_to_pay($b));
     }
-    return ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv, $b) : 'We\'ll email your invoice shortly.') . ' Your time is held, and your booking is confirmed when ' . (is_web($b) && is_deposit($b) ? 'the first payment arrives. ' : 'it\'s paid. ') . (pay_options()['invoice'] ? 'We\'ll contact you to take the payment. ' : '') . implode(' ', how_to_pay($b));
+    return ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv, $b) : 'We\'ll email your invoice shortly.') . (has_day($b) ? ' Your time is held, and your booking' : ' Your booking') . ' is confirmed when ' . (is_web($b) && is_deposit($b) ? 'the first payment arrives. ' : 'it\'s paid. ') . implode(' ', how_to_pay($b));
 }
 
 /* The customer's order email: "we received it" while it isn't confirmed, "you're booked"
@@ -990,25 +1174,27 @@ function notify_booking(array $b, ?array $inv = null): int
     $number = $inv ? 'Invoice ' . h($inv['number']) : '';
     $mailed = $sent ? ' was emailed to them' : ' is made, but the email to them didn\'t send';
     $first = is_web($b) && is_deposit($b);
-    $how = ['quote' => 'price to confirm', 'net30' => 'asks for Net 30', 'paid' => 'paid', 'deposit' => $first ? 'first payment made' : 'deposit paid', 'processing' => 'bank payment on its way',
-        'transfer' => 'waiting for a transfer', 'invoice' => $sent ? 'invoice sent' : 'invoice made', 'later' => 'book now, pay later', 'unpaid' => 'contact them to take the payment'][$state];
+    $how = ['discuss' => 'pay later, awaiting payment discussion', 'quote' => 'price to confirm', 'net30' => 'asks for Net 30', 'paid' => 'paid', 'deposit' => $first ? 'first payment made' : 'deposit paid', 'processing' => 'bank payment on its way',
+        'transfer' => 'waiting for a transfer', 'invoice' => $sent ? 'invoice sent' : 'invoice made', 'later' => 'book now, pay later', 'unpaid' => 'waiting for the payment'][$state];
     $say = [
+        'discuss' => 'They chose "Pay Later – We Will Contact You", so nothing was paid. Contact them at ' . h($b['phone']) . ' or ' . h($b['email']) . ' to discuss the project timeline and the payment, then make the invoice on the order.',
         'quote' => 'Part of the price needs confirming: set it on the order, then send the invoice.' . ($b['payment_method'] === 'paylater' ? ' They chose Book now, pay later.' : '')
             . ($b['pay_wish'] ? ' They would like to pay by ' . (WISH_WAYS[$b['pay_wish']] ?? 'card') . '.' : ''),
         'net30' => 'They asked to pay within 30 days. Approve or decline that on the order; the invoice then goes out by itself.',
         'paid' => 'They paid in full (' . h($way) . ').',
         'deposit' => 'They ' . kind_word($b, 'paid the deposit', 'made the first payment') . ' (' . h($way) . '). ' . ($inv ? h(money(invoice_balance($inv), true)) . ' is due before ' . kind_word($b, 'you deliver the media', 'the website goes live') . '.' : ''),
         'processing' => 'They paid from their bank account. It can take up to 4 business days to arrive, so don\'t ' . kind_word($b, 'deliver the media', 'start the work') . ' until it\'s marked paid.',
-        'transfer' => 'They\'ll send a bank or wire transfer. The time is held until it arrives.',
+        'transfer' => 'They\'ll send a bank or wire transfer.' . (has_day($b) ? ' The time is held until it arrives.' : ''),
         'invoice' => 'They pay by invoice.' . ($inv ? ' ' . $number . $mailed . '.' : ''),
         'later' => 'They chose Book now, pay later' . ($inv ? '. ' . $number . $mailed . '. It\'s due by ' . h(short_day($inv['due_on'])) . '.' : '.') . ' The booking is confirmed.',
-        'unpaid' => 'Online payment isn\'t connected yet, so contact them to take the ' . ($first ? 'first payment of ' . h(money((int) $b['deposit_cents'], true)) : 'payment') . ', then record it on the order: that confirms the booking.' . ($inv ? ' ' . $number . $mailed . '.' : ''),
+        'unpaid' => 'The ' . ($first ? 'first payment of ' . h(money((int) $b['deposit_cents'], true)) : 'payment') . ' is due now, and confirms the booking. A check or another payment outside the website is recorded on the order.' . ($inv ? ' ' . $number . $mailed . '.' : ''),
     ][$state];
     $istate = $inv ? invoice_state($inv) : '';
-    $extra = $inv ? ['Invoice' => $inv['number'] . ', ' . ($owed && $istate === 'open' ? (rest_open($inv) ? money(invoice_balance($inv), true) . ' due before launch' : ($first ? money(owed_now($b, $inv), true) . ' due now' : 'due ' . short_day($inv['due_on'])))
+    $extra = $inv ? ['Invoice' => $inv['number'] . ', ' . ($owed && $istate === 'open' ? (rest_open($inv) ? money(invoice_balance($inv), true) . ' due before ' . kind_word($b, 'delivery', 'launch') : ($first ? money(owed_now($b, $inv), true) . ' due now' : 'due ' . short_day($inv['due_on'])))
         : strtolower(invoice_state_label($inv)) . ($owed ? ', was due ' . short_day($inv['due_on']) : ''))] : [];
-    notify_booking_alert('booking_new', 'booking_new:' . $id, $b, 'New order, ' . $how . ': ' . $b['service_name'] . ', ' . short_day($b['day']) . ' (' . $b['ref'] . ')', 'New order from ' . $b['name'],
-        [h($b['name']) . ' booked ' . h($b['service_name']) . (is_web($b) ? ', with the first meeting on ' : ' for ') . h(nice_date($b['day'])) . ' at ' . h(nice_time($b['start_time'])) . '. ' . $say], $extra);
+    notify_booking_alert('booking_new', 'booking_new:' . $id, $b, 'New order, ' . $how . ': ' . $b['service_name'] . (has_day($b) ? ', ' . short_day($b['day']) : '') . ' (' . $b['ref'] . ')', 'New order from ' . $b['name'],
+        [h($b['name']) . ' booked ' . h($b['service_name']) . (has_day($b) ? (is_web($b) ? ', with the first meeting on ' : ' for ') . h(nice_date($b['day'])) . ' at ' . h(nice_time($b['start_time'])) . '. '
+            : '. ' . kind_word($b, 'There is no date yet: plan the dates', 'The first meeting has no date yet: plan it') . ' with them, then add it on the order. ') . $say], $extra);
     crm_sync($id);
     return $mail;
 }
@@ -1026,7 +1212,7 @@ function send_payment_failed_email(array $b, string $why = ''): bool|string
     $bank = in_array($b['payment_method'], ['ach', 'transfer'], true) && $b['status'] === 'confirmed';
     $held = $b['status'] === 'pending' && $b['hold_until'] ? (new DateTimeImmutable($b['hold_until'], new DateTimeZone('UTC')))->setTimezone(business_tz()) : null;
     $words = 'Please pay again with the button below, ' . ($bank ? 'from the same account, another account or a card.' : 'with the same card, another card or another way to pay.')
-        . ($held && $held > now_local() ? ' We\'re holding your time until ' . $held->format('g:i A') . ' Eastern Time.' : '');
+        . ($held && $held > now_local() && has_day($b) ? ' We\'re holding your time until ' . $held->format('g:i A') . ' Eastern Time.' : '');
     $due = money(booking_due_now($b), true);
     // Stripe's reason is written for the customer when it speaks to them ("Your card was declined.")
     $rows = ['Amount due' => $due] + ($why !== '' && !preg_match('/customer/i', $why) ? ['Reason' => $why] : []) + booking_rows($b);
@@ -1058,7 +1244,7 @@ function send_receipt_email(array $b, ?array $inv, array $p): bool
 /* Emails the customer about a change made in the admin. */
 function send_status_email(array $b, string $kind, string $note = ''): bool
 {
-    $names = ['confirmed' => 'status_confirmed', 'rescheduled' => 'status_rescheduled', 'cancelled' => 'status_cancelled', 'completed' => 'completed'];
+    $names = ['confirmed' => 'status_confirmed', 'rescheduled' => 'status_rescheduled', 'scheduled' => 'status_scheduled', 'cancelled' => 'status_cancelled', 'completed' => 'completed'];
     if (!isset($names[$kind])) return false;
     // one email for each change, however often the button is pressed
     $event = 'status:' . (int) $b['id'] . ':' . $kind . ':' . $b['day'] . 'T' . $b['start_time'] . ':' . gmdate('YmdHi');

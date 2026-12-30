@@ -35,7 +35,8 @@ It runs in two ways:
 Booking runs on the site itself. The website no longer links to the Aryeo customer portal.
 
 - **Booking steps** (`order.html`): service, package (with property size and add ons where they apply), date and time, details and shoot address, agreement, payment. The customer reads and signs the Media Services Agreement before paying, see "Agreements".
-- **Open times** come from the hours in the admin (Monday to Saturday, 9:00 AM to 5:00 PM to start with), each package's shoot length, the gap between shoots, the notice needed (48 hours, as in the agreement) and how far ahead people can book (90 days). Days off can be blocked. Two people can never book overlapping times. Times are Eastern Time.
+- **Open times:** each package has its own first and last start time and its own calendar block (setup and drive time included), some for each property size. A block can be the entire day, which needs a day without any other booking. The open days (Monday to Saturday to start with), the notice needed (48 hours, as in the agreement) and how far ahead people can book (90 days) count for all of them. A package without its own rules uses the general ones under Hours: the opening hours and 6 hours kept free. Days off can be blocked. Two people can never book overlapping times. Times are Eastern Time.
+- **Without a date:** web development and construction progress are ordered without a date and time (a tick on the service). They show under "No date yet" until the date is added on the order.
 - **Prices are worked out on the server** from the database, never taken from the browser.
 - **Travel fees:** each area in the admin has ZIP codes and a fee. A ZIP that matches an area selects it; otherwise the customer chooses one. An area with no fee set, or "somewhere else", books as a request: the time is held, the total shows "To be confirmed", and the company sets the price in the admin and sends the invoice.
 - **Full payment:** every service is paid in full when ordering. Payment is due at booking, also on an invoice; the only way to pay later is Book now, pay later. A deposit is switched off since December 28, 2026 and can be switched on again in Settings. Customers can't choose an invoice or Net 30 any more (December 29, 2026).
@@ -79,6 +80,34 @@ The Media Services Agreement is signed on the website, in the order form's Agree
 - **Reminders** go out 24 hours and 1 hour before a shoot, in Eastern Time, once each. A booking that is moved gets new ones, and a cancelled one gets none.
 - **What runs them:** `api/cron.php`, called every 5 minutes. On Vercel's Hobby plan its own cron only runs once a day, so `.github/workflows/reminders.yml` calls it from GitHub Actions instead. Normal visits to the site also run it when it's due. GitHub can run a few minutes late, and pauses schedules after 60 days with no activity in the repo (it emails first; one click turns them back on).
 
+## Payments, step by step
+
+- **Card:** Stripe asks the customer's bank to confirm every card payment (3D Secure, a code or the bank's app) when `card_verify` is on in Settings. The bank decides whether it shows a window; cards that don't support it go through as usual.
+- **Pay on your phone:** the QR code opens Stripe's own payment page, which is made with the order and holds its time for 30 minutes.
+- **After a payment** the customer and the business each get an email and a text (`app/sms.php`, sent through the company's Twilio account). Each one goes out once, is kept in Automations, Activity, and can be tried again there.
+- **Book now, pay later** takes a time without a payment, so one customer can have 3 unpaid orders at a time (10 once they have paid for an order): `PAYLATER_OPEN` in `app/booking.php`.
+- **Pay Later – We Will Contact You** is only for construction progress and web development (`CONTACT_SERVICES` in `app/checkout.php`), which have no date to choose either. The order is booked without a payment or an invoice, the business gets the new order email, and it waits as "Awaiting payment discussion" in Orders (Waiting for you) and Payments. After the call, make the invoice on the order (a website can ask for the first payment only) or record a payment.
+- **Coupon:** the email with the signed Media Services Agreement has the code CDI10 for 10% off the next service (`{coupon}` in the template Signed agreement). Code and percent are in Settings, Payments; an empty code turns it off. Customers type it with their details on the order page. It works for anyone with an earlier confirmed order under the same email or phone, on any service, and takes its percent off the package and add ons. The discount is a line of its own on the order, in the emails and on the invoice; the agreement and the payment have the final amount.
+
+## Security
+
+- **Payments:** card and bank details go straight to Stripe, never through this system. A payment only counts when Stripe says so (signed webhook, or asked from the server), never because the browser says it.
+- **Dashboard:** passwords are stored hashed. Each login can turn on two step login (a code from the phone, `app/twostep.php`) in Settings. Logins end after 4 hours idle or 24 hours, and a changed password ends every other one. Guessing is limited per visitor and per login.
+- **Forgot password** (`admin/forgot.php`, `app/reset.php`): a code of 8 digits by email (10 minutes, 5 tries, one use, only in the same browser), then a second proof (the authenticator app when two step login is on, or else a text to the business phone when texts are connected), then a new password that isn't easy to guess. It never says whether an address has a login, ends every open login, and tells both the owner of the login and the business. When no email can arrive, a phrase in `ADMIN_RESET_KEY` (hosting environment) works once instead: remove it afterwards.
+- **Secrets** live in the hosting environment. The ones the dashboard keeps (email password, Stripe's signing secret, two step login) are locked with `secret_lock()`. They can't be read again if the database's address changes: set `APP_KEY` to a long random phrase before that, and enter them again.
+- **Headers:** the website's are in its `vercel.json` (its `tools/stamp.py` keeps the fingerprints right), the dashboard's in `app/admin.php`, the API's in `app/api.php`.
+- **What is served:** only `/admin` and `/api` (`Caddyfile`).
+
+## Going live
+
+The dashboard has a **Go live** page (Settings, Go live) that checks everything below by itself and connects Stripe's updates with one press. In order:
+
+1. Vercel, this project, Environment Variables: the live `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY`, `MAIL_TRANSPORT=smtp`, and the `TWILIO_*` names when there is a Twilio account. Deploy again.
+2. Dashboard, Go live: press Connect next to Stripe's updates.
+3. Point the domain to the website's Vercel project, then set `SITE_URL` to it here and deploy again.
+4. Dashboard, Settings, Connections: register the domain for Apple Pay.
+5. Turn on two step login, send a test email and a test text, and place one real order with a small price, then refund it in Stripe.
+
 ## The admin dashboard (`/admin/`)
 
 The menu is on the left on a computer and slides out on a phone.
@@ -97,7 +126,7 @@ The menu is on the left on a computer and slides out on a phone.
 - **Notifications:** who gets alerts, which ones, the email password, and the log of every email.
 - **Settings:** business details, payment methods, Book now, pay later, who signs agreements and their signature, the deposit percent, sales tax, invoice number prefix, how customers can pay an invoice (shown on invoices), the address printed on invoices, connection checks (Stripe, Apple Pay, PayPal, email, with a test email button), passwords and admin logins.
 
-The admin uses its own login (passwords are stored hashed), signs out after 4 hours idle, limits login attempts and protects every form against forged requests.
+The admin uses its own login (passwords are stored hashed), signs out after 4 hours idle, limits login attempts and protects every form against forged requests. See Security above.
 
 ## Hosting and setup
 
@@ -119,9 +148,10 @@ The booking system needs **PHP 8.1 or newer with MySQL** and HTTPS. Ordinary hos
    - `APP_URL`: this project's address, for example `https://complete-drone-imagery-admin.vercel.app`
    - `SITE_URL`: the website's address, for example `https://complete-drone-imagery.vercel.app`
    - `ALLOWED_ORIGINS`: other website addresses allowed to book, for example the real domain and preview links (`https://completedroneimagery.com, https://complete-drone-imagery-*-media644s-projects.vercel.app`)
-   - `ADMIN_SETUP_KEY` (optional): a long phrase for creating the first admin login. Without it, the one-time code whose SHA-256 is `ADMIN_SETUP_HASH` in the `Dockerfile` works instead (the code itself is never in the repo)
+   - `ADMIN_SETUP_KEY`: a long phrase for creating the first admin login. Remove it once that login works
    - `MAIL_TRANSPORT`: `smtp` with the `SMTP_*` settings once the email app password is ready (until then `log`, and emails aren't sent)
-   - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET` when Stripe is ready (webhook address: this project's `/api/stripe-webhook.php`)
+   - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET` when Stripe is ready (the last one only when the webhook is added by hand: the Go live page does it with one press)
+   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM` (the number, or a messaging service that starts with MG) for texts about payments. US networks only deliver them from a number that is registered for business texts (A2P 10DLC)
    - `PAYPAL_CLIENT_ID`, `PAYPAL_SECRET`, `PAYPAL_WEBHOOK_ID` and `PAYPAL_MODE` (`sandbox` for tests, `live` once approved) when PayPal is ready (webhook address: this project's `/api/paypal-webhook.php`)
 4. **First admin login:** open `/admin/` on this project's address, enter the setup key or code and create the login. Setup closes for good once an admin exists.
 5. **Website:** the `cdi-api` tag on every page of the website holds this project's address.

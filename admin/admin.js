@@ -106,6 +106,11 @@
     });
   });
 
+  // Two step login: the code to scan is drawn here, so the key never leaves this page
+  document.querySelectorAll("[data-qr]").forEach(function (box) {
+    if (window.cdiQr) box.innerHTML = window.cdiQr(box.getAttribute("data-qr"));
+  });
+
   // Documents: a file that is too big is caught here, before it's sent
   document.querySelectorAll("input[type=file][data-max]").forEach(function (f) {
     f.addEventListener("change", function () {

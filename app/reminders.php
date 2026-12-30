@@ -12,8 +12,10 @@ defined('CDI') || exit;
 
 const REMINDERS = [24 => '24 hours', 1 => '1 hour'];
 
+/* An order without a date hasn't started: far away, until it gets one. */
 function booking_starts(array $b): DateTimeImmutable
 {
+    if (!has_day($b)) return new DateTimeImmutable('2099-12-31 09:00:00', business_tz());
     return new DateTimeImmutable($b['day'] . ' ' . $b['start_time'] . ':00', business_tz());
 }
 

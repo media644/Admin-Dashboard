@@ -51,6 +51,10 @@ const AUTOMATIONS = [
         'what' => 'Emails the customer a receipt with their invoice. When the payment confirms the booking, both come in one email.', 'template' => 'payment_confirmation'],
     'alert_payment_online' => ['group' => 'payments', 'name' => 'Tell you about a payment', 'trigger' => 'A payment arrives',
         'what' => 'Emails you the amount and how it was paid.', 'switch' => 'notify_on_payment_online'],
+    'sms_payment' => ['group' => 'payments', 'name' => 'Text the customer about a payment', 'trigger' => 'A payment arrives, or a bank payment starts',
+        'what' => 'Texts the customer\'s phone the amount, the order number and what is left to pay.'],
+    'sms_payment_owner' => ['group' => 'payments', 'name' => 'Text you about a payment', 'trigger' => 'A payment arrives, or a bank payment starts',
+        'what' => 'Texts your phone who paid, how much, and for which order.'],
     'payment_failed' => ['group' => 'payments', 'name' => 'Payment failed', 'trigger' => 'A bank payment fails, or a declined card isn\'t replaced within 10 minutes',
         'what' => 'Emails the customer why, with a secure link to pay again.', 'template' => 'payment_failed'],
     'alert_payment_problem' => ['group' => 'payments', 'name' => 'Tell you about a payment problem', 'trigger' => 'A payment fails, is refunded or disputed',
@@ -73,7 +77,7 @@ const AUTOMATIONS = [
     'agreement_sign' => ['group' => 'documents', 'name' => 'Add your signature', 'trigger' => 'The customer signs on the website',
         'what' => 'Adds your name, title and signature from Settings with the same date, and saves the finished PDF with the order.'],
     'agreement_signed' => ['group' => 'documents', 'name' => 'Signed agreement', 'trigger' => 'The booking is confirmed and the agreement is signed by both',
-        'what' => 'Emails the customer the signed copy.', 'template' => 'agreement_signed'],
+        'what' => 'Emails the customer the signed copy. With the Media Services Agreement, the same email has their 10% coupon code.', 'template' => 'agreement_signed'],
     'alert_agreement' => ['group' => 'documents', 'name' => 'Tell you about an agreement', 'trigger' => 'A confirmed booking has its signed agreement, or a customer signs one from their link',
         'what' => 'Emails you, with the signed copy.', 'switch' => 'notify_on_agreement'],
     'preshoot' => ['group' => 'documents', 'name' => 'Pre shoot instructions', 'trigger' => 'A booking is confirmed, or some days before the shoot',
@@ -84,7 +88,7 @@ const RUN_STATUSES = ['successful' => 'Successful', 'pending' => 'Pending', 'fai
 const RUN_LEASE = 600; // a run that was started and never finished is picked up again after this many seconds
 
 const ORDER_STAGES = [
-    'new' => 'New order', 'awaiting_payment' => 'Awaiting payment', 'deposit_paid' => 'Deposit paid', 'processing' => 'Payment processing', 'paid' => 'Paid',
+    'new' => 'New order', 'discuss' => 'Awaiting payment discussion', 'awaiting_payment' => 'Awaiting payment', 'deposit_paid' => 'Deposit paid', 'processing' => 'Payment processing', 'paid' => 'Paid',
     'in_progress' => 'In progress', 'awaiting_delivery' => 'Awaiting delivery', 'completed' => 'Completed', 'cancelled' => 'Cancelled',
 ];
 const INQUIRY_STATUSES = ['new' => 'New', 'contacted' => 'Contacted', 'in_progress' => 'In progress', 'converted' => 'Converted', 'closed' => 'Closed'];
@@ -274,6 +278,8 @@ function run_handler(string $key): ?callable
         'reminder_1' => $booking(fn($b, $r) => send_customer_reminder($b, $r, 1)),
         'preshoot' => $booking(fn($b) => send_preshoot($b)),
         'payment_failed' => $booking(fn($b, $r) => send_payment_failed_email($b, (string) $r['detail'])),
+        'sms_payment' => $booking(fn($b, $r) => sms_payment_run($b, $r, false)),
+        'sms_payment_owner' => $booking(fn($b, $r) => sms_payment_run($b, $r, true)),
         'payment_receipt' => $booking(function ($b, $r) {
             $p = row('SELECT * FROM payments WHERE id = ?', [(int) substr($r['event_key'], strlen('payment:'))]);
             return $p ? send_receipt_email($b, current_invoice($b), $p) : 'That payment was deleted.';
@@ -330,7 +336,7 @@ function plan_booking(array $b): void
     $want = [];
     if ($b['status'] === 'confirmed') {
         $start = booking_starts($b)->getTimestamp();
-        if ($start > time()) {
+        if (has_day($b) && $start > time()) {
             foreach ([24, 1] as $h) $want[] = ['reminder_' . $h, $b['id'] . ':' . $b['day'] . 'T' . $b['start_time'], gmdate('Y-m-d H:i:s', $start - $h * 3600), null];
             if (since_crm($b['created_at']) && documents_for('preshoot', $b)) {
                 $days = max(0, (int) setting('preshoot_days', '0'));
@@ -415,9 +421,12 @@ function order_stage(array $b): string
     if ($b['status'] === 'completed') return 'completed';
     if ($b['status'] === 'confirmed') {
         $start = booking_starts($b)->getTimestamp();
-        if (time() >= $start && is_web($b)) return 'in_progress'; // from the first meeting until it's live
+        // work of many days: under way once it's paid for, or from its first date, until it's delivered or live
+        if (!has_day($b) && in_array($b['payment_status'], ['paid', 'deposit_paid'], true)) return 'in_progress';
+        if (time() >= $start && (is_web($b) || !asks_day($b))) return 'in_progress';
         if (time() >= $start) return time() < $start + 60 * (int) $b['duration_minutes'] ? 'in_progress' : 'awaiting_delivery';
     }
+    if (to_discuss($b)) return 'discuss';
     if ($b['total_cents'] === null || ($b['terms_status'] ?? '') === 'requested') return 'new';
     return ['paid' => 'paid', 'processing' => 'processing', 'deposit_paid' => 'deposit_paid', 'disputed' => 'processing'][$b['payment_status']] ?? 'awaiting_payment';
 }
@@ -425,7 +434,7 @@ function order_stage(array $b): string
 /* Shoots that started or ended since the last look. */
 function stages_refresh(): void
 {
-    foreach (rows("SELECT * FROM bookings WHERE status = 'confirmed' AND day <= ? AND stage <> 'awaiting_delivery'", [now_local()->format('Y-m-d')]) as $b) {
+    foreach (rows("SELECT * FROM bookings WHERE status = 'confirmed' AND day <> '' AND day <= ? AND stage <> 'awaiting_delivery'", [now_local()->format('Y-m-d')]) as $b) {
         $stage = order_stage($b);
         if ($stage !== $b['stage']) q('UPDATE bookings SET stage = ? WHERE id = ?', [$stage, (int) $b['id']]);
     }
@@ -511,10 +520,11 @@ function send_inquiry_reply(int $id): bool|string
     // several messages in a row get one answer
     $recent = row("SELECT id FROM email_log WHERE type = 'inquiry_confirmation' AND recipient = ? AND status IN ('sent', 'saved') AND created_at >= ?", [$m['email'], gmdate('Y-m-d H:i:s', time() - 3600)]);
     if ($recent) return 'They already got this answer within the last hour.';
+    $safe = fn(string $name) => preg_match("/^[\\p{L}\\p{M}' .-]{1,40}$/u", $name) && !preg_match('/\\w\\.\\w/', $name) ? $name : 'there';
     return send_template('inquiry_confirmation', [
         'to' => $m['email'],
-        'vars' => ['first_name' => first_name($m['name']), 'name' => $m['name'], 'service' => $m['service'] ?: 'our services'],
-        'rows' => array_filter(['Service' => $m['service'], 'Your message' => $m['message']]),
+        // never what they typed: anyone can type someone else's address, and this comes from the business
+        'vars' => ['first_name' => $safe(first_name($m['name'])), 'name' => $safe($m['name']), 'service' => row('SELECT id FROM services WHERE name = ?', [$m['service']]) ? $m['service'] : 'our services'],
         'key' => 'customer:inquiry:' . $id,
     ]);
 }
@@ -524,7 +534,7 @@ function send_customer_reminder(array $b, array $r, int $hours): bool|string
 {
     if ($b['status'] !== 'confirmed') return 'Not sent: the booking is ' . $b['status'] . '.';
     $slot = $b['day'] . 'T' . $b['start_time'];
-    if (!str_ends_with($r['event_key'], ':' . $slot)) return 'Not sent: the ' . event_word($b) . ' was moved.';
+    if (!has_day($b) || !str_ends_with($r['event_key'], ':' . $slot)) return 'Not sent: the ' . event_word($b) . ' was moved.';
     $left = booking_starts($b)->getTimestamp() - time();
     if ($left <= 0) return 'Not sent: the ' . event_word($b) . ' had already started.';
     if ($hours === 24 && $left < 2 * 3600) return 'Not sent: the ' . event_word($b) . ' was less than 2 hours away.';
@@ -539,6 +549,7 @@ function send_customer_reminder(array $b, array $r, int $hours): bool|string
 function send_preshoot(array $b): bool|string
 {
     if ($b['status'] !== 'confirmed') return 'Not sent: the booking is ' . $b['status'] . '.';
+    if (!has_day($b)) return 'Not sent: the shoot has no date yet.';
     if (booking_starts($b)->getTimestamp() <= time()) return 'Not sent: the shoot had already started.';
     $docs = documents_for('preshoot', $b);
     if (!$docs) return 'No pre shoot document is set for ' . $b['service_name'] . '.';

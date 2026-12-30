@@ -5,8 +5,8 @@
    sheet once (see SCHEMA_VERSION in db.php). */
 defined('CDI') || exit;
 
-/* The price sheet (December 2026), with aerials taken out of every package: they are an
-   add on, asked for and paid separately. Money is in cents. */
+/* The price sheet (December 2026). Drone coverage is part of the packages and never an add
+   on (the client's change, December 30, 2026). Money is in cents. */
 function catalog_data(): array
 {
     return json_decode(<<<'JSON'
@@ -15,7 +15,7 @@ function catalog_data(): array
   {
    "slug": "residential",
    "name": "Residential real estate",
-   "description": "Photos, twilight shots, virtual tours and floor plans that help listings stand out.",
+   "description": "Photos, drone photos, twilight shots, virtual tours and floor plans that help listings stand out.",
    "image": "assets/photos/2026/11/CDI02313_twilight_f06bf0a8",
    "duration": 120,
    "sort": 1
@@ -23,7 +23,7 @@ function catalog_data(): array
   {
    "slug": "commercial",
    "name": "Commercial real estate",
-   "description": "Exteriors and interiors for offices, retail, restaurants and multiunit sites.",
+   "description": "Exteriors, interiors and drone photos for offices, retail, restaurants and multiunit sites.",
    "image": "assets/photos/2026/11/Drone-2",
    "duration": 120,
    "sort": 2
@@ -104,12 +104,12 @@ function catalog_data(): array
      ],
      "bullets": [
       "Unlimited HDR Photos",
+      "Drone Photos Included",
       "Zillow Virtual Tour",
       "Floor Plan",
       "1 Virtual Twilight Photo"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 1
     },
     {
@@ -124,6 +124,7 @@ function catalog_data(): array
      ],
      "bullets": [
       "Unlimited HDR Photos",
+      "Drone Photos and Video Included",
       "Zillow Virtual Tour",
       "Floor Plan",
       "2 Virtual Twilight Photos",
@@ -131,7 +132,6 @@ function catalog_data(): array
       "1 AI Generated Video Using Best HDR Photos"
      ],
      "duration": null,
-     "dark": 1,
      "sort": 2
     }
    ],
@@ -189,13 +189,6 @@ function catalog_data(): array
       60000
      ],
      "sort": 7
-    },
-    {
-     "name": "Aerial Photos and Video",
-     "note": "Asked for separately, priced for your project",
-     "price": null,
-     "tiers": null,
-     "sort": 8
     }
    ],
    "note_title": "Over 7,500 SQ FT",
@@ -217,10 +210,10 @@ function catalog_data(): array
      "tiers": null,
      "bullets": [
       "1 game, up to 3 hours",
-      "Highlight video up to 2 minutes"
+      "Highlight video up to 2 minutes",
+      "Drone video included, if airspace allows"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 1
     },
     {
@@ -231,10 +224,10 @@ function catalog_data(): array
      "bullets": [
       "1 game, up to 3 hours",
       "Highlight video up to 2 minutes",
-      "Up to 10 edited photos"
+      "Up to 10 edited photos",
+      "Drone photos and video included, if airspace allows"
      ],
      "duration": null,
-     "dark": 1,
      "sort": 2
     },
     {
@@ -244,10 +237,10 @@ function catalog_data(): array
      "tiers": null,
      "bullets": [
       "1 game, up to 3 hours",
-      "Highlight video up to 2 minutes"
+      "Highlight video up to 2 minutes",
+      "Drone video included, if airspace allows"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 3
     },
     {
@@ -258,22 +251,14 @@ function catalog_data(): array
      "bullets": [
       "1 game, up to 3 hours",
       "Highlight video up to 2 minutes",
-      "Up to 40 edited photos"
+      "Up to 40 edited photos",
+      "Drone photos and video included, if airspace allows"
      ],
      "duration": null,
-     "dark": 1,
      "sort": 4
     }
    ],
-   "addons": [
-    {
-     "name": "Aerial Photos and Video",
-     "note": "Asked for separately, priced for your project",
-     "price": null,
-     "tiers": null,
-     "sort": 1
-    }
-   ],
+   "addons": [],
    "note_title": "Custom packages",
    "note_text": "Custom media and retainer packages available."
   },
@@ -295,7 +280,6 @@ function catalog_data(): array
       "3 edited photos"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 1
     },
     {
@@ -308,7 +292,6 @@ function catalog_data(): array
       "20 edited photos"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 2
     },
     {
@@ -321,7 +304,6 @@ function catalog_data(): array
       "40 edited photos"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 3
     },
     {
@@ -334,7 +316,6 @@ function catalog_data(): array
       "80 edited photos"
      ],
      "duration": null,
-     "dark": 1,
      "sort": 4
     }
    ],
@@ -346,7 +327,7 @@ function catalog_data(): array
    "slug": "commercial",
    "service": "commercial",
    "title": "Commercial Real Estate",
-   "intro": "Interior and exterior ground photos for listings, leasing and marketing, delivered in an online gallery. Video available on request.",
+   "intro": "Interior and exterior ground photos plus exterior drone photos for listings, leasing and marketing, delivered in an online gallery. Video available on request.",
    "sizes": [],
    "cols": 2,
    "sort": 4,
@@ -358,10 +339,10 @@ function catalog_data(): array
      "tiers": null,
      "bullets": [
       "Up to 3,000 SQ FT",
-      "50 photos"
+      "50 photos",
+      "Exterior drone photos included"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 1
     },
     {
@@ -371,10 +352,10 @@ function catalog_data(): array
      "tiers": null,
      "bullets": [
       "3,001 to 5,000 SQ FT",
-      "60 photos"
+      "60 photos",
+      "Exterior drone photos included"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 2
     },
     {
@@ -384,10 +365,10 @@ function catalog_data(): array
      "tiers": null,
      "bullets": [
       "5,001 to 7,500 SQ FT",
-      "75 photos"
+      "75 photos",
+      "Exterior drone photos included"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 3
     },
     {
@@ -397,22 +378,14 @@ function catalog_data(): array
      "tiers": null,
      "bullets": [
       "7,501 to 10,000 SQ FT",
-      "100 photos"
+      "100 photos",
+      "Exterior drone photos included"
      ],
      "duration": null,
-     "dark": 1,
      "sort": 4
     }
    ],
-   "addons": [
-    {
-     "name": "Exterior Drone Photos",
-     "note": null,
-     "price": 20000,
-     "tiers": null,
-     "sort": 1
-    }
-   ],
+   "addons": [],
    "note_title": "Above 10,000 SQ FT",
    "note_text": "Contact for custom quote."
   },
@@ -433,10 +406,10 @@ function catalog_data(): array
      "bullets": [
       "Up to 4 hours",
       "Up to 25 edited photos",
-      "3 edited videos, up to 1 minute each"
+      "3 edited videos, up to 1 minute each",
+      "Drone photos and video included, if airspace allows"
      ],
      "duration": 240,
-     "dark": 0,
      "sort": 1
     },
     {
@@ -447,23 +420,15 @@ function catalog_data(): array
      "bullets": [
       "4 to 8 hours",
       "Up to 40 edited photos",
-      "6 edited videos, up to 1 minute each"
+      "6 edited videos, up to 1 minute each",
+      "Drone photos and video included, if airspace allows"
      ],
      "duration": 480,
-     "dark": 1,
      "sort": 2
     }
    ],
-   "addons": [
-    {
-     "name": "Aerial Photos and Video",
-     "note": "Asked for separately, priced for your project",
-     "price": null,
-     "tiers": null,
-     "sort": 1
-    }
-   ],
-   "note_title": null,
+   "addons": [],
+   "note_title": "Need a custom quote?",
    "note_text": null
   },
   {
@@ -481,12 +446,11 @@ function catalog_data(): array
      "price": 400000,
      "tiers": null,
      "bullets": [
-      "Photos of every visit",
-      "No video",
-      "12 site visits"
+      "Photos captured from multiple angles during each visit",
+      "12 site visits",
+      "Drone photos included"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 1
     },
     {
@@ -495,25 +459,16 @@ function catalog_data(): array
      "price": 600000,
      "tiers": null,
      "bullets": [
-      "Photos of every visit",
-      "Video",
-      "12 site visits"
+      "Photos and videos captured from multiple angles during each visit",
+      "12 site visits",
+      "Drone photos and video included"
      ],
      "duration": null,
-     "dark": 1,
      "sort": 2
     }
    ],
-   "addons": [
-    {
-     "name": "Aerial Photos and Video",
-     "note": "Asked for separately, priced for your project",
-     "price": null,
-     "tiers": null,
-     "sort": 1
-    }
-   ],
-   "note_title": null,
+   "addons": [],
+   "note_title": "Need a custom quote?",
    "note_text": null
   },
   {
@@ -531,10 +486,10 @@ function catalog_data(): array
      "price": 55000,
      "tiers": null,
      "bullets": [
-      "Up to 100 edited photos"
+      "Up to 100 edited photos",
+      "Drone photos included, if airspace allows"
      ],
      "duration": 120,
-     "dark": 0,
      "sort": 1
     },
     {
@@ -543,10 +498,10 @@ function catalog_data(): array
      "price": 90000,
      "tiers": null,
      "bullets": [
-      "Up to 150 edited photos"
+      "Up to 150 edited photos",
+      "Drone photos included, if airspace allows"
      ],
      "duration": 240,
-     "dark": 0,
      "sort": 2
     },
     {
@@ -555,68 +510,64 @@ function catalog_data(): array
      "price": 160000,
      "tiers": null,
      "bullets": [
-      "Up to 300 edited photos"
+      "Up to 300 edited photos",
+      "Drone photos included, if airspace allows"
      ],
      "duration": 480,
-     "dark": 1,
      "sort": 3
     }
    ],
-   "addons": [
-    {
-     "name": "Aerial Photos and Video",
-     "note": "Asked for separately, priced for your project",
-     "price": null,
-     "tiers": null,
-     "sort": 1
-    }
-   ],
+   "addons": [],
    "note_title": null,
    "note_text": null
   },
   {
    "slug": "event-videography",
    "service": "events",
-   "title": "Event Videography",
+   "title": "Event Video",
    "intro": "Video only.\nAll packages include up to a 3 minute final edited video set to music.",
    "sizes": [],
-   "cols": 2,
+   "cols": 3,
    "sort": 8,
    "packages": [
     {
-     "title": "Up to 4 hours",
-     "full_name": "Event Videography, up to 4 hours",
-     "price": 120000,
+     "title": "Up to 2 hours",
+     "full_name": "Event Video, up to 2 hours",
+     "price": 80000,
      "tiers": null,
      "bullets": [
-      "Up to a 3 minute final edited video"
+      "Up to a 3 minute final edited video",
+      "Drone video included, if airspace allows"
      ],
-     "duration": 240,
-     "dark": 0,
+     "duration": 120,
      "sort": 1
     },
     {
+     "title": "Up to 4 hours",
+     "full_name": "Event Video, up to 4 hours",
+     "price": 120000,
+     "tiers": null,
+     "bullets": [
+      "Up to a 3 minute final edited video",
+      "Drone video included, if airspace allows"
+     ],
+     "duration": 240,
+     "sort": 2
+    },
+    {
      "title": "4 to 8 hours",
-     "full_name": "Event Videography, 4 to 8 hours",
+     "full_name": "Event Video, 4 to 8 hours",
      "price": 200000,
      "tiers": null,
      "bullets": [
-      "Up to a 3 minute final edited video"
+      "Up to a 3 minute final edited video",
+      "Drone video included, if airspace allows"
      ],
      "duration": 480,
-     "dark": 1,
-     "sort": 2
+     "sort": 3
     }
    ],
-   "addons": [
-    {
-     "name": "Aerial Photos and Video",
-     "note": "Asked for separately, priced for your project",
-     "price": null,
-     "tiers": null,
-     "sort": 1
-    }
-   ],
+   "addons": [],
    "note_title": null,
    "note_text": null
   },
@@ -636,10 +587,10 @@ function catalog_data(): array
      "tiers": null,
      "bullets": [
       "Up to 75 edited photos",
-      "3 minute edited video"
+      "3 minute edited video",
+      "Drone photos and video included, if airspace allows"
      ],
      "duration": 240,
-     "dark": 0,
      "sort": 1
     },
     {
@@ -649,22 +600,14 @@ function catalog_data(): array
      "tiers": null,
      "bullets": [
       "Up to 150 edited photos",
-      "3 minute edited video"
+      "3 minute edited video",
+      "Drone photos and video included, if airspace allows"
      ],
      "duration": 480,
-     "dark": 1,
      "sort": 2
     }
    ],
-   "addons": [
-    {
-     "name": "Aerial Photos and Video",
-     "note": "Asked for separately, priced for your project",
-     "price": null,
-     "tiers": null,
-     "sort": 1
-    }
-   ],
+   "addons": [],
    "note_title": null,
    "note_text": null
   },
@@ -687,7 +630,6 @@ function catalog_data(): array
       "Edited, high resolution photos"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 1
     },
     {
@@ -700,7 +642,6 @@ function catalog_data(): array
       "Edited, high resolution photos"
      ],
      "duration": null,
-     "dark": 0,
      "sort": 2
     },
     {
@@ -713,7 +654,6 @@ function catalog_data(): array
       "Edited, high resolution photos"
      ],
      "duration": null,
-     "dark": 1,
      "sort": 3
     }
    ],
@@ -754,7 +694,7 @@ function seed(PDO $pdo): void
             $ins('packages', [
                 'category_id' => $cid, 'title' => $p['title'], 'full_name' => $p['full_name'], 'price_cents' => $p['price'],
                 'tiers' => $p['tiers'] ? implode(',', $p['tiers']) : null, 'bullets' => implode("\n", $p['bullets']),
-                'duration_minutes' => $p['duration'], 'dark' => $p['dark'], 'sort' => $p['sort'], 'active' => 1,
+                'duration_minutes' => $p['duration'], 'sort' => $p['sort'], 'active' => 1,
             ]);
         }
         foreach ($c['addons'] as $a) {
@@ -782,10 +722,11 @@ function seed(PDO $pdo): void
         'timezone' => 'America/New_York',
         'hours' => json_encode($hours),
         'slot_minutes' => '30',
+        'block_minutes' => '360',
         'buffer_minutes' => '30',
         'lead_hours' => '48',
         'window_days' => '90',
-        'area_text' => 'Serving Northeast Florida. South Georgia, Palm Coast and locations farther out include a travel fee.',
+        'area_text' => 'We serve Northeast Florida and can serve other areas for a travel fee.',
         'allow_card' => '1',
         'allow_invoice' => '0',
     ] + PAY_DEFAULTS + [
@@ -885,15 +826,15 @@ function web_start(PDO $pdo): void
             1 + (int) $run('SELECT MAX(sort) FROM categories')->fetchColumn()]);
         $cid = (int) $run("SELECT id FROM categories WHERE slug = 'web-development'")->fetchColumn();
         foreach ([
-            ['Stand Out', 300000, 10000, 0, ['5 to 10 pages: home, about, services, contact and more', 'Custom responsive design, mobile friendly', 'Contact form and basic SEO setup',
+            ['Stand Out', 300000, 10000, ['5 to 10 pages: home, about, services, contact and more', 'Custom responsive design, mobile friendly', 'Contact form and basic SEO setup',
                 'Simple CMS for editing text and images', 'Timeline: 3 to 6 weeks']],
-            ['Blow Them Away', 800000, 25000, 1, ['11 to 20 pages with custom layouts', 'Blog or resource section, full CMS', 'Integrations: CRM, email marketing, payments, booking',
+            ['Blow Them Away', 800000, 25000, ['11 to 20 pages with custom layouts', 'Blog or resource section, full CMS', 'Integrations: CRM, email marketing, payments, booking',
                 'Animations, advanced SEO and analytics setup', 'Performance and accessibility optimization', 'Timeline: 2 to 4 months']],
-            ['Out of This World', 1500000, 50000, 0, ['Custom web app features: user accounts, dashboards, portals', 'Ecommerce with custom checkout or inventory logic', 'Complex API integrations and a custom backend',
+            ['Out of This World', 1500000, 50000, ['Custom web app features: user accounts, dashboards, portals', 'Ecommerce with custom checkout or inventory logic', 'Complex API integrations and a custom backend',
                 'Advanced animations, 3D and interactive elements', 'Multi language, security hardening and load testing', 'Ongoing support and maintenance plan', 'Timeline: 4 to 6 months or more']],
-        ] as $i => [$title, $price, $monthly, $dark, $bullets]) {
-            $run('INSERT INTO packages (category_id, title, full_name, price_cents, bullets, dark, sort, active, starting_at, monthly_cents) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)',
-                [$cid, $title, $title . ' website', $price, implode("\n", $bullets), $dark, $i + 1, $monthly]);
+        ] as $i => [$title, $price, $monthly, $bullets]) {
+            $run('INSERT INTO packages (category_id, title, full_name, price_cents, bullets, sort, active, starting_at, monthly_cents) VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?)',
+                [$cid, $title, $title . ' website', $price, implode("\n", $bullets), $i + 1, $monthly]);
         }
     }
     foreach ([
@@ -954,6 +895,123 @@ function catalog_drop_aerials(PDO $pdo): void
     }
 }
 
+/* Version 12, the client's changes of December 29, 2026: no aerial add on for events,
+   construction and business (drone photos are part of the event photography packages),
+   clearer lines in the construction packages, a custom quote box under construction and
+   business, no bank transfers (Pay by bank stays), and the new line about travel. The add
+   ons are hidden, not deleted, so past bookings keep their links; edited lines, boxes and
+   notes stay. */
+function catalog_december_29(PDO $pdo): void
+{
+    $all = function (string $sql, array $args = []) use ($pdo): PDOStatement { $st = $pdo->prepare($sql); $st->execute($args); return $st; };
+    $all("UPDATE addons SET active = 0 WHERE name = 'Aerial Photos and Video' AND category_id IN
+        (SELECT id FROM categories WHERE slug IN ('construction', 'business', 'event-photography', 'event-videography', 'event-photo-video'))");
+    $all("UPDATE categories SET note_title = 'Need a custom quote?' WHERE slug IN ('construction', 'business') AND COALESCE(note_title, '') = ''");
+    $all("UPDATE settings SET v = '0' WHERE k = 'allow_transfer'");
+    $all("UPDATE settings SET v = ? WHERE k = 'area_text' AND v = ?", ['We serve Northeast Florida and can serve other areas for a travel fee.', 'Serving Northeast Florida. South Georgia, Palm Coast and locations farther out include a travel fee.']);
+    foreach ($all("SELECT p.id, p.bullets FROM packages p JOIN categories c ON c.id = p.category_id WHERE c.slug = 'construction'")->fetchAll(PDO::FETCH_ASSOC) as $p) {
+        $new = strtr("\n" . $p['bullets'] . "\n", [
+            "\nPhotos of every visit\nNo video\n" => "\nPhotos captured from multiple angles during each visit\n",
+            "\nPhotos of every visit\nVideo\n" => "\nPhotos and videos captured from multiple angles during each visit\n",
+        ]);
+        if (trim($new) !== trim((string) $p['bullets'])) $all('UPDATE packages SET bullets = ? WHERE id = ?', [trim($new), (int) $p['id']]);
+    }
+}
+
+/* Web development and construction progress aren't one day services, so they're ordered
+   without a date and time (the client's change, December 30, 2026). */
+function services_without_dates(PDO $pdo): void
+{
+    $pdo->exec("UPDATE services SET timed = 0 WHERE slug IN ('web-development', 'construction')");
+}
+
+/* The client's booking rules, December 30, 2026: when each package can start and how long
+   it blocks the calendar in hours, setup and drive time included. 24 is the entire day.
+   Packages with sizes have one for each size, in the order of the sizes. */
+function booking_rules(): array
+{
+    $sports = [[9, 19, 5]];
+    return [
+        'real-estate' => [
+            'Essentials Package' => [[9, 15, 4], [9, 14, 5], [9, 13, 6], [9, 12, 24]],
+            'Premium Package' => [[9, 15, 5], [9, 14, 6], [9, 13, 24], [9, 12, 24]],
+        ],
+        'commercial' => ['Small Space' => [[9, 14, 4]], 'Medium Space' => [[9, 13, 5]], 'Medium Large Space' => [[9, 12, 6]], 'Large Space' => [[9, 12, 24]]],
+        'event-photography' => ['Up to 2 hours' => [[9, 22, 4]], '2 to 4 hours' => [[9, 22, 6]], '4 to 8 hours' => [[9, 18, 24]]],
+        // "Up to 2 hours" ($800) and the two Event Photo & Video packages have none yet: the
+        // client hasn't said how long they block the calendar, so the general rules count
+        'event-videography' => ['Up to 4 hours' => [[9, 20, 6]], '4 to 8 hours' => [[9, 18, 24]]],
+        'business' => ['Half Day Visit' => [[9, 18, 6]], 'Full Day Visit' => [[9, 14, 24]]],
+        'food' => ['10 Menu Items' => [[9, 18, 4]], '20 Menu Items' => [[9, 18, 5]], '40 Menu Items' => [[9, 16, 24]]],
+        'headshots' => ['Individual Session' => [[9, 15, 3]], 'Small Group Session' => [[9, 14, 4]], 'Medium Group Session' => [[9, 13, 5]], 'Large Group Session' => [[9, 12, 24]]],
+        'sports' => ['Individual Athlete Highlight Reel' => $sports, 'Individual Athlete Highlight Media Package' => $sports, 'Team Highlight Reel' => $sports, 'Team Highlight Media Package' => $sports],
+    ];
+}
+
+/* Puts them on the packages, and the right block on orders that are still to come. */
+function booking_rules_start(PDO $pdo): void
+{
+    $all = function (string $sql, array $args = []) use ($pdo): PDOStatement { $st = $pdo->prepare($sql); $st->execute($args); return $st; };
+    foreach (booking_rules() as $slug => $packages) {
+        $cat = $all('SELECT id, sizes FROM categories WHERE slug = ?', [$slug])->fetch(PDO::FETCH_ASSOC);
+        if (!$cat) continue;
+        $sizes = array_values(array_filter(array_map('trim', explode("\n", (string) $cat['sizes'])), fn($l) => $l !== ''));
+        foreach ($packages as $title => $rules) {
+            if (count($rules) > 1 && count($rules) !== count($sizes)) continue; // the sizes were changed: the owner sets them
+            $rules = array_map(fn($r) => [sprintf('%02d:00', $r[0]), sprintf('%02d:00', $r[1]), 60 * $r[2]], $rules);
+            foreach ($all('SELECT id FROM packages WHERE category_id = ? AND title = ?', [(int) $cat['id'], $title])->fetchAll(PDO::FETCH_COLUMN) as $id) {
+                $all('UPDATE packages SET book_rules = ? WHERE id = ?', [json_encode($rules), (int) $id]);
+                foreach ($rules as $i => $r) {
+                    $all("UPDATE bookings SET block_minutes = ? WHERE package_id = ? AND status IN ('pending', 'confirmed')" . (count($rules) > 1 ? ' AND size_label = ?' : ''),
+                        count($rules) > 1 ? [$r[2], (int) $id, $sizes[$i]] : [$r[2], (int) $id]);
+                }
+            }
+        }
+    }
+}
+
+/* The second part of version 12, the client's changes of December 30, 2026: drone coverage
+   is part of the packages instead of an add on, at the same prices; a video package for
+   events up to 2 hours; and services without a date. Packages whose lines were edited keep
+   them and get the drone line at the end, unless it's there already. The add ons are
+   hidden, not deleted, so past bookings keep their links. */
+function catalog_december_30(PDO $pdo): void
+{
+    $all = function (string $sql, array $args = []) use ($pdo): PDOStatement { $st = $pdo->prepare($sql); $st->execute($args); return $st; };
+    services_without_dates($pdo);
+    $all("UPDATE addons SET active = 0 WHERE name IN ('Aerial Photos and Video', 'Exterior Drone Photos')");
+
+    // the new name first, so the packages below are found by the price sheet's words
+    $all("UPDATE categories SET title = 'Event Video' WHERE slug = 'event-videography' AND title = 'Event Videography'");
+    foreach (['up to 4 hours', '4 to 8 hours'] as $long) $all('UPDATE packages SET full_name = ? WHERE full_name = ?', ['Event Video, ' . $long, 'Event Videography, ' . $long]);
+    $all('UPDATE categories SET intro = ? WHERE slug = ? AND intro = ?', ['Interior and exterior ground photos plus exterior drone photos for listings, leasing and marketing, delivered in an online gallery. Video available on request.',
+        'commercial', 'Interior and exterior ground photos for listings, leasing and marketing, delivered in an online gallery. Video available on request.']);
+    foreach (['commercial' => ['Exteriors and interiors for offices, retail, restaurants and multiunit sites.', 'Exteriors, interiors and drone photos for offices, retail, restaurants and multiunit sites.'],
+        'residential' => ['Photos, twilight shots, virtual tours and floor plans that help listings stand out.', 'Photos, drone photos, twilight shots, virtual tours and floor plans that help listings stand out.'],
+    ] as $slug => [$old, $new]) $all('UPDATE services SET description = ? WHERE slug = ? AND description = ?', [$new, $slug, $old]);
+
+    foreach (catalog_data()['categories'] as $c) {
+        $cid = $all('SELECT id FROM categories WHERE slug = ?', [$c['slug']])->fetchColumn();
+        if ($cid === false) continue;
+        foreach ($c['packages'] as $p) {
+            $drone = array_values(preg_grep('/drone/i', $p['bullets']))[0] ?? null;
+            if ($drone === null) continue;
+            $have = $all('SELECT id, bullets FROM packages WHERE category_id = ? AND title = ? ORDER BY active DESC, id LIMIT 1', [(int) $cid, $p['title']])->fetch(PDO::FETCH_ASSOC);
+            if (!$have) {
+                if ($c['slug'] !== 'event-videography' || $p['title'] !== 'Up to 2 hours') continue; // the owner took it away
+                $all('UPDATE packages SET sort = sort + 1 WHERE category_id = ?', [(int) $cid]);
+                $all('UPDATE categories SET cols = 3 WHERE id = ?', [(int) $cid]);
+                $all('INSERT INTO packages (category_id, title, full_name, price_cents, bullets, duration_minutes, sort, active) VALUES (?, ?, ?, ?, ?, ?, 1, 1)',
+                    [(int) $cid, $p['title'], $p['full_name'], $p['price'], implode("\n", $p['bullets']), $p['duration']]);
+                continue;
+            }
+            if (preg_match('/drone|aerial/i', (string) $have['bullets'])) continue;
+            $lines = array_values(array_filter(array_map('trim', explode("\n", (string) $have['bullets'])), fn($l) => $l !== ''));
+            $all('UPDATE packages SET bullets = ? WHERE id = ?', [implode("\n", $lines === array_values(array_diff($p['bullets'], [$drone])) ? $p['bullets'] : [...$lines, $drone]), (int) $have['id']]);
+        }
+    }
+}
+
 /* Brings the prices already in a database up to the price sheet above. Categories are
    matched by slug, packages by title and add ons by name within their category. New
    ones are added; ones no longer on the sheet are hidden, not deleted, so past bookings
@@ -1009,7 +1067,7 @@ function catalog_sync(PDO $pdo): void
         foreach ($c['packages'] as $p) {
             $keep[] = $upsert('packages', 'title', $cid, $p['title'], [
                 'full_name' => $p['full_name'], 'price_cents' => $p['price'], 'tiers' => $p['tiers'] ? implode(',', $p['tiers']) : null,
-                'bullets' => implode("\n", $p['bullets']), 'duration_minutes' => $p['duration'], 'dark' => $p['dark'], 'sort' => $p['sort'],
+                'bullets' => implode("\n", $p['bullets']), 'duration_minutes' => $p['duration'], 'sort' => $p['sort'],
             ]);
         }
         $hideRest('packages', $cid, $keep);

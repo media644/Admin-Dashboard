@@ -1,7 +1,8 @@
 <?php
 /* Web development orders. They go through the same six steps as a shoot, with these
    differences:
-     - the day and time are the first meeting, a phone or video call, so there is no travel
+     - no date is chosen: the first meeting, a phone or video call, is planned with the
+       customer after the order, and its day and time added there. There is no travel
      - the customer signs the Web Development Agreement (agreements.php)
      - they pay a first payment to start, or everything; the rest is due before the website
        goes live, once the owner asks for it on the order
@@ -56,7 +57,7 @@ function meeting_way(array $b): array
    needs no sentence. */
 function meeting_words(array $b): array|string
 {
-    if (booking_starts($b) <= now_local()) return '';
+    if (has_day($b) && booking_starts($b) <= now_local()) return '';
     [$say, $link] = meeting_way($b);
     if ($link === '') return web_details($b)['meeting'] === 'video' ? 'It\'s a video call. We email you the link before the meeting.' : 'It\'s a phone call: we call you at ' . $b['phone'] . '.';
     return ['html' => 'It\'s a video call: <a href="' . h($link) . '" style="color:#000;font-weight:600">join the meeting</a>.'];
@@ -75,8 +76,12 @@ const MONTHLY_SAYS = 'Starts when your site is live';
 /* Is only the first payment of this website's price in, with the rest due before launch? */
 function rest_open(?array $inv): bool { return $inv !== null && $inv['due_on'] === REST_OPEN && $inv['status'] === 'open'; }
 
+/* What the rest of a price waits for: the launch of a website, or the delivery of media
+   from an order without a date. */
+function rest_when(array $inv): string { return kind_word(booking_by_id((int) $inv['booking_id']) ?? [], 'before delivery', 'before launch'); }
+
 /* The invoice's due day, for people. */
-function due_day(array $inv): string { return $inv['due_on'] === REST_OPEN ? 'Before launch' : short_day($inv['due_on']); }
+function due_day(array $inv): string { return $inv['due_on'] === REST_OPEN ? ucfirst(rest_when($inv)) : short_day($inv['due_on']); }
 
 /* What is asked for now: a website's first payment, or everything that is owed. */
 function owed_now(array $b, array $inv): int { return is_web($b) && is_deposit($b) ? booking_due_now($b) : invoice_balance($inv); }

@@ -6,5 +6,4 @@ header('Cache-Control: no-store');
 json_out([
     'ok' => true,
     'database' => db()->getAttribute(PDO::ATTR_DRIVER_NAME),
-    'setup_done' => (bool) row('SELECT id FROM admins LIMIT 1'),
 ]);

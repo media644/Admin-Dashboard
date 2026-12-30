@@ -19,7 +19,7 @@
      {
       "key": "index.hero.text1",
       "kind": "Text",
-      "text": "Drone, photo and video for real estate, businesses, events and more. Veteran owned and operated."
+      "text": "Drone, photo and video for real estate, businesses, events and more. Disabled veteran-owned and operated."
      }
     ]
    },
@@ -39,7 +39,7 @@
      {
       "key": "index.who.text1",
       "kind": "Text",
-      "text": "One veteran owned team for real estate, events, sports, food and headshots, with the same attention to detail on every shoot."
+      "text": "We are a professional multi-media service and business support company. We offer more media and business support services under one roof than any other company in the country."
      },
      {
       "key": "index.who.label2",
@@ -49,7 +49,7 @@
      {
       "key": "index.who.text2",
       "kind": "Text",
-      "text": "Our founder documented his Navy career across 26 countries before going professional."
+      "text": "Our founder documented his Navy career across 26 countries before turning his passion into a professional media company."
      },
      {
       "key": "index.who.label3",
@@ -60,16 +60,6 @@
       "key": "index.who.text3",
       "kind": "Text",
       "text": "From listing photos to Friday night lights to a new website, all ordered from one page."
-     },
-     {
-      "key": "index.who.label4",
-      "kind": "Label",
-      "text": "Founded"
-     },
-     {
-      "key": "index.who.text4",
-      "kind": "Text",
-      "text": "Started by Fadi after retiring from the U.S. Navy, to capture exceptional imagery professionally."
      },
      {
       "key": "index.who.label5",
@@ -134,7 +124,7 @@
      {
       "key": "index.services.label1",
       "kind": "Label",
-      "text": "What we create"
+      "text": "What we specialize in"
      },
      {
       "key": "index.services.heading1",
@@ -199,12 +189,12 @@
      {
       "key": "index.stack-commercial.text1",
       "kind": "Text",
-      "text": "Show tenants, buyers and customers what a property offers, from the street to the finished space inside."
+      "text": "Show potential tenants, buyers and customers what a property offers, from the street to the finished space inside."
      },
      {
       "key": "index.stack-commercial.item1",
       "kind": "Label",
-      "text": "Exterior and street level photography"
+      "text": "Exterior street level photography"
      },
      {
       "key": "index.stack-commercial.item2",
@@ -229,7 +219,7 @@
      {
       "key": "index.stack-construction.text1",
       "kind": "Text",
-      "text": "Regular photos from matching angles give owners, lenders and stakeholders a clear record of progress without a site visit."
+      "text": "12 or more site visits where we capture photos at precise angles and altitudes give owners, lenders and stakeholders a clear record of progress."
      },
      {
       "key": "index.stack-construction.item1",
@@ -240,11 +230,6 @@
       "key": "index.stack-construction.item2",
       "kind": "Label",
       "text": "Recurring site visits on a schedule that suits the build"
-     },
-     {
-      "key": "index.stack-construction.item3",
-      "kind": "Label",
-      "text": "Matching angles for side by side comparison"
      }
     ]
    },
@@ -259,22 +244,22 @@
      {
       "key": "index.stack-events.text1",
       "kind": "Text",
-      "text": "Candid moments, crowds and vendors, so organizers and sponsors have the photos they need afterwards."
+      "text": "Photo and video coverage of candid moments, guests, decor and vendors, capturing the story of your event for organizers and sponsors to share."
      },
      {
       "key": "index.stack-events.item1",
       "kind": "Label",
-      "text": "Candid and posed event photography"
+      "text": "Media coverage from start to finish"
      },
      {
       "key": "index.stack-events.item2",
       "kind": "Label",
-      "text": "Coverage of the venue and crowd"
+      "text": "Candid moments expertly captured"
      },
      {
       "key": "index.stack-events.item3",
       "kind": "Label",
-      "text": "Sponsor, vendor and signage coverage"
+      "text": "Memories to last a lifetime."
      }
     ]
    },
@@ -289,17 +274,17 @@
      {
       "key": "index.stack-sports.text1",
       "kind": "Text",
-      "text": "Fast, sharp action photography from youth flag football to Friday night lights."
+      "text": "Fast, sharp action photos and videos at multiple sporting events, from football to basketball to cheer and more."
      },
      {
       "key": "index.stack-sports.item1",
       "kind": "Label",
-      "text": "Action photography from the sideline"
+      "text": "Action photos and videos from the sidelines."
      },
      {
       "key": "index.stack-sports.item2",
       "kind": "Label",
-      "text": "Team and player photos"
+      "text": "Team and player packages available."
      },
      {
       "key": "index.stack-sports.item3",
@@ -765,12 +750,12 @@
      {
       "key": "services.residential.item2",
       "kind": "List item",
-      "text": "Add ons include amenity photos, virtual staging, object removal, AI generated video and 4K listing video. Aerial photos are available separately, for an added price."
+      "text": "Drone photos are included in both packages, and drone video in Premium, at no extra cost."
      },
      {
       "key": "services.residential.item3",
       "kind": "List item",
-      "text": "Agent on camera can be added to any 4K listing video."
+      "text": "Add ons include amenity photos, virtual staging, object removal, AI generated video and 4K listing video. Agent on camera can be added to any 4K listing video."
      }
     ]
    },
@@ -785,7 +770,7 @@
      {
       "key": "services.commercial.text1",
       "kind": "Text",
-      "text": "Show tenants, buyers and customers what a property offers, from the street to the finished space inside."
+      "text": "Show potential tenants, buyers and customers what a property offers, from the street to the finished space inside."
      },
      {
       "key": "services.commercial.heading2",
@@ -795,7 +780,7 @@
      {
       "key": "services.commercial.label1",
       "kind": "List item",
-      "text": "Exterior and street level photography"
+      "text": "Exterior street level photography"
      },
      {
       "key": "services.commercial.label2",
@@ -830,7 +815,7 @@
      {
       "key": "services.commercial.item2",
       "kind": "List item",
-      "text": "Exterior drone photos can be added for $200."
+      "text": "Exterior drone photos are included in every package."
      },
      {
       "key": "services.commercial.item3",
@@ -850,7 +835,7 @@
      {
       "key": "services.construction.text1",
       "kind": "Text",
-      "text": "Regular photos from matching angles give owners, lenders and stakeholders a clear record of progress without a site visit."
+      "text": "12 or more site visits where we capture photos at precise angles and altitudes give owners, lenders and stakeholders a clear record of progress."
      },
      {
       "key": "services.construction.heading2",
@@ -866,11 +851,6 @@
       "key": "services.construction.label2",
       "kind": "List item",
       "text": "Recurring site visits on a schedule that suits the build"
-     },
-     {
-      "key": "services.construction.label3",
-      "kind": "List item",
-      "text": "Matching angles for side by side comparison"
      },
      {
       "key": "services.construction.heading3",
@@ -900,7 +880,7 @@
      {
       "key": "services.construction.item3",
       "kind": "List item",
-      "text": "Aerial photos and video are not part of the packages. Ask for them separately, for an added price."
+      "text": "Drone photos are included in both packages, and drone video in the Photography & Video Package."
      }
     ]
    },
@@ -915,7 +895,7 @@
      {
       "key": "services.events.text1",
       "kind": "Text",
-      "text": "Candid moments, crowds and vendors, so organizers and sponsors have the photos they need afterwards."
+      "text": "Photo and video coverage of candid moments, guests, decor and vendors, capturing the story of your event for organizers and sponsors to share."
      },
      {
       "key": "services.events.heading2",
@@ -925,17 +905,17 @@
      {
       "key": "services.events.label1",
       "kind": "List item",
-      "text": "Candid and posed event photography"
+      "text": "Media coverage from start to finish"
      },
      {
       "key": "services.events.label2",
       "kind": "List item",
-      "text": "Coverage of the venue and crowd"
+      "text": "Candid moments expertly captured"
      },
      {
       "key": "services.events.label3",
       "kind": "List item",
-      "text": "Sponsor, vendor and signage coverage"
+      "text": "Memories to last a lifetime."
      },
      {
       "key": "services.events.heading3",
@@ -955,7 +935,7 @@
      {
       "key": "services.events.item1",
       "kind": "List item",
-      "text": "Aerial photos and video are not part of the packages. Ask for them separately, for an added price."
+      "text": "Drone coverage is included in every event package, if airspace allows. For video, choose the video package or the photo and video package."
      },
      {
       "key": "services.events.item2",
@@ -980,7 +960,7 @@
      {
       "key": "services.sports.text1",
       "kind": "Text",
-      "text": "Fast, sharp action photography from youth flag football to Friday night lights."
+      "text": "Fast, sharp action photos and videos at multiple sporting events, from football to basketball to cheer and more."
      },
      {
       "key": "services.sports.heading2",
@@ -990,12 +970,12 @@
      {
       "key": "services.sports.label1",
       "kind": "List item",
-      "text": "Action photography from the sideline"
+      "text": "Action photos and videos from the sidelines."
      },
      {
       "key": "services.sports.label2",
       "kind": "List item",
-      "text": "Team and player photos"
+      "text": "Team and player packages available."
      },
      {
       "key": "services.sports.label3",
@@ -1025,7 +1005,7 @@
      {
       "key": "services.sports.item2",
       "kind": "List item",
-      "text": "Highlight videos run up to 2 minutes."
+      "text": "Highlight videos run up to 2 minutes. Drone coverage is included in every package, if airspace allows."
      },
      {
       "key": "services.sports.item3",
@@ -1090,7 +1070,7 @@
      {
       "key": "services.business.item2",
       "kind": "List item",
-      "text": "Aerial photos and video are not part of the packages. Ask for them separately, for an added price."
+      "text": "Drone photos and video are included in both packages, if airspace allows."
      },
      {
       "key": "services.business.item3",
@@ -1326,7 +1306,7 @@
      {
       "key": "pricing.page.text1",
       "kind": "Text",
-      "text": "What every package costs and what comes with it. Choose a service to see its prices. All prices are in US dollars, and shoots outside Northeast Florida include a travel fee."
+      "text": "What every package costs and what comes with it. Choose a service to see its prices. All prices are in US dollars. We serve Northeast Florida and can serve other areas for a travel fee."
      }
     ]
    },
@@ -1397,7 +1377,7 @@
      {
       "key": "about.story.heading6",
       "kind": "Text",
-      "text": "Veteran owned and operated"
+      "text": "Disabled veteran-owned and operated"
      },
      {
       "key": "about.story.heading9",
@@ -1457,12 +1437,12 @@
     ]
    },
    {
-    "title": "What we create",
+    "title": "What we specialize in",
     "fields": [
      {
       "key": "about.what.heading1",
       "kind": "Heading",
-      "text": "What we create"
+      "text": "What we specialize in"
      }
     ]
    },
@@ -1633,7 +1613,7 @@
      {
       "key": "order.how-order.text2",
       "kind": "Text",
-      "text": "Choose your service and time, then sign online."
+      "text": "Choose your service, add your details, then sign online."
      },
      {
       "key": "order.how-order.heading8",
@@ -1694,16 +1674,6 @@
       "key": "order.how-order.heading3",
       "kind": "Text",
       "text": "When you order. The bank takes up to 4 business days."
-     },
-     {
-      "key": "order.how-order.heading4",
-      "kind": "Label",
-      "text": "Bank or wire transfer"
-     },
-     {
-      "key": "order.how-order.text1",
-      "kind": "Text",
-      "text": "At booking. We contact you to take the payment."
      },
      {
       "key": "order.how-order.heading6",

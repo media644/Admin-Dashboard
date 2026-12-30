@@ -10,16 +10,18 @@ function template_example(array $t): array
 {
     $vars = [];
     foreach (TEMPLATE_WORDS as $word => [, $example]) if ($example !== '') $vars[$word] = $example;
-    if ($t['key'] !== 'booking_confirmation') $vars['payment'] = '';
+    if (!str_ends_with($t['key'], 'booking_confirmation')) $vars['payment'] = '';
+    if (str_starts_with($t['key'], 'web_')) $vars['plan'] = 'We\'ll plan your first meeting with you.';
     $vars['note'] = 'The note you type on the order goes here.';
     $w = $t['words'];
     $rows = [];
     if ($t['key'] === 'inquiry_confirmation') $rows = ['Service' => $vars['service'], 'Your message' => 'What they wrote to you.'];
     elseif (in_array('invoice', $w, true)) $rows = ['Invoice' => $vars['invoice'], 'Due' => $vars['due_date'], 'Amount due' => $vars['balance']];
     elseif (str_starts_with($t['key'], 'web_')) $rows = $t['key'] === 'web_delivery' ? ['Booking' => $vars['booking'], 'Service' => 'Web development, Stand Out website', 'Your website' => 'https://www.example.com']
-        : ['Booking' => $vars['booking'], 'Service' => 'Web development, Stand Out website', 'First meeting' => $vars['date'] . ' at ' . $vars['time'] . ' Eastern Time', 'How we meet' => $vars['meeting'], 'Business address' => $vars['address']];
+        : ['Booking' => $vars['booking'], 'Service' => 'Web development, Stand Out website', 'First meeting' => in_array('plan', $w, true) || in_array($t['key'], ['web_order_confirmation', 'web_agreement_request'], true) ? $vars['plan'] : $vars['date'] . ' at ' . $vars['time'] . ' Eastern Time', 'How we meet' => $vars['meeting'], 'Business address' => $vars['address']];
+    elseif (str_starts_with($t['key'], 'open_')) $rows = ['Booking' => $vars['booking'], 'Service' => 'Construction progress', 'Dates' => $vars['plan'], 'Address' => $vars['address']];
     elseif ($t['key'] !== 'completed') $rows = ['Booking' => $vars['booking'], 'Service' => $vars['service'], 'Date' => $vars['date'], 'Time' => $vars['time'] . ' Eastern Time', 'Address' => $vars['address']];
-    $words = ['agreement_request' => 'Read and sign', 'payment_failed' => 'Pay securely', 'delivery' => 'Download your media', 'web_agreement_request' => 'Read and sign', 'web_final_payment' => 'View and pay invoice', 'web_delivery' => 'Open your website'][$t['key']]
+    $words = ['agreement_request' => 'Read and sign', 'payment_failed' => 'Pay securely', 'delivery' => 'Download your media', 'web_agreement_request' => 'Read and sign', 'open_agreement_request' => 'Read and sign', 'web_final_payment' => 'View and pay invoice', 'web_delivery' => 'Open your website'][$t['key']]
         ?? (str_starts_with($t['key'], 'invoice_') ? 'View and pay invoice' : (in_array($t['key'], ['inquiry_confirmation', 'status_cancelled', 'completed', 'payment_confirmation', 'preshoot'], true) ? '' : 'View your booking'));
     [$subject, $title, $before, $after] = fill_template($t, $vars);
     return [$subject, $title, $before, $rows, $words !== '' ? [$words, site_url('')] : null, $after];
@@ -164,12 +166,13 @@ if ($view === ''):
         $last = max(array_merge([''], array_map(fn($s) => (string) ($c[$s]['last'] ?? ''), ['successful', 'failed'])));
         $note = '';
         if ($on && in_array($key, ['agreement_sign', 'agreement_signed'], true) && $waits !== '') $note = 'Not set up yet. ' . $waits;
+        if ($on && str_starts_with($key, 'sms_')) $note = sms_testing() ? 'Test copy: texts are saved, not sent.' : sms_problem();
         if ($on && $key === 'preshoot' && !array_filter($docs, fn($d) => document_has($d, 'preshoot') && document_path($d) !== '')) $note = 'No document is marked as pre shoot instructions yet, so nothing goes out.'; ?>
         <li class="flow<?= $on ? '' : ' is-off' ?>" id="a-<?= h($key) ?>">
           <div class="flow-what">
             <h3><?= h($a['name']) ?></h3>
             <p><span class="flow-when"><?= h($a['trigger']) ?>.</span> <?= h($a['what']) ?></p>
-            <?php if ($note !== ''): ?><p class="flow-note"><?= h($note) ?> <a class="text-link" href="<?= $key === 'preshoot' ? 'documents.php' : 'settings.php#agreements' ?>"><?= $key === 'preshoot' ? 'Documents' : 'Settings' ?></a></p><?php endif; ?>
+            <?php if ($note !== ''): ?><p class="flow-note"><?= h($note) ?> <a class="text-link" href="<?= $key === 'preshoot' ? 'documents.php' : (str_starts_with($key, 'sms_') ? 'notifications.php?view=email#texts' : 'settings.php#agreements') ?>"><?= $key === 'preshoot' ? 'Documents' : (str_starts_with($key, 'sms_') ? 'Text messages' : 'Settings') ?></a></p><?php endif; ?>
             <p class="flow-count"><a class="text-link" href="automations.php?view=log&amp;a=<?= h($key) ?>">Activity</a>
               <?php if (!empty($a['template'])): ?><a class="text-link" href="automations.php?view=emails&amp;t=<?= h($a['template']) ?>">Email text</a><?php endif; ?>
               <span class="muted"><?= (int) ($c['successful']['n'] ?? 0) ?> successful<?= !empty($c['failed']) ? ', <strong class="is-bad">' . (int) $c['failed']['n'] . ' failed</strong>' : '' ?><?= !empty($c['pending']) ? ', ' . (int) $c['pending']['n'] . ' planned' : '' ?> in 30 days<?= $last !== '' ? '. Last ' . h(local_stamp($last)) : '' ?></span></p>

@@ -17,11 +17,11 @@ defined('CDI') || exit;
 require_once __DIR__ . '/pdf.php';
 
 const PAY_LABELS = [
-    'unpaid' => 'Unpaid', 'pending' => 'Awaiting payment', 'processing' => 'Processing', 'awaiting_transfer' => 'Awaiting transfer', 'deposit_paid' => 'Deposit paid', 'paid' => 'Paid',
+    'unpaid' => 'Unpaid', 'discuss' => 'Awaiting payment discussion', 'pending' => 'Awaiting payment', 'processing' => 'Processing', 'awaiting_transfer' => 'Awaiting transfer', 'deposit_paid' => 'Deposit paid', 'paid' => 'Paid',
     'overdue' => 'Overdue', 'failed' => 'Payment failed', 'expired' => 'Expired', 'refunded' => 'Refunded', 'disputed' => 'Disputed',
 ];
 // payment statuses where the customer still owes something
-const PAY_OPEN = ['unpaid', 'pending', 'processing', 'awaiting_transfer', 'deposit_paid', 'overdue', 'failed', 'expired'];
+const PAY_OPEN = ['unpaid', 'discuss', 'pending', 'processing', 'awaiting_transfer', 'deposit_paid', 'overdue', 'failed', 'expired'];
 const PAY_METHODS = [
     'check' => 'Check', 'cash' => 'Cash', 'bank transfer' => 'Bank transfer', 'wire transfer' => 'Wire transfer', 'card in person' => 'Card in person', 'other' => 'Other',
 ];
@@ -58,7 +58,7 @@ function invoice_state(array $inv): string
 
 function invoice_state_label(array $inv): string
 {
-    if (rest_open($inv)) return 'The rest is due before launch';
+    if (rest_open($inv)) return 'The rest is due ' . rest_when($inv);
     return ['open' => 'Due', 'overdue' => 'Overdue', 'paid' => 'Paid', 'void' => 'Replaced'][invoice_state($inv)];
 }
 
@@ -98,7 +98,7 @@ function invoice_lines_for(array $b): array
         if (($it['cents'] ?? null) !== null && ($it['kind'] ?? '') !== 'monthly') $lines[] = ['label' => (string) $it['label'], 'cents' => (int) $it['cents']];
     }
     if ($b['travel_fee_cents'] !== null && (int) $b['travel_fee_cents'] > 0) {
-        $lines[] = ['label' => 'Travel fee, ' . $b['area_name'], 'cents' => (int) $b['travel_fee_cents']];
+        $lines[] = ['label' => travel_label($b), 'cents' => (int) $b['travel_fee_cents']];
     }
     if ((int) ($b['tax_cents'] ?? 0) > 0) $lines[] = ['label' => 'Sales tax', 'cents' => (int) $b['tax_cents'], 'kind' => 'tax'];
     return $lines;
@@ -119,7 +119,8 @@ function invoice_due_day(array $b, DateTimeImmutable $today): string
     }
     $days = $terms === 'paylater' ? paylater_days() : ($terms === 'net30' ? 30 : 0);
     $due = $today->modify('+' . $days . ' days')->format('Y-m-d');
-    return is_deposit($b) ? max($due, $b['day']) : $due;
+    if (is_deposit($b)) return has_day($b) ? max($due, $b['day']) : REST_OPEN; // without a date: before delivery
+    return $due;
 }
 
 /* Is it due on the day it was made? */
@@ -131,7 +132,7 @@ function due_words(array $inv, array $b): string
     if (rest_open($inv)) return deposit_words($b, $inv);
     $first = is_web($b) && is_deposit($b) && (int) $inv['paid_cents'] < (int) $b['deposit_cents'];
     if ($first) return 'The first payment, ' . money(owed_now($b, $inv), true) . ', is due now. The rest is due before your website goes live.';
-    if (is_web($b) && $b['status'] !== 'pending' && due_at_booking($inv)) return 'Payment is due now.';
+    if ((is_web($b) || $b['payment_method'] === 'contact') && $b['status'] !== 'pending' && due_at_booking($inv)) return 'Payment is due now.';
     return due_at_booking($inv) ? 'Payment is due at booking, so please pay it now.' : 'It\'s due by ' . short_day($inv['due_on']) . '.';
 }
 
@@ -190,7 +191,7 @@ function create_invoice(array $b, string $by = 'the website', bool $plan = true)
     if (!in_array($b['payment_status'], ['processing', 'awaiting_transfer', 'refunded', 'disputed'], true)) {
         update('bookings', $id, ['payment_status' => settled_status($b), 'updated_at' => now_utc()]);
     }
-    $when = $due === REST_OPEN ? 'due before launch' : 'due ' . short_day($due);
+    $when = $due === REST_OPEN ? 'due ' . kind_word($b, 'before delivery', 'before launch') : 'due ' . short_day($due);
     log_event($id, 'invoice', 'Invoice ' . $inv['number'] . ' for ' . money($total, true) . ', ' . $when . ', made by ' . $by
         . ($old ? ' (replaces ' . $old['number'] . ')' : '') . '.');
     run_note('invoice_create', 'invoice:' . $inv_id, ['booking' => $b, 'invoice' => $inv_id], 'successful', $inv['number'] . ', ' . money($total, true) . ', ' . $when . '.');
@@ -335,14 +336,14 @@ function send_invoice_email(array $b, array $inv, string $kind = 'new', ?string 
     $terms = ['approved' => 'We approved your request to pay within 30 days (Net 30). ', 'declined' => 'We can\'t offer 30 days on this order, so our usual terms apply. '][$b['terms_status'] ?? ''] ?? '';
     if ($b['payment_method'] === 'paylater') $terms = 'With Book now, pay later you have until ' . short_day($inv['due_on']) . ' to pay it. ';
     elseif (due_at_booking($inv) || is_web($b)) $terms .= due_words($inv, $b) . ' ';
-    $event = 'Your ' . event_word($b);
+    $event = 'Your ' . order_word($b);
     $words = $kind === 'again' ? '' : $terms . ($b['status'] === 'confirmed' ? (is_web($b) && booking_starts($b) <= now_local() ? '' : $event . ' is confirmed.')
         : ($b['status'] === 'pending' ? $event . ' is confirmed when ' . (is_web($b) && is_deposit($b) ? 'the first payment arrives.' : 'this invoice is paid.') : ''));
     $ok = send_template(['reminder' => 'invoice_reminder', 'due' => 'invoice_due', 'overdue' => 'invoice_overdue', 'final' => 'web_final_payment'][$kind] ?? 'invoice_delivery', [
         'booking' => $b,
         'to' => bill_to($b),
         'vars' => ['how_to_pay' => ['html' => implode('<br><br>', how_to_pay($b))], 'payment' => trim($words)] + booking_vars($b, $inv),
-        'rows' => invoice_rows($inv, $b) + (is_web($b) ? ['Website' => $b['package_name'] ?? $b['service_name']] : ['Shoot' => $b['service_name'] . ', ' . short_day($b['day']) . ' at ' . nice_time($b['start_time'])]),
+        'rows' => invoice_rows($inv, $b) + (is_web($b) ? ['Website' => $b['package_name'] ?? $b['service_name']] : ['Shoot' => $b['service_name'] . (has_day($b) ? ', ' . short_day($b['day']) . ' at ' . nice_time($b['start_time']) : '')]),
         'button' => ['View and pay invoice', booking_link($b)],
         'key' => $key,
         'type' => 'invoice_' . $kind,
@@ -375,7 +376,7 @@ function invoice_pdf(array $inv, array $b): string
     $pdf->text($R, 78, $inv['number'], 12, false, $white, 'right');
     $now = owed_now($b, $inv);
     $part = $now < invoice_balance($inv); // a website's first payment is asked for, the rest comes before launch
-    $stamp = ['open' => rest_open($inv) ? money(invoice_balance($inv), true) . ' due before launch' : ($part ? 'First payment due ' . money($now, true) : 'Amount due ' . money(invoice_balance($inv), true)), 'overdue' => 'Overdue', 'paid' => 'Paid in full', 'void' => 'Replaced by a newer invoice'][$state];
+    $stamp = ['open' => rest_open($inv) ? money(invoice_balance($inv), true) . ' due ' . rest_when($inv) : ($part ? 'First payment due ' . money($now, true) : 'Amount due ' . money(invoice_balance($inv), true)), 'overdue' => 'Overdue', 'paid' => 'Paid in full', 'void' => 'Replaced by a newer invoice'][$state];
     $pdf->text($R, 98, $stamp, 10, true, $white, 'right');
 
     // Billed to (left) and invoice details (right)
@@ -395,7 +396,7 @@ function invoice_pdf(array $inv, array $b): string
     if ($state === 'paid') $details['Paid'] = local_day_of($inv['paid_at'] ?: $inv['updated_at']);
     else $details['Due'] = due_day($inv);
     $details += [
-        'Terms' => ($inv['terms'] ?? '') === 'net30' ? 'Net 30' : (($inv['terms'] ?? '') === 'paylater' ? 'Book now, pay later' : (is_deposit($b) ? kind_word($b, 'Deposit, rest before delivery', 'First payment, rest before launch') : (due_at_booking($inv) ? 'Due at booking' : 'Net ' . max(1, (int) ((strtotime($inv['due_on']) - strtotime($inv['issued_on'])) / 86400))))),
+        'Terms' => ($inv['terms'] ?? '') === 'net30' ? 'Net 30' : (($inv['terms'] ?? '') === 'paylater' ? 'Book now, pay later' : (is_deposit($b) ? kind_word($b, 'Deposit, rest before delivery', 'First payment, rest before launch') : (due_at_booking($inv) ? ($b['payment_method'] === 'contact' ? 'Due now' : 'Due at booking') : 'Net ' . max(1, (int) ((strtotime($inv['due_on']) - strtotime($inv['issued_on'])) / 86400))))),
         'Booking' => $b['ref'],
     ];
     if (!empty($inv['po_number'])) $details['PO number'] = $inv['po_number'];
@@ -413,7 +414,7 @@ function invoice_pdf(array $inv, array $b): string
     $pdf->text($L, $y, kind_word($b, 'Shoot', 'Website'), 9, false, $grey);
     $shoot = [
         $b['service_name'] . ($b['package_name'] ? ', ' . $b['package_name'] : '') . ($b['size_label'] ? ', ' . $b['size_label'] : ''),
-        kind_word($b, '', 'First meeting: ') . nice_date($b['day']) . ' at ' . nice_time($b['start_time']) . ' Eastern Time',
+        has_day($b) ? kind_word($b, '', 'First meeting: ') . nice_date($b['day']) . ' at ' . nice_time($b['start_time']) . ' Eastern Time' : '',
         kind_word($b, booking_address($b), ''),
     ];
     $sy = $y;
@@ -456,7 +457,7 @@ function invoice_pdf(array $inv, array $b): string
     }
     $y += 12;
     $pdf->rect($tx - 10, $y, $R - $tx + 10, 30, $black);
-    $pdf->text($tx, $y + 20, $state === 'paid' ? 'Paid in full' : ($part ? 'First payment due' : (rest_open($inv) ? 'Due before launch' : 'Amount due')), 11, true, $white);
+    $pdf->text($tx, $y + 20, $state === 'paid' ? 'Paid in full' : ($part ? 'First payment due' : (rest_open($inv) ? 'Due ' . rest_when($inv) : 'Amount due')), 11, true, $white);
     $pdf->text($R - 10, $y + 20, money($now, true), 12, true, $white, 'right');
     if ($part) {
         $y += 18;
