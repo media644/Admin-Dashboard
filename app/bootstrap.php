@@ -378,6 +378,17 @@ function csrf_ok(): bool
     return !empty($_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $sent);
 }
 
+/* Work for after the page was sent, so nobody waits for an email server. The session is
+   saved first: the browser may already ask for the next page while this still runs. */
+function after_page(callable $do): void
+{
+    register_shutdown_function(function () use ($do) {
+        if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+        if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+        $do();
+    });
+}
+
 /* ---- small things ---- */
 function random_code(int $len = 6): string
 {

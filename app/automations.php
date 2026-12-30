@@ -239,8 +239,7 @@ function process_due_runs_later(): void
     static $set = false;
     if ($set) return;
     $set = true;
-    register_shutdown_function(function () {
-        if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    after_page(function () {
         try { process_due_runs(10, 25); } catch (Throwable $e) { error_log('Automations: ' . $e->getMessage()); }
     });
 }
