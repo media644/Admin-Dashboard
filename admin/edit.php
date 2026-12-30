@@ -47,7 +47,7 @@ if (is_post()) {
         switch ($type) {
             case 'service':
                 $data = ['name' => clean($p['name'] ?? '', 120), 'description' => clean($p['description'] ?? '', 500),
-                         'duration_minutes' => max(15, min(1440, (int) ($p['duration_minutes'] ?? 120))), 'sort' => $sort, 'active' => $active];
+                         'duration_minutes' => max(15, min(1440, (int) ($p['duration_minutes'] ?? 120))), 'timed' => empty($p['timed']) ? 0 : 1, 'sort' => $sort, 'active' => $active];
                 if ($data['name'] === '') throw new InvalidArgumentException('Enter a name.');
                 break;
             case 'category':
@@ -82,7 +82,20 @@ if (is_post()) {
                     $data = ['title' => clean($p['title'] ?? '', 160), 'full_name' => clean($p['full_name'] ?? '', 200), 'price_cents' => $price, 'tiers' => $tiers,
                              'bullets' => implode("\n", lines_of(clean($p['bullets'] ?? '', 3000))),
                              'duration_minutes' => ($p['duration_minutes'] ?? '') === '' ? null : max(15, min(1440, (int) $p['duration_minutes'])),
-                             'dark' => empty($p['dark']) ? 0 : 1, 'category_id' => (int) $cat['id'], 'sort' => $sort, 'active' => $active];
+                             'category_id' => (int) $cat['id'], 'sort' => $sort, 'active' => $active];
+                    if ($service && is_timed($service)) {
+                        // the first and last start time and the block, for each size or for all
+                        $rules = [];
+                        foreach ($sizes ?: [''] as $i => $s) {
+                            $r = [(string) ($p['rule_from'][$i] ?? ''), (string) ($p['rule_until'][$i] ?? ''), (string) ($p['rule_block'][$i] ?? '')];
+                            if (implode('', $r) === '') { $rules[] = null; continue; }
+                            $for = $s !== '' ? ' for ' . $s : '';
+                            if (!preg_match('/^\d{2}:\d{2}$/', $r[0]) || !preg_match('/^\d{2}:\d{2}$/', $r[1]) || (int) $r[2] <= 0) throw new InvalidArgumentException('Fill in the first start, the last start and the calendar block' . $for . ', or leave all three empty.');
+                            if ($r[1] < $r[0]) throw new InvalidArgumentException('Check the start times' . $for . ': the last start has to be after the first.');
+                            $rules[] = [$r[0], $r[1], min(WHOLE_DAY, (int) $r[2])];
+                        }
+                        $data['book_rules'] = array_filter($rules) ? json_encode($rules) : null;
+                    }
                     if ($web) $data += ['starting_at' => empty($p['starting_at']) ? 0 : 1, 'monthly_cents' => parse_money((string) ($p['monthly'] ?? ''))];
                     if ($data['title'] === '') throw new InvalidArgumentException('Enter a title.');
                     if ($data['full_name'] === '') $data['full_name'] = $data['title'];
@@ -98,7 +111,7 @@ if (is_post()) {
         $label = (string) ($data['name'] ?? $data['title'] ?? '');
         $what = $item ? change_lines($item, $data, ['name' => 'Name', 'title' => 'Title', 'full_name' => 'Full name', 'price_cents' => 'Price', 'monthly_cents' => 'Monthly maintenance', 'starting_at' => 'Starting price', 'tiers' => 'Prices by size',
                 'description' => 'Description', 'bullets' => 'What\'s included', 'note' => 'Note', 'intro' => 'Intro', 'sizes' => 'Sizes', 'note_title' => 'Note title',
-                'note_text' => 'Note text', 'duration_minutes' => 'Length (minutes)', 'active' => 'Shown to customers'])
+                'note_text' => 'Note text', 'duration_minutes' => 'Length (minutes)', 'book_rules' => 'Start times and calendar block', 'timed' => 'Customers choose a date and time', 'active' => 'Shown to customers'])
             : ['Added: ' . $label . (isset($data['price_cents']) ? ', ' . change_value('price_cents', $data['price_cents']) : '')];
         if ($what) notify_admin_change('admin_catalog', ($item ? 'Prices or services changed: ' : ucfirst($names[$type]) . ' added: ') . $label, ($type === 'addon' ? 'An ' : 'A ') . $names[$type] . ($item ? ' was changed' : ' was added'), admin_who($me), $what, 'services.php');
         flash(ucfirst($names[$type]) . ' saved.');
@@ -109,7 +122,7 @@ if (is_post()) {
     }
 }
 
-$v = $item ?? ['sort' => 0, 'active' => 1, 'cols' => 2, 'dark' => 0];
+$v = $item ?? ['sort' => 0, 'active' => 1, 'cols' => 2];
 $title = ($item ? 'Edit ' : 'Add ') . $names[$type];
 admin_head($title, 'services');
 ?>
@@ -121,14 +134,16 @@ admin_head($title, 'services');
     <?php if ($type === 'service'): ?>
       <?= input('name', $v['name'], 'Name', ['required' => true]) ?>
       <?= input('description', $v['description'], 'Short description', ['type' => 'textarea', 'rows' => '2']) ?>
-      <?= input('duration_minutes', $v['duration_minutes'], $web ? 'Length of the first meeting in minutes' : 'Default shoot length in minutes', ['type' => 'number', 'min' => '15', 'step' => '15', 'hint' => 'Used to work out open times, plus the travel buffer set under Hours. A package can set its own.']) ?>
+      <?= input('duration_minutes', $v['duration_minutes'], $web ? 'Length of the first meeting in minutes' : 'Default shoot length in minutes', ['type' => 'number', 'min' => '15', 'step' => '15', 'hint' => $web ? '' : 'A package can set its own.']) ?>
+      <?= checkbox('timed', is_timed($v), 'Customers choose a date and time when they order') ?>
+      <p class="hint">Without it, the order has no calendar: you plan the dates with the customer and add them on the order.</p>
       <p class="hint">The photo and the link name (<?= h($v['slug']) ?>) are set on the order page.</p>
     <?php elseif ($type === 'category'): ?>
       <?= input('title', $v['title'] ?? '', 'Title', ['required' => true, 'hint' => 'Shown above the packages, for example Event Photography.']) ?>
       <?= input('intro', $v['intro'] ?? '', 'Intro', ['type' => 'textarea', 'rows' => '3', 'hint' => 'One paragraph per line.']) ?>
       <?= input('sizes', $v['sizes'] ?? '', 'Sizes (optional)', ['type' => 'textarea', 'rows' => '4', 'hint' => 'One per line, for example Up to 2,000 SQ FT. When set, each package and add on gets a price for every size.']) ?>
       <?= select('cols', $v['cols'] ?? 2, 'Cards per row on the pricing page', [2 => '2', 3 => '3']) ?>
-      <?= input('note_title', $v['note_title'] ?? '', 'Custom quote box title (optional)', ['hint' => 'Shown under the packages with a Contact us button, for example Over 40 people.']) ?>
+      <?= input('note_title', $v['note_title'] ?? '', 'Custom quote box title (optional)', ['hint' => 'Shown under the packages with a Contact us button, for example Over 40 people. Leave the text empty for a Schedule a discovery call button.']) ?>
       <?= input('note_text', $v['note_text'] ?? '', 'Custom quote box text (optional)', ['placeholder' => 'Contact for custom pricing.']) ?>
     <?php elseif ($type === 'package'): ?>
       <?= input('title', $v['title'] ?? '', 'Card title', ['required' => true, 'hint' => 'The heading on the pricing card, for example Up to 2 hours.']) ?>
@@ -162,7 +177,21 @@ admin_head($title, 'services');
     <?php if ($type === 'package'): ?>
       <?= input('bullets', $v['bullets'] ?? '', 'What\'s included', ['type' => 'textarea', 'rows' => '5', 'hint' => 'One per line.']) ?>
       <?= input('duration_minutes', $v['duration_minutes'] ?? '', $web ? 'Length of the first meeting in minutes (optional)' : 'Shoot length in minutes (optional)', ['type' => 'number', 'min' => '15', 'step' => '15', 'hint' => 'Leave empty to use the service\'s default length.']) ?>
-      <?= checkbox('dark', !empty($v['dark']), 'Highlight this card on the pricing page') ?>
+      <?php if ($service && is_timed($service)): $rules = json_decode((string) ($v['book_rules'] ?? ''), true) ?: []; ?>
+      <fieldset class="field">
+        <legend>Start times and calendar block</legend>
+        <p class="hint">Customers choose a start time from the first to the last one. The block counts from the start and includes setup and drive time: nothing else can be booked in it.</p>
+        <?php foreach ($sizes ?: [''] as $i => $s): $r = (count($rules) === 1 ? $rules[0] : ($rules[$i] ?? null)) ?: ['', '', null]; ?>
+          <?php if ($s !== ''): ?><p class="rule-size"><?= h($s) ?></p><?php endif; ?>
+          <div class="rule-grid">
+            <?= input('rule_from[' . $i . ']', $r[0], 'First start', ['type' => 'time', 'step' => '900']) ?>
+            <?= input('rule_until[' . $i . ']', $r[1], 'Last start', ['type' => 'time', 'step' => '900']) ?>
+            <?= select('rule_block[' . $i . ']', $r[2] ?? '', 'Calendar block', block_choices('Not set', $r[2] === null ? null : (int) $r[2])) ?>
+          </div>
+        <?php endforeach; ?>
+        <p class="hint">Left empty, the general rules under <a class="text-link" href="hours.php">Hours</a> count: <?= h(block_words((int) setting('block_minutes', '360'))) ?> kept free, and the shoot ends by closing time.</p>
+      </fieldset>
+      <?php endif; ?>
     <?php endif; ?>
 
     <?= input('sort', $v['sort'] ?? 0, 'Order', ['type' => 'number', 'hint' => 'Lower numbers come first.']) ?>

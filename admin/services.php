@@ -35,7 +35,7 @@ admin_head('Services and prices', 'services');
         <a class="text-link" href="edit.php?type=category&amp;service=<?= (int) $s['id'] ?>">Add a price group</a>
       </div>
     </div>
-    <p class="muted"><?= h($s['description']) ?> <?= is_web($s) ? 'First meeting' : 'Default length' ?> <?= (int) $s['duration_minutes'] ?> minutes.</p>
+    <p class="muted"><?= h($s['description']) ?> <?= is_web($s) ? 'First meeting' : 'Default length' ?> <?= (int) $s['duration_minutes'] ?> minutes.<?= is_timed($s) ? '' : ' Ordered without a date: you plan it with the customer.' ?></p>
     <?php foreach ($cats as $c): if ((int) $c['service_id'] !== (int) $s['id']) continue; $sizes = lines_of($c['sizes']); ?>
       <div class="group-box">
         <div class="card-head">
@@ -48,13 +48,14 @@ admin_head('Services and prices', 'services');
         </div>
         <?php if ($sizes): ?><p class="muted">Priced by size: <?= h(implode(' / ', $sizes)) ?></p><?php endif; ?>
         <div class="table-wrap"><table>
-          <thead><tr><th>Package</th><th>Price</th><th>Length</th><th></th></tr></thead>
+          <thead><tr><th>Package</th><th>Price</th><th>Length</th><?php if (is_timed($s)): ?><th>Start times and calendar block</th><?php endif; ?><th></th></tr></thead>
           <tbody>
           <?php foreach ($packs as $p): if ((int) $p['category_id'] !== (int) $c['id']) continue; ?>
             <tr class="<?= $p['active'] ? '' : 'is-off' ?>">
               <td><?= h($p['title']) ?><?= $p['title'] !== $p['full_name'] ? '<br><span class="muted">' . h($p['full_name']) . '</span>' : '' ?><?= $p['active'] ? '' : ' <span class="badge badge-cancelled">Hidden</span>' ?></td>
               <td><?= h(price_text($p, $sizes)) ?></td>
               <td><?= $p['duration_minutes'] ? (int) $p['duration_minutes'] . ' min' : '<span class="muted">Default</span>' ?></td>
+              <?php if (is_timed($s)): $words = rules_words($p['book_rules']); ?><td><?php if (!$words): ?><span class="badge badge-new">Not set</span> <span class="muted">general rules, <?= h(block_words(kept_minutes(slot_of($s, $p, null)))) ?></span><?php endif; ?><?php foreach ($words as $i => $w): ?><?= $i ? '<br>' : '' ?><?= count($words) > 1 ? '<span class="muted">' . h($sizes[$i] ?? '') . ':</span> ' : '' ?><?= h($w) ?><?php endforeach; ?></td><?php endif; ?>
               <td class="num"><a class="text-link" href="edit.php?type=package&amp;id=<?= (int) $p['id'] ?>">Edit</a></td>
             </tr>
           <?php endforeach; ?>
@@ -63,6 +64,7 @@ admin_head('Services and prices', 'services');
               <td><span class="badge badge-new">Add on</span> <?= h($a['name']) ?><?= $a['active'] ? '' : ' <span class="badge badge-cancelled">Hidden</span>' ?></td>
               <td><?= h(price_text($a, $sizes)) ?></td>
               <td></td>
+              <?php if (is_timed($s)): ?><td></td><?php endif; ?>
               <td class="num"><a class="text-link" href="edit.php?type=addon&amp;id=<?= (int) $a['id'] ?>">Edit</a></td>
             </tr>
           <?php endforeach; ?>

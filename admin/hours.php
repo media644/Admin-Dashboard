@@ -18,13 +18,14 @@ if (is_post()) {
                 }
                 $h[$i] = [$open, $close];
             }
-            $before = ['hours' => setting('hours'), 'slot_minutes' => setting('slot_minutes'), 'buffer_minutes' => setting('buffer_minutes'), 'lead_hours' => setting('lead_hours'), 'window_days' => setting('window_days')];
+            $before = ['hours' => setting('hours'), 'slot_minutes' => setting('slot_minutes'), 'block_minutes' => setting('block_minutes', '360'), 'buffer_minutes' => setting('buffer_minutes'), 'lead_hours' => setting('lead_hours'), 'window_days' => setting('window_days')];
             save_setting('hours', json_encode($h));
             save_setting('slot_minutes', (string) (in_array((int) $_POST['slot_minutes'], [15, 30, 60], true) ? (int) $_POST['slot_minutes'] : 30));
+            if (is_numeric($_POST['block_hours'] ?? '')) save_setting('block_minutes', (string) (int) round(60 * max(0, min(12, (float) $_POST['block_hours']))));
             save_setting('buffer_minutes', (string) max(0, min(240, (int) $_POST['buffer_minutes'])));
             save_setting('lead_hours', (string) max(0, min(720, (int) $_POST['lead_hours'])));
             save_setting('window_days', (string) max(7, min(365, (int) $_POST['window_days'])));
-            $after = ['hours' => json_encode($h), 'slot_minutes' => setting_now('slot_minutes'), 'buffer_minutes' => setting_now('buffer_minutes'), 'lead_hours' => setting_now('lead_hours'), 'window_days' => setting_now('window_days')];
+            $after = ['hours' => json_encode($h), 'slot_minutes' => setting_now('slot_minutes'), 'block_minutes' => setting_now('block_minutes', '360'), 'buffer_minutes' => setting_now('buffer_minutes'), 'lead_hours' => setting_now('lead_hours'), 'window_days' => setting_now('window_days')];
             $what = [];
             if ($before['hours'] !== $after['hours']) {
                 $old = json_decode((string) $before['hours'], true) ?: [];
@@ -34,7 +35,7 @@ if (is_post()) {
                     if ($o !== $n) $what[] = $dname . ': ' . ($o ? nice_time($o[0]) . ' to ' . nice_time($o[1]) : 'closed') . ', now ' . ($n ? nice_time($n[0]) . ' to ' . nice_time($n[1]) : 'closed');
                 }
             }
-            $what = array_merge($what, change_lines($before, $after, ['slot_minutes' => 'Start times every (minutes)', 'buffer_minutes' => 'Travel time between shoots (minutes)', 'lead_hours' => 'Notice needed (hours)', 'window_days' => 'Days ahead customers can book']));
+            $what = array_merge($what, change_lines($before, $after, ['slot_minutes' => 'Start times every (minutes)', 'block_minutes' => 'Calendar block without a rule of its own (minutes)', 'buffer_minutes' => 'Travel time between shoots (minutes)', 'lead_hours' => 'Notice needed (hours)', 'window_days' => 'Days ahead customers can book']));
             if ($what) notify_admin_change('admin_catalog', 'Opening hours changed', 'Opening hours or booking rules changed', admin_who($me), $what, 'hours.php');
             flash('Hours saved.');
         } elseif ($action === 'block') {
@@ -71,7 +72,7 @@ admin_head('Hours', 'hours');
 ?>
 <div class="page-head">
   <h1>Hours and booking rules</h1>
-  <p class="muted">Customers can only choose start times inside these hours, with the shoot (or the first meeting for a website) finishing by closing time. Times are Eastern Time.</p>
+  <p class="muted">The open days count for every booking. Most packages have their own start times and calendar block, set on each package under <a class="text-link" href="services.php">Services and prices</a>; the hours and the block here are for packages without their own. Times are Eastern Time.</p>
 </div>
 <section class="card">
   <h2>Weekly hours</h2>
@@ -92,7 +93,8 @@ admin_head('Hours', 'hours');
     </table></div>
     <div class="grid-form">
       <?= select('slot_minutes', setting('slot_minutes', '30'), 'Start times every', [15 => '15 minutes', 30 => '30 minutes', 60 => '60 minutes']) ?>
-      <?= input('buffer_minutes', setting('buffer_minutes', '30'), 'Travel time between shoots (minutes)', ['type' => 'number', 'min' => '0', 'max' => '240', 'step' => '15']) ?>
+      <?= input('block_hours', (string) round((int) setting('block_minutes', '360') / 60, 2), 'Calendar block without a rule of its own (hours)', ['type' => 'number', 'min' => '0', 'max' => '12', 'step' => '0.5', 'hint' => 'Counts for packages without their own calendar block, from the start time.']) ?>
+      <?= input('buffer_minutes', setting('buffer_minutes', '30'), 'Travel time between shoots (minutes)', ['type' => 'number', 'min' => '0', 'max' => '240', 'step' => '15', 'hint' => 'Added after shoots without their own block that are longer than that, and after website calls. The packages\' own blocks already include it.']) ?>
       <?= input('lead_hours', setting('lead_hours', '24'), 'Book at least this many hours ahead', ['type' => 'number', 'min' => '0', 'max' => '720']) ?>
       <?= input('window_days', setting('window_days', '90'), 'Book up to this many days ahead', ['type' => 'number', 'min' => '7', 'max' => '365']) ?>
     </div>

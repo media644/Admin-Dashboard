@@ -62,7 +62,7 @@ if (isset($_GET['contact'])) {
         <thead><tr><th>Order</th><th>Date</th><th>Service</th><th class="num">Total</th><th>Status</th></tr></thead>
         <tbody>
         <?php foreach ($orders as $b): ?>
-          <tr><td><a href="booking.php?id=<?= (int) $b['id'] ?>"><?= h($b['ref']) ?></a></td><td><?= h(short_day($b['day'])) ?></td><td><?= h($b['service_name']) ?></td>
+          <tr><td><a href="booking.php?id=<?= (int) $b['id'] ?>"><?= h($b['ref']) ?></a></td><td><?= has_day($b) ? h(short_day($b['day'])) : '<span class="muted">To plan</span>' ?></td><td><?= h($b['service_name']) ?></td>
             <td class="num"><?= h(money($b['total_cents'] === null ? null : (int) $b['total_cents'], true)) ?></td><td><?= stage_badge($b) ?></td></tr>
         <?php endforeach; ?>
         </tbody>

@@ -10,8 +10,9 @@ $today = now_local()->format('Y-m-d');
 $where = [];
 $args = [];
 if (!in_array($when, ['upcoming', 'past', 'all'], true)) $when = 'upcoming';
-if ($when === 'upcoming') { $where[] = 'day >= ?'; $args[] = $today; }
-if ($when === 'past') { $where[] = 'day < ?'; $args[] = $today; }
+// orders without a date yet come first, until they're done
+if ($when === 'upcoming') { $where[] = "(day >= ? OR (day = '' AND status IN ('pending', 'confirmed')))"; $args[] = $today; }
+if ($when === 'past') { $where[] = "day < ? AND (day <> '' OR status = 'completed')"; $args[] = $today; }
 if (in_array($status, ['pending', 'confirmed', 'completed', 'cancelled'], true)) { $where[] = 'status = ?'; $args[] = $status; }
 elseif ($when === 'upcoming') $where[] = "status <> 'cancelled'";
 if ($search !== '') {
@@ -36,12 +37,13 @@ admin_head('Bookings', 'bookings');
 <?php if (!$days): ?><section class="card"><p class="muted"><?= $when === 'upcoming' ? 'No upcoming bookings.' : 'Nothing here.' ?></p></section><?php endif; ?>
 <?php foreach ($days as $day => $of_day): ?>
   <section class="card day">
-    <h2><?= h(nice_date($day)) ?><?= $day === $today ? ' <span class="badge badge-new">Today</span>' : '' ?></h2>
+    <h2><?= $day === '' ? 'No date yet' : h(nice_date($day)) ?><?= $day === $today ? ' <span class="badge badge-new">Today</span>' : '' ?></h2>
+    <?php if ($day === ''): ?><p class="muted">Plan these with the customer, then add the date on the order.</p><?php endif; ?>
     <ul class="agenda">
       <?php foreach ($of_day as $b): ?>
         <li><a href="booking.php?id=<?= (int) $b['id'] ?>">
-          <span class="agenda-day"><strong><?= h(nice_time($b['start_time'])) ?></strong><?= h(nice_time(sprintf('%02d:%02d', intdiv(min(1439, minutes($b['start_time']) + (int) $b['duration_minutes']), 60), min(1439, minutes($b['start_time']) + (int) $b['duration_minutes']) % 60))) ?></span>
-          <span class="agenda-what"><strong><?= h($b['service_name']) ?><?= $b['package_name'] ? ', ' . h($b['package_name']) : '' ?><?= is_web($b) ? ', first meeting' : '' ?></strong><span class="muted"><?= h($b['name']) ?>, <?= h($b['phone']) ?>. <?= h($b['street']) ?>, <?= h($b['city']) ?></span></span>
+          <span class="agenda-day"><?php if (!has_day($b)): ?><strong>To plan</strong><?php else: ?><strong><?= h(nice_time($b['start_time'])) ?></strong><?= h(nice_time(sprintf('%02d:%02d', intdiv(min(1439, minutes($b['start_time']) + (int) $b['duration_minutes']), 60), min(1439, minutes($b['start_time']) + (int) $b['duration_minutes']) % 60))) ?><?php endif; ?></span>
+          <span class="agenda-what"><strong><?= h($b['service_name']) ?><?= $b['package_name'] ? ', ' . h($b['package_name']) : '' ?><?= is_web($b) && has_day($b) ? ', first meeting' : '' ?></strong><span class="muted"><?= h($b['name']) ?>, <?= h($b['phone']) ?>. <?= h($b['street']) ?>, <?= h($b['city']) ?></span></span>
           <span class="agenda-state"><?= badge($b['status'], $b['status'] === 'pending' ? 'Not confirmed' : null) ?> <?= pay_badge($b) ?></span></a></li>
       <?php endforeach; ?>
     </ul>

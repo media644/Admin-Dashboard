@@ -137,6 +137,8 @@ input[type="checkbox"] { width: 18px; min-height: 0; height: 18px; margin: 0; ac
 form.inline { display: inline; }
 .filters { display: grid; grid-template-columns: 2fr repeat(3, 1fr) auto; gap: 0 12px; align-items: end; }
 .filter-actions { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.rule-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 12px; }
+.rule-size { margin: 14px 0 6px; font-weight: 650; }
 .tier-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 8px; }
 .form-actions form { margin: 0; }
@@ -418,3 +420,30 @@ details[open] > .doc-add { margin-bottom: 18px; }
 .sign-tool { min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
 .sign-tool:disabled { color: #9a9a9a; text-decoration: none; cursor: default; }
 .sign-way:focus-visible, .sign-tool:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+
+/* two step login */
+.twostep-qr { width: 200px; margin: 14px 0; }
+.twostep-qr svg { display: block; width: 100%; height: auto; }
+.backup-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px 18px; margin: 14px 0; padding: 0; list-style: none; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+
+/* the go live list */
+.golive { display: grid; gap: 20px; margin: 0; padding: 0; list-style: none; }
+.golive li { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 14px; align-items: start; }
+.golive .badge { justify-self: start; margin-top: 1px; }
+.golive p { margin: 4px 0 0; color: var(--muted); }
+.golive form, .golive .text-link { margin-top: 10px; display: inline-block; }
+@media (max-width: 520px) { .golive li { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
+
+.cols > .card:last-child:nth-child(3) { grid-column: 1 / -1; }
+#texts form + form { display: block; margin-top: 12px; }
+#twostep form { max-width: 420px; margin-top: 18px; }
+
+/* Pay Later – We Will Contact You: a long status, on two lines where a table is narrow */
+td .badge-discuss, td .badge-stage-discuss { white-space: normal; border-radius: 14px; line-height: 1.25; }
+
+/* the way in when a password is lost */
+.login-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; margin: 16px 0 0; }
+.proofs { display: flex; justify-content: center; gap: 8px; margin: 0 0 20px; padding: 0; list-style: none; font-size: 0.8rem; }
+.proofs li { padding: 4px 12px; border-radius: 999px; background: #e6e6e6; color: var(--muted); }
+.proofs li.is-now { background: #000; color: #fff; }
+.proofs li.is-done { background: #fff; color: #000; box-shadow: inset 0 0 0 1px #000; }

@@ -24,7 +24,7 @@ if (is_post()) {
             if ($data['name'] === '') throw new InvalidArgumentException('Enter the area\'s name.');
             $old = $id ? row('SELECT * FROM areas WHERE id = ?', [$id]) : null;
             if ($id) update('areas', $id, $data); else insert('areas', $data);
-            $what = $old ? change_lines($old, $data, ['name' => 'Name', 'fee_cents' => 'Travel fee', 'zips' => 'ZIP codes', 'active' => 'Shown to customers'])
+            $what = $old ? change_lines($old, $data, ['name' => 'Name', 'fee_cents' => 'Travel fee', 'zips' => 'ZIP codes', 'active' => 'In use'])
                 : ['Added: ' . $data['name'] . ', travel fee ' . change_value('fee_cents', $data['fee_cents'])];
             if ($what) notify_admin_change('admin_catalog', ($old ? 'Travel area changed: ' : 'Travel area added: ') . $data['name'], $old ? 'A travel area was changed' : 'A travel area was added', admin_who($me), $what, 'areas.php');
             flash('Area saved.');
@@ -44,10 +44,10 @@ function area_form(array $a): void
     echo '<form method="post" class="area-form">' . csrf_field();
     if (!$new) echo '<input type="hidden" name="id" value="' . (int) $a['id'] . '">';
     echo input('name', $a['name'] ?? '', 'Area name', ['required' => true]);
-    echo input('fee', money_input(isset($a['fee_cents']) && $a['fee_cents'] !== null ? (int) $a['fee_cents'] : null), 'Travel fee in USD', ['inputmode' => 'decimal', 'placeholder' => 'Confirm after booking', 'hint' => '0 means no travel fee. Empty means you confirm it after booking.']);
-    echo input('zips', $a['zips'] ?? '', 'ZIP codes (optional)', ['type' => 'textarea', 'rows' => '2', 'hint' => 'A customer with one of these ZIP codes is put in this area automatically.']);
+    echo input('fee', money_input(isset($a['fee_cents']) && $a['fee_cents'] !== null ? (int) $a['fee_cents'] : null), 'Travel fee in USD', ['inputmode' => 'decimal', 'placeholder' => '0', 'hint' => 'Added to the price by itself for the ZIP codes below. Empty or 0 means nothing is added.']);
+    echo input('zips', $a['zips'] ?? '', 'ZIP codes', ['type' => 'textarea', 'rows' => '2', 'hint' => 'An order with one of these ZIP codes gets the travel fee above.']);
     echo input('sort', $a['sort'] ?? 0, 'Order', ['type' => 'number']);
-    echo checkbox('active', $new || !empty($a['active']), 'Customers can choose this area');
+    echo checkbox('active', $new || !empty($a['active']), 'Use this area');
     echo '<div class="form-actions"><button class="btn" type="submit">' . ($new ? 'Add area' : 'Save') . '</button>';
     if (!$new) echo '<button class="btn btn-danger" type="submit" name="action" value="delete" data-confirm="Delete this area? Existing bookings keep their travel fee.">Delete</button>';
     echo '</div></form>';
@@ -55,7 +55,7 @@ function area_form(array $a): void
 ?>
 <div class="page-head">
   <h1>Areas and travel fees</h1>
-  <p class="muted">Customers choose where the shoot is, and the travel fee is added to their price. "Somewhere else" is always offered, with the fee confirmed after booking.</p>
+  <p class="muted">Customers aren't asked for their area. List an area's ZIP codes here and its travel fee is added to the price by itself. For any other address no fee is added: agree on it with the customer and add it on their order.</p>
 </div>
 <div class="area-grid">
 <?php foreach ($areas as $a): ?>

@@ -1,7 +1,7 @@
 <?php
 /* Creates the first admin login. Works only while there are no admins, and only with
    the setup key from ADMIN_SETUP_KEY, or a one-time code whose SHA-256 is ADMIN_SETUP_HASH
-   (environment or app/config.php; the Dockerfile sets the hash for Vercel). */
+   (environment or app/config.php). Remove them once the first login works. */
 require __DIR__ . '/../app/admin.php';
 
 if (row('SELECT id FROM admins LIMIT 1')) redirect('login.php');
@@ -30,8 +30,7 @@ if (is_post()) {
     elseif ($pass !== (string) ($_POST['password2'] ?? '')) $error = 'The two passwords don\'t match.';
     else {
         $id = insert('admins', ['email' => $v['email'], 'name' => $v['name'], 'password_hash' => password_hash($pass, PASSWORD_DEFAULT), 'created_at' => now_utc()]);
-        session_regenerate_id(true);
-        $_SESSION = ['admin_id' => $id, 'seen' => time(), 'csrf' => bin2hex(random_bytes(32))];
+        sign_in($id);
         flash('Your admin login is ready. The setup code no longer works.');
         redirect('index.php');
     }
