@@ -21,11 +21,12 @@ function draft_problem(string $text, int $code): never
 
 if (is_post()) {
     if (!same_origin()) fail('This form only works on our website.', 403);
-    if (rate_limited('agreement_draft', 40, 600)) fail('Too many requests. Wait a minute and try again.', 429);
+    if (rate_limited('agreement_draft', 15, 600)) fail('Too many requests. Wait a minute and try again.', 429);
     $in = body_json();
     $order = is_array($in['order'] ?? null) ? json_encode($in['order'], JSON_UNESCAPED_UNICODE) : '';
-    if (!preg_match('/^[0-9a-f]{32}$/', (string) ($in['d'] ?? '')) || $order === '' || strlen($order) > 2000000) fail('That could not be opened.', 422);
+    if (!preg_match('/^[0-9a-f]{32}$/', (string) ($in['d'] ?? '')) || $order === '' || strlen($order) > 900000) fail('That could not be opened.', 422); // a signature is up to 700,000
     agreement_drafts_clean();
+    if ((int) row("SELECT COUNT(*) AS n FROM private_files WHERE k LIKE 'draft:%'")['n'] >= 100) fail('Many people are doing this right now. Try again in a few minutes.', 503);
     q('INSERT INTO private_files (k, data, updated_at) VALUES (?, ?, ?)', ['draft:' . $in['d'], base64_encode($order), now_utc()]);
     json_out(['ok' => true]);
 }

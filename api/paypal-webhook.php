@@ -5,6 +5,8 @@
 require __DIR__ . '/../app/api.php';
 
 if (!is_post()) fail('Use POST.', 405);
+if (!paypal_on()) fail('PayPal is not set up.', 404);
+if (rate_limited('paypal_hook', 300, 600)) fail('Too many requests.', 429); // each one is checked with PayPal
 $payload = file_get_contents('php://input') ?: '';
 $event = json_decode($payload, true);
 if (!is_array($event) || empty($event['id'])) fail('Bad request.', 400);
