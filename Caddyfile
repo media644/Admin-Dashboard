@@ -21,6 +21,14 @@
 	@pictures path /admin/img/*
 	header @pictures Cache-Control "public, max-age=2592000, s-maxage=2592000"
 
+	# only the dashboard and the booking API are served
+	@other not path / /admin /admin/* /api/*
+	handle @other {
+		respond 404
+	}
+
+	header -Server
+
 	handle / {
 		redir * /admin/ 302
 	}
