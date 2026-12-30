@@ -534,3 +534,14 @@ td .badge-discuss, td .badge-stage-discuss { white-space: normal; border-radius:
   .months-name { font-size: 0.68rem; }
   .months-n { font-size: 0.7rem; }
 }
+
+/* the number tiles: full rows at every width, and the number fits its tile */
+.stats li { container-type: inline-size; }
+.stats strong { font-size: clamp(0.8rem, 10.6cqi, 1.5rem) !important; }
+.stats a, .stats.is-report li > div { padding: 16px 14px; }
+@media (min-width: 761px) {
+  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stats.is-report { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) { .stats:not(.is-report) { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .stats.is-report li:last-child:nth-child(odd) { grid-column: 1 / -1; } }
