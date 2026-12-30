@@ -22,7 +22,8 @@ defined('CDI') || exit;
 function send_mail(string $to, string $subject, string $text, ?string $html = null, ?string $reply_to = null, array $files = [], array $meta = []): bool
 {
     $list = mail_recipients($to);
-    $from = (string) cfg('MAIL_FROM', setting('email', ''));
+    $from = mail_from();
+    if (!$reply_to && ($office = (string) setting('email', '')) !== '' && strcasecmp($office, $from) !== 0 && valid_email($office)) $reply_to = $office; // answers reach the business, whichever account sends
     $from_name = (string) cfg('MAIL_FROM_NAME', setting('business_name', ''));
     if (!$list) return false;
 
@@ -151,17 +152,18 @@ function mail_build(string $from, string $from_name, array $list, string $subjec
 function mail_status(): array
 {
     $transport = (string) cfg('MAIL_TRANSPORT', 'log');
-    $from = (string) cfg('MAIL_FROM', setting('email', ''));
+    $from = mail_from();
     if ($transport === 'smtp') {
         $missing = [];
-        foreach (['SMTP_HOST', 'SMTP_USER'] as $k) if ((string) cfg($k, '') === '') $missing[] = $k;
+        if ((string) cfg('SMTP_HOST', '') === '') $missing[] = 'SMTP_HOST';
+        if (smtp_user() === '') $missing[] = 'SMTP_USER';
         $pass = smtp_pass_source();
         $host = (string) cfg('SMTP_HOST', '');
         $google = (bool) preg_match('/(^|\.)(gmail|google|googlemail)\.com$/i', $host);
         $notes = [];
         if ($missing) $notes[] = 'Add ' . implode(', ', $missing) . ' in the hosting environment.';
-        if ($pass === '') $notes[] = 'Add the ' . ($google ? 'Google app password' : 'email password') . ' for ' . cfg('SMTP_USER', $from) . ' under Email password on the Notifications page.';
-        if ($pass === 'unreadable') $notes[] = 'The saved email password can\'t be read any more (the server\'s secret changed). Paste it again under Email password on the Notifications page.';
+        if ($pass === '') $notes[] = 'Add the ' . ($google ? 'Google app password' : 'email password') . ' for ' . (smtp_user() ?: $from) . ' under Email account on the Notifications page.';
+        if ($pass === 'unreadable') $notes[] = 'The saved email password can\'t be read any more (the server\'s secret changed). Paste it again under Email account on the Notifications page.';
         if ($notes) $notes[] = 'Until then emails are logged as failed and can be sent again.';
         if ($pass === '' || $pass === 'unreadable') $missing[] = 'SMTP_PASS';
         return [
@@ -210,6 +212,26 @@ function secret_unlock(string $stored): ?string
 }
 
 /* Where the email password comes from: env, saved, unreadable or '' (none). */
+/* The account that signs in to the mail server and sends: the one an admin connected on the
+   Notifications page, or else SMTP_USER. With SMTP_PASS in the hosting, SMTP_USER counts. */
+function smtp_user(): string
+{
+    if ((string) cfg('SMTP_PASS', '') === '') {
+        try { $own = setting_now('smtp_user'); } catch (Throwable $e) { $own = ''; }
+        if ($own !== '') return $own;
+    }
+    return (string) cfg('SMTP_USER', '');
+}
+
+/* The address emails come from. Google only sends as the account that signed in, so an
+   account of one's own is also the sender. */
+function mail_from(): string
+{
+    $user = smtp_user();
+    if ((string) cfg('MAIL_TRANSPORT', 'log') === 'smtp' && $user !== (string) cfg('SMTP_USER', '') && valid_email($user)) return $user;
+    return (string) cfg('MAIL_FROM', setting('email', ''));
+}
+
 function smtp_pass_source(): string
 {
     if ((string) cfg('SMTP_PASS', '') !== '') return 'env';
@@ -363,27 +385,27 @@ function log_mail(array $headers, string $body): bool
 
 /* Signs in to the mail server with $pass and stops there: checks a password before
    it's saved. Throws with the reason when the sign in fails. */
-function smtp_login_test(string $pass): void
+function smtp_login_test(string $pass, ?string $user = null): void
 {
-    smtp_send('', [], [], '', $pass);
+    smtp_send('', [], [], '', $pass, $user);
 }
 
 /* $pass is only given by smtp_login_test(); then nothing is sent. */
-function smtp_send(string $from, array $to, array $headers, string $body, ?string $pass = null): bool
+function smtp_send(string $from, array $to, array $headers, string $body, ?string $pass = null, ?string $as = null): bool
 {
     $login_only = $pass !== null;
     $host = (string) cfg('SMTP_HOST', '');
     $port = (int) cfg('SMTP_PORT', 587);
     $secure = strtolower((string) cfg('SMTP_SECURE', 'tls'));
-    $user = (string) cfg('SMTP_USER', '');
+    $user = $login_only && $as !== null ? $as : smtp_user();
     $pass = $pass ?? smtp_password();
     // Google shows app passwords in groups of four; the spaces aren't part of it
     if (preg_match('/(^|\.)(gmail|google|googlemail)\.com$/i', $host)) $pass = preg_replace('/\s+/', '', $pass);
     if ($host === '') throw new RuntimeException('SMTP_HOST is not set');
     if ($user !== '' && $pass === '') {
         throw new RuntimeException(smtp_pass_source() === 'unreadable'
-            ? 'The saved email password can\'t be read any more. Paste it again under Email password on the Notifications page.'
-            : 'No email password yet, so the email account can\'t be signed in to. Paste the app password under Email password on the Notifications page.');
+            ? 'The saved email password can\'t be read any more. Paste it again under Email account on the Notifications page.'
+            : 'No email password yet, so the email account can\'t be signed in to. Paste the app password under Email account on the Notifications page.');
     }
 
     $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $host]]);
