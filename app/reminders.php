@@ -109,8 +109,7 @@ function run_due_jobs_later(): void
     static $set = false;
     if ($set || (int) setting('jobs_at', '0') > time() - 300) return; // the scheduler is running
     $set = true;
-    register_shutdown_function(function () {
-        if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    after_page(function () {
         try { run_due_jobs(); } catch (Throwable $e) { error_log('Scheduled work failed: ' . $e->getMessage()); }
     });
 }

@@ -64,8 +64,7 @@ function reset_send(int $id, ?array $a): bool
     update('admin_resets', $id, ['code' => reset_mark($id, 'email', $code)]);
     $ip = client_ip();
     $agent = clean_line((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 160);
-    register_shutdown_function(function () use ($a, $code, $ip, $agent) {
-        if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    after_page(function () use ($a, $code, $ip, $agent) {
         $shown = substr($code, 0, 3) . ' ' . substr($code, 3);
         $say = ['Someone asked for a new password for the dashboard login ' . h($a['email']) . '. Type this code on the page that asked for it:',
             '<strong style="font-size:28px;letter-spacing:0.12em">' . $shown . '</strong>',
@@ -142,8 +141,7 @@ function reset_finish(array $r, array $a, string $new): void
         '<strong>Wasn\'t it you?</strong> Use “Forgot password?” yourself right away, change the password of this mailbox, and check the logins in Settings.'];
     $rows = ['When' => local_stamp(now_utc()) . ' Eastern Time', 'Internet address' => client_ip()];
     $plain = array_map(fn($s) => html_entity_decode(strip_tags($s), ENT_QUOTES, 'UTF-8'), $say);
-    register_shutdown_function(function () use ($a, $say, $plain, $rows) {
-        if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    after_page(function () use ($a, $say, $plain, $rows) {
         try { send_mail($a['email'], 'Your dashboard password was changed', email_text('Your password was changed', $plain, $rows), email_html('Your password was changed', $say, $rows), null, [], ['kind' => 'account', 'type' => 'reset_done']); }
         catch (Throwable $e) { error_log('Reset notice: ' . $e->getMessage()); }
         try {

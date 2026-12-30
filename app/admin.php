@@ -184,8 +184,7 @@ function admin_head(string $title, string $nav = ''): void
     $me = admin();
     if ($me && !loaded_ahead()) {
         sync_overdue();
-        register_shutdown_function(function () { // asks Stripe or PayPal, so it waits until the page was sent
-            if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+        after_page(function () { // asks Stripe or PayPal, so it waits until the page was sent
             try { release_stale_holds(); } catch (Throwable $e) { error_log('Stale holds: ' . $e->getMessage()); }
         });
         run_due_jobs_later();

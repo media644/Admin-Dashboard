@@ -447,3 +447,7 @@ td .badge-discuss, td .badge-stage-discuss { white-space: normal; border-radius:
 .proofs li { padding: 4px 12px; border-radius: 999px; background: #e6e6e6; color: var(--muted); }
 .proofs li.is-now { background: #000; color: #fff; }
 .proofs li.is-done { background: #fff; color: #000; box-shadow: inset 0 0 0 1px #000; }
+
+/* the email account: one field under the other where there is little room */
+#password .field { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) { #password .inline-form { display: grid; grid-template-columns: minmax(0, 1fr); } }
