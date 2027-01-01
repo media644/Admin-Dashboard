@@ -499,12 +499,12 @@
     ]
    },
    {
-    "title": "How ordering works",
+    "title": "Order Process",
     "fields": [
      {
       "key": "index.how.heading1",
       "kind": "Heading",
-      "text": "How ordering works"
+      "text": "Order Process"
      },
      {
       "key": "index.how.heading2",
@@ -539,12 +539,12 @@
      {
       "key": "index.how.heading4",
       "kind": "Heading",
-      "text": "Get your media"
+      "text": "Sign Your Agreement"
      },
      {
       "key": "index.how.text3",
       "kind": "Text",
-      "text": "We will email you when your completed media is ready to download and share, within 3–5 business days."
+      "text": "We want to make sure we have the details of your service covered in writing and we both agree to those details."
      }
     ]
    },
@@ -560,16 +560,6 @@
       "key": "index.faq.text1",
       "kind": "Text",
       "text": "The things clients ask us most. Don't see yours? Get in touch."
-     },
-     {
-      "key": "index.faq.heading2",
-      "kind": "Heading",
-      "text": "Still have questions?"
-     },
-     {
-      "key": "index.faq.text2",
-      "kind": "Text",
-      "text": "Email or call and we'll help you work out what you need."
      },
      {
       "key": "index.faq.question1",
@@ -650,6 +640,16 @@
       "key": "index.faq.text8",
       "kind": "Text",
       "text": "Download our [residential pre shoot checklist](resources.html). It walks homeowners through getting each room camera ready."
+     },
+     {
+      "key": "index.faq.heading2",
+      "kind": "Heading",
+      "text": "Still have questions?"
+     },
+     {
+      "key": "index.faq.text2",
+      "kind": "Text",
+      "text": "Email or call and we'll help you work out what you need."
      }
     ]
    },
