@@ -33,8 +33,9 @@ function stripe_event(array $event): void
             apply_intent($b, $obj);
             break;
         case 'payment_intent.payment_failed':
-            $bank = in_array($b['payment_status'], ['processing', 'awaiting_transfer'], true) || ($obj['last_payment_error']['payment_method']['type'] ?? '') === 'us_bank_account';
-            mark_failed($b, $pi, stripe_why($obj['last_payment_error'] ?? []), $key, $bank && $b['status'] === 'confirmed');
+            $checked = $b['payment_status'] === 'verifying'; // the 1 cent deposit didn't work out
+            $bank = $checked || in_array($b['payment_status'], ['processing', 'awaiting_transfer'], true) || ($obj['last_payment_error']['payment_method']['type'] ?? '') === 'us_bank_account';
+            mark_failed($b, $pi, stripe_why($obj['last_payment_error'] ?? []), $key, $checked || ($bank && $b['status'] === 'confirmed'));
             break;
         case 'payment_intent.partially_funded':
             $left = (int) ($obj['next_action']['display_bank_transfer_instructions']['amount_remaining'] ?? 0);

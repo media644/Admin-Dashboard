@@ -743,8 +743,8 @@ function seed_documents(PDO $pdo): void
 {
     $st = $pdo->prepare('INSERT INTO documents (slug, title, description, file_url, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
     foreach ([
-        ['media-services-agreement', 'Media services agreement', "Sets out the scope of work so we're both clear on what's included. It protects you and us in the unlikely event of a dispute.", 'assets/docs/Media-Services-Agreement.pdf'],
-        ['residential-pre-shoot-checklist', 'Residential pre shoot checklist', 'A handy checklist to help homeowners get their home ready for a real estate shoot.', 'assets/docs/Residential-Pre-Shoot-Checklist.pdf'],
+        ['media-services-agreement', 'Media Services Agreement', "Sets out the scope of work so we're both clear on what's included. It protects you and us in the unlikely event of a dispute.", 'assets/docs/Media-Services-Agreement.pdf'],
+        ['residential-pre-shoot-checklist', 'Residential Pre Shoot Checklist', 'A handy checklist to help homeowners get their home ready for a real estate shoot.', 'assets/docs/Residential-Pre-Shoot-Checklist.pdf'],
     ] as $i => $d) $st->execute([...$d, $i + 1, gmdate('Y-m-d H:i:s')]);
 }
 
@@ -773,11 +773,11 @@ function crm_start(PDO $pdo): void
     $old = $run("SELECT id, size_bytes FROM documents WHERE slug = 'media-services-agreement'")->fetch(PDO::FETCH_ASSOC);
     if ($old && (int) $old['size_bytes'] > 0) {
         $run("INSERT INTO documents (slug, title, description, file_name, mime, size_bytes, data, version, sort, active, purposes, updated_at)
-              SELECT 'media-services-agreement-before-2027', 'Media services agreement, earlier version', 'Replaced by version 20 in December 2026.', file_name, mime, size_bytes, data, version, 90, 1, 'internal', ? FROM documents WHERE id = ?", [$now, (int) $old['id']]);
+              SELECT 'media-services-agreement-before-2027', 'Media Services Agreement, earlier version', 'Replaced by version 20 in December 2026.', file_name, mime, size_bytes, data, version, 90, 1, 'internal', ? FROM documents WHERE id = ?", [$now, (int) $old['id']]);
         $run('UPDATE documents SET file_name = NULL, mime = NULL, size_bytes = 0, data = NULL, version = version + 1 WHERE id = ?', [(int) $old['id']]);
     }
     if ($run("SELECT id FROM documents WHERE slug = 'creative-process'")->fetchColumn() === false) {
-        $run('INSERT INTO documents (slug, title, description, file_url, sort, active, updated_at) VALUES (?, ?, ?, ?, 1, 1, ?)', ['creative-process', 'Our creative process',
+        $run('INSERT INTO documents (slug, title, description, file_url, sort, active, updated_at) VALUES (?, ?, ?, ?, 1, 1, ?)', ['creative-process', 'Our Creative Process',
             'What to expect when you work with us, in nine steps, from choosing your service to receiving your finished media.', 'assets/docs/Creative-Process.pdf', $now]);
     }
     foreach ([
@@ -1039,14 +1039,14 @@ function documents_january(PDO $pdo): void
     $guide = ['Client guides', 'resources,attachment', 'booking_confirmation'];
     foreach ([
         ['privacy-policy', 'Privacy Policy', 'How we collect, use, store, share and protect your personal information and your media.', 'Privacy-Policy', '', ['Before you book', 'resources', '']],
-        ['residential-guide', 'Residential real estate media client guide', 'How to get the home ready, give us access and plan amenity photos.', 'Residential-Real-Estate-Media-Client-Guide', 'residential', $guide],
-        ['commercial-guide', 'Commercial real estate media client guide', 'How to get the building ready, arrange access and let tenants and staff know.', 'Commercial-Real-Estate-Media-Client-Guide', 'commercial', $guide],
-        ['construction-guide', 'Construction site progress media client guide', 'Site visits, access and safety, and how we keep the same angles each time.', 'Construction-Site-Progress-Media-Client-Guide', 'construction', $guide],
-        ['events-guide', 'Event media coverage client guide', 'What to share with us first: your schedule, parking, check in and guests on camera.', 'Event-Media-Coverage-Client-Guide', 'events', $guide],
-        ['sports-guide', 'Sports media coverage client guide', 'Venue access, lighting and weather, and consent for minor athletes.', 'Sports-Media-Coverage-Client-Guide', 'sports', $guide],
-        ['business-guide', 'Business promotional media client guide', 'How to prepare your message, your space, your team and your branding.', 'Business-Promotional-Media-Client-Guide', 'business', $guide],
-        ['food-guide', 'Food photography client guide', 'How to prepare your dishes, plates and timing for the shoot.', 'Food-Photography-Client-Guide', 'food', $guide],
-        ['headshots-guide', 'Professional headshots client guide', 'What to wear, how to get camera ready and where we can meet.', 'Professional-Headshots-Client-Guide', 'headshots', $guide],
+        ['residential-guide', 'Residential Real Estate Media Client Guide', 'How to get the home ready, give us access and plan amenity photos.', 'Residential-Real-Estate-Media-Client-Guide', 'residential', $guide],
+        ['commercial-guide', 'Commercial Real Estate Media Client Guide', 'How to get the building ready, arrange access and let tenants and staff know.', 'Commercial-Real-Estate-Media-Client-Guide', 'commercial', $guide],
+        ['construction-guide', 'Construction Site Progress Media Client Guide', 'Site visits, access and safety, and how we keep the same angles each time.', 'Construction-Site-Progress-Media-Client-Guide', 'construction', $guide],
+        ['events-guide', 'Event Media Coverage Client Guide', 'What to share with us first: your schedule, parking, check in and guests on camera.', 'Event-Media-Coverage-Client-Guide', 'events', $guide],
+        ['sports-guide', 'Sports Media Coverage Client Guide', 'Venue access, lighting and weather, and consent for minor athletes.', 'Sports-Media-Coverage-Client-Guide', 'sports', $guide],
+        ['business-guide', 'Business Promotional Media Client Guide', 'How to prepare your message, your space, your team and your branding.', 'Business-Promotional-Media-Client-Guide', 'business', $guide],
+        ['food-guide', 'Food Photography Client Guide', 'How to prepare your dishes, plates and timing for the shoot.', 'Food-Photography-Client-Guide', 'food', $guide],
+        ['headshots-guide', 'Professional Headshots Client Guide', 'What to wear, how to get camera ready and where we can meet.', 'Professional-Headshots-Client-Guide', 'headshots', $guide],
     ] as $i => [$slug, $title, $about, $file, $service, [$section, $use, $to]]) {
         if ($run('SELECT id FROM documents WHERE slug = ?', [$slug])->fetchColumn() !== false) continue;
         $run('INSERT INTO documents (slug, title, description, file_url, sort, active, section, purposes, services, audience, attach_to, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)',
@@ -1056,6 +1056,28 @@ function documents_january(PDO $pdo): void
     $run("UPDATE documents SET description = ? WHERE slug = 'creative-process' AND description = ?", [
         'What to expect when you work with us, in nine steps, from choosing your service to receiving your finished media within 3–5 business days.',
         'What to expect when you work with us, in nine steps, from choosing your service to receiving your finished media.']);
+}
+
+/* Version 17, January 1, 2027: document titles written like titles, as the client asked. They
+   are read on the Client Resources page and in the confirmation email. A title that was
+   changed in the admin stays. */
+function document_titles(PDO $pdo): void
+{
+    $st = $pdo->prepare('UPDATE documents SET title = ?, updated_at = ? WHERE slug = ? AND title = ?');
+    foreach ([
+        'creative-process' => ['Our creative process', 'Our Creative Process'],
+        'media-services-agreement' => ['Media services agreement', 'Media Services Agreement'],
+        'media-services-agreement-before-2027' => ['Media services agreement, earlier version', 'Media Services Agreement, earlier version'],
+        'residential-guide' => ['Residential real estate media client guide', 'Residential Real Estate Media Client Guide'],
+        'commercial-guide' => ['Commercial real estate media client guide', 'Commercial Real Estate Media Client Guide'],
+        'construction-guide' => ['Construction site progress media client guide', 'Construction Site Progress Media Client Guide'],
+        'events-guide' => ['Event media coverage client guide', 'Event Media Coverage Client Guide'],
+        'sports-guide' => ['Sports media coverage client guide', 'Sports Media Coverage Client Guide'],
+        'business-guide' => ['Business promotional media client guide', 'Business Promotional Media Client Guide'],
+        'food-guide' => ['Food photography client guide', 'Food Photography Client Guide'],
+        'headshots-guide' => ['Professional headshots client guide', 'Professional Headshots Client Guide'],
+        'residential-pre-shoot-checklist' => ['Residential pre shoot checklist', 'Residential Pre Shoot Checklist'],
+    ] as $slug => [$old, $new]) $st->execute([$new, gmdate('Y-m-d H:i:s'), $slug, $old]);
 }
 
 /* Brings the prices already in a database up to the price sheet above. Categories are

@@ -159,7 +159,7 @@
      {
       "key": "index.stack-residential.text1",
       "kind": "Text",
-      "text": "Photos, virtual tours and floor plans that show a home at its best. Built for agents, brokers, builders and homeowners."
+      "text": "Photo, video, virtual tours and floor plans that show a home at its best. Built for agents, brokers, builders and homeowners."
      },
      {
       "key": "index.stack-residential.item1",
@@ -185,6 +185,11 @@
       "key": "index.stack-residential.item5",
       "kind": "List item",
       "text": "Floor plans"
+     },
+     {
+      "key": "index.stack-residential.item6",
+      "kind": "List item",
+      "text": "4K Video"
      }
     ]
    },
@@ -229,7 +234,7 @@
      {
       "key": "index.stack-construction.text1",
       "kind": "Text",
-      "text": "12 or more site visits where we capture photos at precise angles and altitudes give owners, lenders and stakeholders a clear record of progress."
+      "text": "12 or more site visits where we capture photos at precise angles and altitudes to give owners, lenders and stakeholders a clear record of progress."
      },
      {
       "key": "index.stack-construction.item1",
@@ -349,7 +354,7 @@
      {
       "key": "index.stack-food.item1",
       "kind": "List item",
-      "text": "Plated and overhead dish photography"
+      "text": "Straight-on, angled and overhead photos"
      },
      {
       "key": "index.stack-food.item2",
@@ -404,7 +409,7 @@
      {
       "key": "index.stack-web-development.text1",
       "kind": "Text",
-      "text": "Fast, custom websites that turn visitors into customers, from a five page site to a full web app with accounts, payments and booking."
+      "text": "Fast, custom websites that turn visitors into customers, from a five page site to a full web app with accounts, payments and booking. You can also add a custom CRM and client management dashboard."
      },
      {
       "key": "index.stack-web-development.item1",
@@ -444,7 +449,7 @@
      {
       "key": "index.vs.text1",
       "kind": "Text",
-      "text": "Most projects need more than one kind of shot. We cover all of them, so you only have one team to brief."
+      "text": "Many projects require more than one type of media. We cover all of them, so you only have one team to brief."
      },
      {
       "key": "index.vs.heading2",
@@ -454,7 +459,7 @@
      {
       "key": "index.vs.label1",
       "kind": "List item",
-      "text": "A drone pilot, a photographer and a media professional to coordinate"
+      "text": "A drone pilot, photographer, and videographer to coordinate with"
      },
      {
       "key": "index.vs.label2",
@@ -494,12 +499,12 @@
     ]
    },
    {
-    "title": "How ordering works",
+    "title": "Order Process",
     "fields": [
      {
       "key": "index.how.heading1",
       "kind": "Heading",
-      "text": "How ordering works"
+      "text": "Order Process"
      },
      {
       "key": "index.how.heading2",
@@ -509,7 +514,7 @@
      {
       "key": "index.how.text1",
       "kind": "Text",
-      "text": "Choose a service on our order page, enter the service address and choose what you need."
+      "text": "Choose a service on our order page, enter the service address and provide any specific details."
      },
      {
       "key": "index.how.heading3",
@@ -534,12 +539,12 @@
      {
       "key": "index.how.heading4",
       "kind": "Heading",
-      "text": "Get your media"
+      "text": "Sign Your Agreement"
      },
      {
       "key": "index.how.text3",
       "kind": "Text",
-      "text": "We will email you when your completed media is ready to download and share, within 3–5 business days."
+      "text": "We want to make sure we have the details of your service covered in writing and we both agree to those details."
      }
     ]
    },
@@ -555,16 +560,6 @@
       "key": "index.faq.text1",
       "kind": "Text",
       "text": "The things clients ask us most. Don't see yours? Get in touch."
-     },
-     {
-      "key": "index.faq.heading2",
-      "kind": "Heading",
-      "text": "Still have questions?"
-     },
-     {
-      "key": "index.faq.text2",
-      "kind": "Text",
-      "text": "Email or call and we'll help you work out what you need."
      },
      {
       "key": "index.faq.question1",
@@ -645,6 +640,16 @@
       "key": "index.faq.text8",
       "kind": "Text",
       "text": "Download our [residential pre shoot checklist](resources.html). It walks homeowners through getting each room camera ready."
+     },
+     {
+      "key": "index.faq.heading2",
+      "kind": "Heading",
+      "text": "Still have questions?"
+     },
+     {
+      "key": "index.faq.text2",
+      "kind": "Text",
+      "text": "Email or call and we'll help you work out what you need."
      }
     ]
    },
@@ -695,7 +700,7 @@
      {
       "key": "services.residential.text1",
       "kind": "Text",
-      "text": "Photos, virtual tours and floor plans that show a home at its best."
+      "text": "Photo, video, virtual tours and floor plans that show a home at its best."
      },
      {
       "key": "services.residential.heading2",
@@ -726,6 +731,11 @@
       "key": "services.residential.label6",
       "kind": "List item",
       "text": "Detail shots of finishes and features"
+     },
+     {
+      "key": "services.residential.label7",
+      "kind": "List item",
+      "text": "4K Video"
      },
      {
       "key": "services.residential.heading3",
@@ -865,7 +875,7 @@
      {
       "key": "services.construction.text1",
       "kind": "Text",
-      "text": "12 or more site visits where we capture photos at precise angles and altitudes give owners, lenders and stakeholders a clear record of progress."
+      "text": "12 or more site visits where we capture photos at precise angles and altitudes to give owners, lenders and stakeholders a clear record of progress."
      },
      {
       "key": "services.construction.heading2",
@@ -1150,7 +1160,7 @@
      {
       "key": "services.food.label1",
       "kind": "List item",
-      "text": "Plated and overhead dish photography"
+      "text": "Straight-on, angled and overhead photos"
      },
      {
       "key": "services.food.label2",
@@ -1308,6 +1318,11 @@
       "text": "Online stores, web apps, animation and 3D"
      },
      {
+      "key": "services.web-development.label5",
+      "kind": "List item",
+      "text": "Optional: a custom CRM and client management dashboard"
+     },
+     {
       "key": "services.web-development.heading3",
       "kind": "Heading",
       "text": "Packages"
@@ -1331,6 +1346,11 @@
       "key": "services.web-development.item3",
       "kind": "List item",
       "text": "A CMS so you can edit text and photos yourself."
+     },
+     {
+      "key": "services.web-development.item4",
+      "kind": "List item",
+      "text": "A custom CRM and client management dashboard can be added to your project. Manage your leads, clients, bookings and other business activities from one central dashboard."
      }
     ]
    },
@@ -1537,7 +1557,7 @@
      {
       "key": "about.with.text3",
       "kind": "Text",
-      "text": "Choose a service on our [order page](order.html), enter the service address and choose what you need. Pay online and your shoot is booked."
+      "text": "Choose a service on our [order page](order.html), enter the service address and provide any specific details. Pay online and your shoot is booked."
      },
      {
       "key": "about.with.heading4",

@@ -567,7 +567,7 @@ function send_invoice_reminder(array $b, array $r): bool|string
     if (!$inv || $inv['status'] !== 'open' || invoice_balance($inv) <= 0) return 'Not sent: the invoice was paid or cancelled.';
     if ($b['status'] === 'cancelled') return 'Not sent: the booking was cancelled.';
     if ((explode(':', $r['event_key'])[1] ?? '') !== $inv['due_on']) return 'Not sent: the due date moved.';
-    if ($b['payment_status'] === 'processing') return 'Not sent: the customer\'s bank payment is on its way.';
+    if (in_array($b['payment_status'], ['processing', 'verifying'], true)) return 'Not sent: the customer\'s bank payment is on its way.';
     if (in_array($b['payment_status'], ['refunded', 'disputed'], true)) return 'Not sent: the payment is ' . $b['payment_status'] . '.';
     $today = now_local()->format('Y-m-d');
     if ($r['automation'] === 'invoice_before' && $today >= $inv['due_on']) return 'Not sent: the due date had already come.';

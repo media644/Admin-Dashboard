@@ -1,8 +1,9 @@
 <?php
 /* Stripe, through its REST API (https://docs.stripe.com/api), the same calls the
-   official libraries make. Cards and bank logins are typed into Stripe's own fields (the
-   Payment Element on the booking page, or Stripe's Checkout page), so card and account
-   numbers never touch this server. The customer's bank is asked to confirm every card
+   official libraries make. Cards are typed into Stripe's own fields (the Payment Element on
+   the booking page, or Stripe's Checkout page). A bank account's numbers are typed on the
+   booking page, and Stripe's script sends them from the browser straight to Stripe. Card and
+   account numbers never touch this server. The customer's bank is asked to confirm every card
    payment (3D Secure); Stripe's fields show that step too.
 
    The secret key comes from STRIPE_SECRET_KEY (environment or app/config.php). With no
@@ -38,8 +39,14 @@ function stripe_description(array $b): string
     return (is_deposit($b) && paid_so_far($b) <= 0 ? kind_word($b, 'Deposit', 'First payment') . ' for booking ' : 'Booking ') . $b['ref'] . ', ' . $b['service_name'];
 }
 
-/* A bank account is confirmed at once by signing in to the bank (Financial Connections),
-   never with small deposits that take days. */
+/* On the booking page the customer types the routing and account number. Stripe then checks
+   that the account is theirs: it sends 1 cent with a code, which takes 1 to 2 business days,
+   and emails a link to enter that code. Only then is the payment taken. */
+const STRIPE_ACH_TYPED = ['us_bank_account' => ['verification_method' => 'microdeposits']];
+const BANK_CHECK_DAYS = 10; // as long as Stripe waits for the code
+
+/* On Stripe's own page (payment links and invoices) the customer signs in to the bank
+   instead, and the account is confirmed at once. */
 const STRIPE_ACH_OPTIONS = ['us_bank_account' => ['verification_method' => 'instant']];
 
 /* Whether bank payments can be offered: ticked in Settings, and ACH Direct Debit is switched on
@@ -87,14 +94,14 @@ function stripe_intent_for(array $b): array
 {
     $ach = $b['payment_method'] === 'ach';
     $amount = booking_due_now($b);
-    $options = $ach ? STRIPE_ACH_OPTIONS : stripe_card_options();
+    $options = $ach ? STRIPE_ACH_TYPED : stripe_card_options();
     return stripe('POST', 'payment_intents', [
         'amount' => $amount,
         'currency' => 'usd',
         'payment_method_types' => [$ach ? 'us_bank_account' : 'card'],
         'description' => stripe_description($b),
         'metadata' => ['booking_ref' => $b['ref'], 'part' => is_deposit($b) ? 'deposit' : 'full'],
-    ] + ($options ? ['payment_method_options' => $options] : []), 'intent-' . $b['ref'] . '-' . $b['payment_method'] . '-' . $amount . ($options && !$ach ? '-check' : ''));
+    ] + ($options ? ['payment_method_options' => $options] : []), 'intent-' . $b['ref'] . '-' . $b['payment_method'] . '-' . $amount . ($ach ? '-typed' : ($options ? '-check' : '')));
 }
 
 /* Why a payment didn't go through, for the history and the emails. Stripe words some
@@ -103,6 +110,12 @@ function stripe_why(array $error): string
 {
     $why = (string) ($error['message'] ?? '');
     if (($error['code'] ?? '') === 'payment_intent_authentication_failure') return 'The bank\'s security check wasn\'t finished.';
+    $check = [
+        'payment_method_microdeposit_failed' => 'The 1 cent deposit didn\'t reach that account. Check the routing and account number.',
+        'payment_method_microdeposit_verification_attempts_exceeded' => 'The code from the 1 cent deposit was wrong too many times.',
+        'payment_method_microdeposit_verification_timeout' => 'The code from the 1 cent deposit wasn\'t entered in time.',
+    ][$error['code'] ?? ''] ?? null;
+    if ($check) return $check;
     return preg_match('/Payment(Intent|Method)|payment_method|\bAPI\b/', $why) ? 'The payment wasn\'t finished.' : $why;
 }
 

@@ -13,7 +13,7 @@ function schedule_days(string $from, string $to): array
 {
     $out = [];
     $list = rows("SELECT * FROM bookings WHERE day >= ? AND day <= ? AND start_time <> '' AND status IN ('pending', 'confirmed', 'completed')
-        AND NOT (status = 'pending' AND payment_method IN ('card', 'ach', 'paypal') AND payment_status IN ('unpaid', 'pending', 'failed') AND hold_until IS NOT NULL AND hold_until < ?)
+        AND NOT (status = 'pending' AND payment_method IN ('card', 'ach', 'paypal') AND payment_status IN ('unpaid', 'pending', 'verifying', 'failed') AND hold_until IS NOT NULL AND hold_until < ?)
         ORDER BY day, start_time, id", [$from, $to, now_utc()]);
     foreach ($list as $b) $out[$b['day']][] = $b;
     return $out;
@@ -22,7 +22,7 @@ function schedule_days(string $from, string $to): array
 /* Is it paid? As [mark, words]: the mark decides how it looks on the calendar. */
 function schedule_state(array $b): array
 {
-    if ($b['status'] === 'pending' && in_array($b['payment_method'], HELD_WAYS, true)) return ['wait', 'Paying now'];
+    if ($b['status'] === 'pending' && in_array($b['payment_method'], HELD_WAYS, true)) return ['wait', $b['payment_status'] === 'verifying' ? 'Bank check, not booked yet' : 'Paying now'];
     $s = $b['payment_status'];
     if ($s === 'paid') return ['paid', 'Paid'];
     if (in_array($s, ['overdue', 'failed', 'expired', 'disputed'], true)) return ['late', pay_state($b)];

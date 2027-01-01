@@ -56,7 +56,7 @@ if (is_post()) {
             if ($pay === 'paid' && $b['payment_status'] !== 'paid') mark_paid(booking_by_id($id), 'marked paid in admin', '', null, false, $who);
             if ($status === 'cancelled' && $b['status'] !== 'cancelled') {
                 // a payment that was started, or a transfer that was expected, isn't taken any more
-                if (in_array($b['payment_status'], ['unpaid', 'pending', 'failed', 'awaiting_transfer', 'expired'], true)) stripe_cancel_payment($b['stripe_session_id']);
+                if (in_array($b['payment_status'], ['unpaid', 'pending', 'verifying', 'failed', 'awaiting_transfer', 'expired'], true)) stripe_cancel_payment($b['stripe_session_id']);
                 if ($b['payment_status'] === 'awaiting_transfer') update('bookings', $id, ['payment_status' => 'expired']);
                 void_invoice(booking_by_id($id), 'the booking was cancelled');
             }
@@ -350,6 +350,7 @@ admin_head($b['ref'], 'bookings');
     <?php if ($b['bill_address']): ?><div><dt>Billing address</dt><dd><?= h($b['bill_address']) ?></dd></div><?php endif; ?>
     <?php if ($b['po_number']): ?><div><dt>PO number</dt><dd><?= h($b['po_number']) ?></dd></div><?php endif; ?>
     <?php if ($b['company_ein']): ?><div><dt>EIN</dt><dd><?= h($b['company_ein']) ?></dd></div><?php endif; ?>
+    <?php if ($b['payment_status'] === 'verifying' && $b['status'] === 'pending'): ?><div><dt>Bank check</dt><dd>Stripe sent 1 cent with a code to the customer's account and emailed them a link to enter it. <?= has_day($b) ? 'The time is held' : 'The order waits' ?> until <?= h((new DateTimeImmutable((string) $b['hold_until'], new DateTimeZone('UTC')))->setTimezone(business_tz())->format('F j, g:i A')) ?>.<br><span class="muted">It books itself once the code is right. Nothing was taken yet.</span></dd></div><?php endif; ?>
     <?php if ($transfer && in_array($b['payment_status'], ['awaiting_transfer', 'expired'], true)): ?><div><dt>Transfer</dt><dd><?= h(money((int) $transfer['amount'], true)) ?>, reference <strong><?= h($transfer['reference']) ?></strong><?= $b['pay_by'] ? ', expected by ' . h(short_day($b['pay_by'])) : '' ?>.<br><span class="muted"><?= $transfer['via'] === 'stripe' ? 'Stripe matches it and marks this order paid by itself.' : 'It goes to your own bank account: record it below when it arrives.' ?></span></dd></div><?php endif; ?>
   </dl>
   <?php if ($inv): ?>
@@ -438,7 +439,7 @@ admin_head($b['ref'], 'bookings');
     <?php if ($agreement): ?>
     <?php $sign = in_array($agreement['status'], ['client_signed', 'signed'], true) ? row('SELECT client_sign, file_pdf FROM agreements WHERE id = ?', [(int) $agreement['id']]) : null; ?>
     <dl class="facts">
-      <div><dt>Document</dt><dd><?= h((string) $agreement['file_name']) ?></dd></div>
+      <div><dt>Document</dt><dd><?= h(agreement_title($agreement)) ?></dd></div>
       <?php if ($agreement['sent_at']): ?><div><dt>Link sent</dt><dd><?= h(local_stamp($agreement['sent_at'])) ?> to <?= h($agreement['client_email']) ?></dd></div><?php endif; ?>
       <?php if ($sign): ?>
       <div><dt>Customer</dt><dd><?php if ($sign['client_sign']): ?><img class="signature" src="<?= h('data:image/png;base64,' . $sign['client_sign']) ?>" alt="Signature of <?= h($agreement['client_name']) ?>"><?php endif; ?>

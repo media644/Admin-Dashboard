@@ -67,6 +67,12 @@ function agreement_known(?string $sha): ?array
     return null;
 }
 
+/* What a saved agreement is called: our own ones by their name, another by its document's title. */
+function agreement_title(array $a): string
+{
+    return (agreement_known($a['file_hash'] ?? AGREEMENTS['shoot']['sha'])['name'] ?? '') ?: (string) $a['file_name'];
+}
+
 /* ---------- when ---------- */
 /* What still has to be set up before the business can sign, or ''. */
 function agreement_problem(): string
@@ -368,10 +374,10 @@ function agreement_when(array $f): string { return $f['day'] === DATE_OPEN ? DAT
 function agreement_record(array $a, array $b, array $f, ?array $us): Pdf
 {
     $when = fn(string $utc) => (new DateTimeImmutable($utc, new DateTimeZone('UTC')))->setTimezone(business_tz())->format('F j, Y, g:i A') . ' Eastern Time';
-    $k = agreement_known($a['file_hash'] ?? AGREEMENTS['shoot']['sha']);
+    $name = agreement_title($a);
     $pdf = new Pdf();
     $pdf->text(60, 92, 'Signature record', 22, true, [23, 33, 43]);
-    $pdf->text(60, 114, 'Belongs to the ' . $a['file_name'] . ' for booking ' . $b['ref'] . '.', 10.5, false, [90, 100, 110]);
+    $pdf->text(60, 114, 'Belongs to the ' . $name . ' for booking ' . $b['ref'] . '.', 10.5, false, [90, 100, 110]);
     $y = 154;
     $part = function (string $title, array $rows) use ($pdf, &$y): void {
         $pdf->text(60, $y, $title, 13, true, [23, 33, 43]);
@@ -391,12 +397,12 @@ function agreement_record(array $a, array $b, array $f, ?array $us): Pdf
         'How' => $a['sign_way'] === 'upload' ? 'Added a photo of the signature on the website' : 'Drew the signature on the website',
         'Internet address' => $a['sign_ip'], 'Browser' => $a['sign_agent'],
         'Agreed to' => 'Ticked "I have read and agree to the ' . (in_array('process', $f['agreed'] ?? [], true) ? agreement_kind($b)['process']['name'] . '" and "I have read and agree to the ' : '')
-            . ($k['name'] ?? $a['file_name']) . '", then signed electronically. The agreement was shown with the details of the order.',
+            . $name . '", then signed electronically. The agreement was shown with the details of the order.',
     ]);
     if ($us) $part((string) setting('business_name'), ['Name' => $us['name'] . ', ' . $us['title'], 'Signed' => $when($us['at']),
         'How' => 'Signature on file, added ' . ($us['by'] !== '' ? 'in the dashboard by ' . $us['by'] : 'by the booking system' . ($us['together'] ? ' when the client signed' : ''))]);
-    $part('Document', ['Title' => $a['file_name'], 'Fingerprint' => 'SHA-256 ' . $a['file_hash']]);
-    $pdf->text(60, 762, setting('business_name') . ' · ' . $a['file_name'] . ' · Signature record', 8, false, [150, 150, 150]);
+    $part('Document', ['Title' => $name, 'Fingerprint' => 'SHA-256 ' . $a['file_hash']]);
+    $pdf->text(60, 762, setting('business_name') . ' · ' . $name . ' · Signature record', 8, false, [150, 150, 150]);
     return $pdf;
 }
 
