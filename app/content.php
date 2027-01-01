@@ -154,13 +154,20 @@ function document_fits(string $audience, array $b): bool
     return true;
 }
 
-/* Documents the owner attached to one of the automatic emails (app/templates.php). */
+/* Documents the owner attached to one of the automatic emails (app/templates.php). Never a
+   blank agreement: an order has its own copy, and that one is attached once it's signed. */
 function documents_attached(string $template, ?array $b): array
 {
-    $any = array_filter(documents(), fn($d) => document_has($d, 'attachment') && in_array($template, csv_list($d['attach_to']), true));
+    $any = array_filter(documents(), fn($d) => document_has($d, 'attachment') && !document_has($d, 'agreement') && in_array($template, csv_list($d['attach_to']), true));
     if (!$any) return [];
     if (!$b) return array_values(array_filter($any, fn($d) => $d['services'] === '' && $d['audience'] === 'all' && document_path($d) !== ''));
-    return array_values(array_filter(documents_for('attachment', $b), fn($d) => in_array($template, csv_list($d['attach_to']), true)));
+    return array_values(array_filter(documents_for('attachment', $b), fn($d) => !document_has($d, 'agreement') && in_array($template, csv_list($d['attach_to']), true)));
+}
+
+/* The ones of them that are made for this order's service, like its Client Guide. */
+function documents_for_service(string $template, array $b): array
+{
+    return array_values(array_filter(documents_attached($template, $b), fn($d) => csv_list($d['services']) !== [] && document_file((int) $d['id']) !== null));
 }
 
 /* A document as an email attachment: [name, type, contents], or null without a file. The

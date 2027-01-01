@@ -107,7 +107,7 @@ function catalog(bool $web = true): array
             'price' => $p['price_cents'] === null ? null : (int) $p['price_cents'],
             'tiers' => tiers_of($p['tiers']),
             'bullets' => lines_of($p['bullets']),
-        ] + ((int) $p['starting_at'] === 1 ? ['starting' => true] : []) + ($p['monthly_cents'] !== null ? ['monthly' => (int) $p['monthly_cents']] : []);
+        ] + (($in = included_addons($p)) ? ['included' => $in] : []) + ((int) $p['starting_at'] === 1 ? ['starting' => true] : []) + ($p['monthly_cents'] !== null ? ['monthly' => (int) $p['monthly_cents']] : []);
     }
     foreach ($adds as $a) {
         $byCat[$a['category_id']]['addons'][] = [
@@ -162,6 +162,13 @@ function catalog(bool $web = true): array
         'hours' => hours_list(),
         'area_text' => setting('area_text'),
     ];
+}
+
+/* The add ons that are already part of a package (their ids, ticked on the package's page):
+   they aren't offered with it, and never charged on top of it. */
+function included_addons(array $package): array
+{
+    return array_values(array_filter(array_map('intval', explode(',', (string) ($package['included_addons'] ?? '')))));
 }
 
 function service_row(string $slug): ?array
@@ -440,7 +447,7 @@ function price_choices(array $in): array
         if ($cents === null) $unknown = true;
         $items[] = ['label' => $package['full_name'] . ($sizeLabel ? ', ' . $sizeLabel : ''), 'cents' => $cents, 'kind' => 'package'];
 
-        $want = array_unique(array_map('intval', (array) ($in['addons'] ?? [])));
+        $want = array_diff(array_unique(array_map('intval', (array) ($in['addons'] ?? []))), included_addons($package)); // what the package has isn't charged again
         if ($want) {
             $list = rows('SELECT * FROM addons WHERE active = 1 AND category_id = ? ORDER BY sort, id', [$package['category_id']]);
             $valid = [];
@@ -770,11 +777,16 @@ function issue_invoice(array $b, string $by): array
     if (($b['terms_status'] ?? '') === 'requested') throw new InvalidArgumentException('This customer asked for Net 30. Approve or decline that first; the invoice then goes out by itself.');
     $inv = create_invoice($b, $by);
     $b = booking_by_id((int) $b['id']);
+    $refs = ['booking' => $b, 'invoice' => (int) $inv['id']];
+    $sent = null;
     if ($b['status'] === 'pending' && is_pay_after($b)) {
         update('bookings', (int) $b['id'], ['status' => 'confirmed', 'hold_until' => null, 'updated_at' => now_utc()]);
         $b = booking_by_id((int) $b['id']);
+        // the confirmation carries the invoice
+        $sent = send_confirmation_now($b, $inv);
+        if ($sent) run_note('invoice_send', 'invoice:' . (int) $inv['id'], $refs, 'successful', 'Included in the booking confirmation email.', '', mail_last_id());
     }
-    $sent = $inv['status'] !== 'paid' && auto_now('invoice_send', 'invoice:' . (int) $inv['id'], ['booking' => $b, 'invoice' => (int) $inv['id']]);
+    $sent ??= $inv['status'] !== 'paid' && auto_now('invoice_send', 'invoice:' . (int) $inv['id'], $refs);
     crm_sync((int) $b['id']);
     return [booking_by_id((int) $b['id']), $inv, $sent];
 }
@@ -1064,6 +1076,13 @@ function deposit_words(array $b, ?array $inv): string
     return 'Your deposit isn\'t refundable. The rest' . ($inv ? ', ' . h(money(invoice_balance($inv), true)) . ',' : '') . ' is due before we deliver your finished media.';
 }
 
+/* "a, b and c" */
+function word_list(array $words): string
+{
+    $words = array_values($words);
+    return count($words) > 1 ? implode(', ', array_slice($words, 0, -1)) . ' and ' . end($words) : (string) ($words[0] ?? '');
+}
+
 /* Where to send a transfer, as rows for an email. */
 function transfer_rows(array $t): array
 {
@@ -1120,38 +1139,74 @@ function booking_payment_words(array $b, ?array $inv, string $state): string
     return ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv, $b) : 'We\'ll email your invoice shortly.') . (has_day($b) ? ' Your time is held, and your booking' : ' Your booking') . ' is confirmed when ' . (is_web($b) && is_deposit($b) ? 'the first payment arrives. ' : 'it\'s paid. ') . implode(' ', how_to_pay($b));
 }
 
+/* How long the finished media takes, as in the client's Creative Process, agreement and
+   Client Guides (January 2027). The website says the same. */
+const DELIVERY_TIME = '3–5 business days';
+
 /* The customer's order email: "we received it" while it isn't confirmed, "you're booked"
-   once it is. With an invoice, it carries it as a PDF. */
-function send_booking_email(array $b, ?array $inv): bool|string
+   once it is. With an invoice, it carries it as a PDF.
+
+   The confirmation has everything in one email: the invoice, the signed agreement, the
+   coupon for the next order, and the documents set for this email on the Documents page,
+   like the Client Guide of the service. Only what is really there is attached and named:
+   an agreement that isn't signed by both yet follows by itself (send_signed_agreement),
+   and what is missing is written on the order. */
+function send_booking_email(array $b, ?array $inv, string $note = ''): bool|string
 {
     if ($b['status'] === 'cancelled') return 'Not sent: the booking was cancelled.';
     $id = (int) $b['id'];
     $state = booking_state($b);
     $owed = $inv && invoice_balance($inv) > 0;
-    $rows = booking_rows($b);
+    $rows = ($note !== '' ? ['Note' => $note] : []) + booking_rows($b);
     if ($state === 'transfer' && ($t = transfer_of($b))) $rows = transfer_rows($t) + $rows;
     if ($inv) $rows['Invoice'] = $inv['number'] . ($owed ? ($state === 'deposit' ? ', ' . money(invoice_balance($inv), true) . ' still to pay' : (is_web($b) && is_deposit($b) ? ', ' . money(owed_now($b, $inv), true) . ' due now' : ', due ' . due_day($inv))) : ', paid');
     $words = booking_payment_words($b, $inv, $state);
     $agreed = agreement_of($b);
-    $copy = $b['status'] === 'confirmed' ? 'We\'ll email you the signed copy.' : 'Once your booking is confirmed, we email you the signed copy.';
+    $confirmed = $b['status'] === 'confirmed';
+    $copy = $confirmed ? agreement_signed_copy($b) : null;
     $title = agreement_kind($b)['name'];
-    $sign = ['client_signed' => 'You signed the ' . $title . '. ' . $copy, 'signed' => 'Your ' . $title . ' is signed by both of us. ' . $copy,
+    $later = $confirmed ? 'We\'ll email you the signed copy.' : 'Once your booking is confirmed, we email you the signed copy.';
+    $sign = ['client_signed' => 'You signed the ' . $title . '. ' . $later, 'signed' => $copy ? 'Your signed ' . $title . ' is attached. Please keep it.' : 'Your ' . $title . ' is signed by both of us. ' . $later,
         'sent' => 'Please sign your ' . $title . ' with the button below: we can\'t start work without it.'][$agreed['status'] ?? ''] ?? '';
     if (!$agreed && $state === 'quote') $sign = 'With the final price you also get a link to read and sign the ' . $title . '.';
-    $ok = send_template($b['status'] === 'confirmed' ? 'booking_confirmation' : 'order_confirmation', [
+    $guide = '';
+    $missing = [];
+    if ($confirmed) {
+        // the documents for this service, by name, as far as their files are there
+        $docs = array_column(array_filter(documents_attached('booking_confirmation', $b), fn($d) => document_file((int) $d['id']) !== null), 'title');
+        if ($docs) $guide = 'Also attached: ' . word_list($docs) . '. Please read ' . (count($docs) > 1 ? 'them' : 'it') . ' before ' . kind_word($b, 'your shoot', 'we meet') . '.';
+        if (!is_web($b)) $rows['Delivery'] = 'Within ' . DELIVERY_TIME . ', with a secure download link by email';
+        $rows += coupon_row('booking_confirmation', $b);
+        $in = array_filter([$inv ? 'Invoice ' . $inv['number'] : '', $copy ? 'Signed ' . $title : '', ...$docs]);
+        if ($in) $rows['Attached'] = implode("\n", $in);
+        if (!$inv && !to_discuss($b) && $state !== 'processing') $missing[] = 'the invoice';
+        if (!$copy) $missing[] = 'the signed agreement';
+        if (!is_web($b) && !documents_for_service('booking_confirmation', $b)) $missing[] = 'a Client Guide for this service';
+    }
+    $ok = send_template($confirmed ? 'booking_confirmation' : 'order_confirmation', [
         'booking' => $b,
         'to' => $inv ? bill_to($b) : $b['email'],
-        'vars' => ['payment' => ['html' => $words], 'agreement' => $sign] + booking_vars($b, $inv),
+        'vars' => ['payment' => ['html' => $words], 'agreement' => $sign, 'guide' => $guide, 'coupon' => $confirmed ? ['html' => coupon_html()] : ''] + booking_vars($b, $inv),
         'rows' => $rows,
         'button' => [$state === 'deposit' ? (is_web($b) ? 'View your booking' : 'Pay the rest') : ($owed ? 'View and pay invoice' : 'View your booking'), booking_link($b)],
         // a transfer order gets two emails: where to send the money, then the confirmation
         'key' => 'customer:' . (in_array($state, ['transfer', 'net30', 'quote', 'unpaid'], true) ? $state : 'confirmation') . ':' . $id,
         'type' => 'confirmation',
-        'files' => $inv ? ['invoice' => (int) $inv['id']] : [],
+        'files' => ($inv ? ['invoice' => (int) $inv['id']] : []) + ($copy ? ['agreement' => (int) $copy['id']] : []),
     ]);
+    if ($ok && $missing) log_event($id, 'attention', 'The confirmation email went out without ' . word_list($missing) . '.');
     if ($ok && $inv && $owed && !$inv['sent_at']) update('invoices', (int) $inv['id'], ['sent_at' => now_utc()]);
     log_event($id, $ok ? 'email' : 'email_failed', ($ok ? ($b['status'] === 'confirmed' ? 'Confirmation' : 'Order email') . ($inv ? ' and invoice ' . $inv['number'] : '') . ' emailed to ' : 'Could not email the confirmation to ') . $b['email'] . '.');
     return $ok;
+}
+
+/* The same confirmation for an order the owner confirms, by hand or with its invoice. Null
+   when the customer has it already, or it's switched off: then the usual email goes out. */
+function send_confirmation_now(array $b, ?array $inv, string $note = ''): ?bool
+{
+    $run = run_find('booking_confirmation', 'booking:' . $b['id']);
+    if ($b['status'] !== 'confirmed' || !auto_on('booking_confirmation') || $run && $run['status'] !== 'failed') return null;
+    return auto_now('booking_confirmation', 'booking:' . $b['id'], ['booking' => $b, 'invoice' => $inv ? (int) $inv['id'] : null], fn() => send_booking_email($b, $inv, $note));
 }
 
 /* An order was placed, or its first payment confirmed it: the customer's email, the
@@ -1246,6 +1301,7 @@ function send_status_email(array $b, string $kind, string $note = ''): bool
 {
     $names = ['confirmed' => 'status_confirmed', 'rescheduled' => 'status_rescheduled', 'scheduled' => 'status_scheduled', 'cancelled' => 'status_cancelled', 'completed' => 'completed'];
     if (!isset($names[$kind])) return false;
+    if ($kind === 'confirmed' && ($sent = send_confirmation_now($b, current_invoice($b), $note)) !== null) return $sent;
     // one email for each change, however often the button is pressed
     $event = 'status:' . (int) $b['id'] . ':' . $kind . ':' . $b['day'] . 'T' . $b['start_time'] . ':' . gmdate('YmdHi');
     return auto_now('status_update', $event, ['booking' => $b, 'trigger' => 'You changed the order: ' . $kind], function () use ($b, $kind, $note, $names) {
