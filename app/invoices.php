@@ -5,6 +5,7 @@
    history. A booking's payment status is one of:
      unpaid             nothing invoiced or paid yet
      pending            invoiced (or an online payment started), waiting for the money
+     verifying          the bank account still has to be checked with a 1 cent deposit (ACH)
      processing         a bank account payment (ACH) is on its way
      awaiting_transfer  the customer will send a bank or wire transfer
      deposit_paid       the deposit is paid, the rest is due before delivery
@@ -17,11 +18,11 @@ defined('CDI') || exit;
 require_once __DIR__ . '/pdf.php';
 
 const PAY_LABELS = [
-    'unpaid' => 'Unpaid', 'discuss' => 'Awaiting payment discussion', 'pending' => 'Awaiting payment', 'processing' => 'Processing', 'awaiting_transfer' => 'Awaiting transfer', 'deposit_paid' => 'Deposit paid', 'paid' => 'Paid',
+    'unpaid' => 'Unpaid', 'discuss' => 'Awaiting payment discussion', 'pending' => 'Awaiting payment', 'verifying' => 'Bank check', 'processing' => 'Processing', 'awaiting_transfer' => 'Awaiting transfer', 'deposit_paid' => 'Deposit paid', 'paid' => 'Paid',
     'overdue' => 'Overdue', 'failed' => 'Payment failed', 'expired' => 'Expired', 'refunded' => 'Refunded', 'disputed' => 'Disputed',
 ];
 // payment statuses where the customer still owes something
-const PAY_OPEN = ['unpaid', 'discuss', 'pending', 'processing', 'awaiting_transfer', 'deposit_paid', 'overdue', 'failed', 'expired'];
+const PAY_OPEN = ['unpaid', 'discuss', 'pending', 'verifying', 'processing', 'awaiting_transfer', 'deposit_paid', 'overdue', 'failed', 'expired'];
 const PAY_METHODS = [
     'check' => 'Check', 'cash' => 'Cash', 'bank transfer' => 'Bank transfer', 'wire transfer' => 'Wire transfer', 'card in person' => 'Card in person', 'other' => 'Other',
 ];
@@ -188,7 +189,7 @@ function create_invoice(array $b, string $by = 'the website', bool $plan = true)
     });
 
     $inv = invoice_by_id($inv_id);
-    if (!in_array($b['payment_status'], ['processing', 'awaiting_transfer', 'refunded', 'disputed'], true)) {
+    if (!in_array($b['payment_status'], ['verifying', 'processing', 'awaiting_transfer', 'refunded', 'disputed'], true)) {
         update('bookings', $id, ['payment_status' => settled_status($b), 'updated_at' => now_utc()]);
     }
     $when = $due === REST_OPEN ? 'due ' . kind_word($b, 'before delivery', 'before launch') : 'due ' . short_day($due);
