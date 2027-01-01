@@ -3,7 +3,7 @@
    the order's details, the business's signature and the customer's, as far as they are
    there. Pressing Open the PDF on the order page does two things at once: it posts the
    details under a random key ({d, order}: the same as quote.php plus sign, or {ref, t,
-   sign} for an order that is already placed), and opens ?d=key in a new tab. So nothing
+   sign} for an order that is already placed), and opens ?d=key. So nothing
    personal is in the address, and it's a plain link that every phone opens. The details
    are deleted after ten minutes. */
 require __DIR__ . '/../app/api.php';
