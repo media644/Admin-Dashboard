@@ -6,12 +6,13 @@ require_admin();
 $sum = fn(string $sql, array $a = []) => (int) (row($sql, $a)['s'] ?? 0);
 $month_start = now_local()->modify('first day of this month')->setTime(0, 0)->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
 $year_start = now_local()->setDate((int) now_local()->format('Y'), 1, 1)->setTime(0, 0)->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-$open = rows("SELECT * FROM bookings WHERE status <> 'cancelled' AND payment_status IN ('discuss', 'processing', 'awaiting_transfer', 'deposit_paid', 'failed', 'expired', 'disputed') ORDER BY day, id LIMIT 200");
+$open = rows("SELECT * FROM bookings WHERE status <> 'cancelled' AND payment_status IN ('discuss', 'verifying', 'processing', 'awaiting_transfer', 'deposit_paid', 'failed', 'expired', 'disputed') ORDER BY day, id LIMIT 200");
 $on_way = 0;
 foreach ($open as $b) if (in_array($b['payment_status'], ['processing', 'awaiting_transfer'], true)) $on_way += booking_due_now($b);
 $payments = rows('SELECT p.*, b.ref, b.name, i.number FROM payments p JOIN bookings b ON b.id = p.booking_id LEFT JOIN invoices i ON i.id = p.invoice_id ORDER BY p.id DESC LIMIT 200');
 $next = [
     'discuss' => 'Contact the customer about the timeline and the payment, then make the invoice on the order.',
+    'verifying' => 'The customer enters the code from the 1 cent deposit first. Not booked until then.',
     'processing' => 'The bank is working on it, up to 4 business days. Don\'t deliver yet.',
     'awaiting_transfer' => 'Waiting for the customer\'s transfer.',
     'deposit_paid' => 'The rest is due before you deliver the media.',
