@@ -98,8 +98,8 @@ function golive_checks(array $me): array
             [, $wrong] = stripe_hook_state();
             $add($g, 'Stripe\'s updates', $wrong === '' ? 'done' : 'todo', $wrong === '' ? 'Stripe tells this system about every payment, refund and dispute.' : $wrong . ' Press Connect and it\'s set up for you.', $wrong === '' ? null : ['Connect', 'hook']);
             if (setting_on('allow_ach')) {
-                $ach = ($a['capabilities']['us_bank_account_ach_payments'] ?? '') === 'active';
-                $add($g, 'Pay by bank (ACH)', $ach ? 'done' : 'todo', $ach ? 'Your Stripe account can take bank payments.' : 'The website offers it, but your Stripe account can\'t take it yet. Switch ACH Direct Debit on in Stripe, Settings, Payment methods, or untick it here.', $ach ? null : ['Ways to pay', 'settings.php#payments']);
+                $ach = ach_look();
+                $add($g, 'Pay by bank (ACH)', $ach ? 'done' : 'todo', $ach ? 'Your Stripe account can take bank payments.' : 'Not offered on the website yet: your Stripe account can\'t take it. Switch ACH Direct Debit on in Stripe, Settings, Payment methods, then press Check again. Or untick it here.', $ach ? null : ['Ways to pay', 'settings.php#payments']);
             }
             if (setting_on('allow_wallets')) {
                 $reg = setting_now('wallet_domain') === $host(site_url('')) . '|' . stripe_mode();

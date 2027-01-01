@@ -79,7 +79,7 @@ function pay_options(): array
         'card' => $card,
         'wallets' => $card && setting_on('allow_wallets') && stripe_publishable_key() !== '',
         'scan' => $card && setting_on('allow_scan'),
-        'ach' => setting_on('allow_ach') && stripe_on(),
+        'ach' => ach_ready(),
         'transfer' => setting_on('allow_transfer', '0') && (transfer_by_stripe() || own_bank_rows()),
         'paypal' => setting_on('allow_paypal') && paypal_on(),
     ];
@@ -100,7 +100,7 @@ function pay_options(): array
         'sales_tax' => tax_on(),
         'test_mode' => (stripe_on() && stripe_test_mode()) || (paypal_on() && !paypal_live()),
         // lets the booking page show Stripe's own fields (public by design)
-        'publishable_key' => $card || (setting_on('allow_ach') && stripe_on()) ? stripe_publishable_key() : '',
+        'publishable_key' => $card || $ways['ach'] ? stripe_publishable_key() : '',
     ];
 }
 

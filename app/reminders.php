@@ -95,7 +95,7 @@ function run_due_jobs(bool $force = false): array
     });
     if (!$claimed) return ['ran' => false];
     $done = ['ran' => true];
-    foreach (['reminders' => fn() => send_reminders($now), 'overdue' => fn() => sync_overdue(), 'holds' => fn() => release_stale_holds(),
+    foreach (['reminders' => fn() => send_reminders($now), 'overdue' => fn() => sync_overdue(), 'holds' => fn() => release_stale_holds(), 'payments' => fn() => recheck_payments(),
         'orders' => fn() => crm_sweep(), 'automations' => fn() => process_due_runs(), 'emails' => fn() => retry_failed_emails($now), 'drafts' => fn() => agreement_drafts_clean()] as $job => $fn) {
         try { $done[$job] = $fn(); }
         catch (Throwable $e) { error_log('Scheduled work (' . $job . ') failed: ' . $e->getMessage()); }

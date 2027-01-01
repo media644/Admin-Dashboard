@@ -925,6 +925,39 @@ function release_stale_holds(): void
     }
 }
 
+/* A second look at Stripe, once an hour, in case one of its updates never reached us: bank
+   payments that are on their way, and invoices paid on Stripe's page. Each payment is saved
+   by its id once, so an update that comes later changes nothing. */
+function recheck_payments(): int
+{
+    if (!stripe_on() || (int) setting_now('stripe_look_at', '0') > time() - 3000) return 0;
+    save_setting('stripe_look_at', (string) time());
+    if (setting_on('allow_ach')) ach_look();
+    $open = rows("SELECT * FROM bookings WHERE status <> 'pending' AND stripe_session_id IS NOT NULL AND stripe_session_id <> ''
+                  AND (payment_status = 'processing' OR (payment_status IN ('unpaid', 'pending', 'overdue', 'failed', 'deposit_paid') AND updated_at > ?))
+                  ORDER BY CASE WHEN payment_status = 'processing' THEN 0 ELSE 1 END, updated_at DESC LIMIT 25", [gmdate('Y-m-d H:i:s', time() - 3 * 86400)]);
+    $settled = 0;
+    foreach ($open as $b) {
+        try {
+            $pid = (string) $b['stripe_session_id'];
+            if (str_starts_with($pid, 'cs_')) {
+                $s = stripe('GET', 'checkout/sessions/' . rawurlencode($pid));
+                $pid = ($s['client_reference_id'] ?? '') === $b['ref'] ? (string) ($s['payment_intent'] ?? '') : '';
+            }
+            if ($pid === '') continue; // the page was opened, but nobody paid
+            $pi = stripe('GET', 'payment_intents/' . rawurlencode($pid));
+            $now = apply_intent($b, $pi);
+            if ($now['payment_status'] === 'processing' && in_array($pi['status'] ?? '', ['requires_payment_method', 'canceled'], true)) {
+                $now = mark_failed($now, $pid, stripe_why($pi['last_payment_error'] ?? []), 'look:' . $pid, true);
+            }
+            if ($now['payment_status'] !== $b['payment_status']) $settled++;
+        } catch (Throwable $e) {
+            error_log('Payment check failed for ' . $b['ref'] . ': ' . $e->getMessage());
+        }
+    }
+    return $settled;
+}
+
 /* Cancels an unpaid online order and frees its time. */
 function expire_booking(array $b, string $why, bool $tell = true): void
 {

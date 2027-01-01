@@ -42,6 +42,36 @@ function stripe_description(array $b): string
    never with small deposits that take days. */
 const STRIPE_ACH_OPTIONS = ['us_bank_account' => ['verification_method' => 'instant']];
 
+/* Whether bank payments can be offered: ticked in Settings, and ACH Direct Debit is switched on
+   in the Stripe account itself. Asking for one when it's off would make Stripe refuse the
+   whole payment page, for cards too. */
+function ach_ready(): bool
+{
+    if (!stripe_on() || !setting_on('allow_ach')) return false;
+    [$mode, $can] = explode('|', setting('stripe_ach')) + ['', ''];
+    return $mode === (stripe_test_mode() ? 'test' : 'live') ? $can === '1' : ach_look();
+}
+
+/* Asks Stripe about it: with new keys, every hour and on the Go live page. */
+function ach_look(): bool
+{
+    static $can = null;
+    if ($can !== null) return $can;
+    $mode = stripe_test_mode() ? 'test' : 'live';
+    try {
+        $can = false;
+        foreach (stripe('GET', 'payment_method_configurations', ['limit' => 100])['data'] ?? [] as $c) {
+            if (!empty($c['is_default']) && empty($c['application']) && !empty($c['us_bank_account']['available'])) $can = true;
+        }
+    } catch (Throwable $e) {
+        error_log('Bank payments check failed: ' . $e->getMessage());
+        $can = setting('stripe_ach') === $mode . '|1'; // no answer: as it was
+    }
+    try { save_setting('stripe_ach', $mode . '|' . ($can ? '1' : '0')); }
+    catch (PDOException $e) { /* another visitor saved it in the same moment */ }
+    return $can;
+}
+
 /* Asks the customer's bank to check a card payment before it goes through: a code by text
    or email, or a tap in the bank's app. How it asks is the bank's choice, and a card
    without 3D Secure is paid without the step. Apple Pay and Google Pay check with a face,
@@ -228,7 +258,7 @@ function stripe_checkout_for(array $b, int $attempt = 1, ?array $inv = null): ar
     if ($due <= 0) throw new RuntimeException('Nothing is due.');
     $types = [];
     if (setting_on('allow_card')) $types[] = 'card';
-    if (setting_on('allow_ach')) $types[] = 'us_bank_account';
+    if (ach_ready()) $types[] = 'us_bank_account';
     $params = [
         'mode' => 'payment',
         'customer_email' => $b['email'],
