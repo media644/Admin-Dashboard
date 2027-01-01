@@ -1568,16 +1568,6 @@
       "key": "about.with.text4",
       "kind": "Text",
       "text": "Choose a date and time that works best for you."
-     },
-     {
-      "key": "about.with.heading5",
-      "kind": "Heading",
-      "text": "Get your media"
-     },
-     {
-      "key": "about.with.text5",
-      "kind": "Text",
-      "text": "We will email you when your completed media is ready to download and share, within 3–5 business days."
      }
     ]
    },
@@ -1699,16 +1689,6 @@
       "key": "order.how-order.heading8",
       "kind": "Heading",
       "text": "Pay"
-     },
-     {
-      "key": "order.how-order.heading9",
-      "kind": "Heading",
-      "text": "Get your media"
-     },
-     {
-      "key": "order.how-order.text3",
-      "kind": "Text",
-      "text": "We will email you when your completed media is ready, within 3–5 business days."
      },
      {
       "key": "order.how-order.heading10",
