@@ -206,8 +206,8 @@ admin_head('Settings', 'settings');
     <?= csrf_field() ?><input type="hidden" name="action" value="payments">
     <fieldset class="field switches"><legend>Ways to pay</legend>
       <?php foreach (PAY_SWITCHES as $k => $label):
-        $ready = ['allow_card' => stripe_on(), 'allow_scan' => stripe_on(), 'card_verify' => stripe_on(), 'allow_wallets' => stripe_on() && stripe_publishable_key() !== '', 'allow_paypal' => paypal_on(), 'allow_ach' => stripe_on(), 'stripe_tax' => stripe_on()][$k] ?? true; ?>
-        <div class="switch"><?= checkbox($k, setting($k, PAY_DEFAULTS[$k] ?? CRM_DEFAULTS[$k] ?? '1') === '1', $label) ?><?php if (!$ready): ?><span class="muted"><?= $k === 'allow_paypal' ? 'Needs PayPal\'s keys' : 'Needs the Stripe keys' ?></span><?php endif; ?></div>
+        $ready = ['allow_card' => stripe_on(), 'allow_scan' => stripe_on(), 'card_verify' => stripe_on(), 'allow_wallets' => stripe_on() && stripe_publishable_key() !== '', 'allow_paypal' => paypal_on(), 'allow_ach' => stripe_on() ? ach_ready() : false, 'stripe_tax' => stripe_on()][$k] ?? true; ?>
+        <div class="switch"><?= checkbox($k, setting($k, PAY_DEFAULTS[$k] ?? CRM_DEFAULTS[$k] ?? '1') === '1', $label) ?><?php if (!$ready): ?><span class="muted"><?= $k === 'allow_paypal' ? 'Needs PayPal\'s keys' : ($k === 'allow_ach' && stripe_on() ? 'Switch ACH Direct Debit on in Stripe first' : 'Needs the Stripe keys') ?></span><?php endif; ?></div>
       <?php endforeach; ?>
     </fieldset>
     <div class="grid-form">
