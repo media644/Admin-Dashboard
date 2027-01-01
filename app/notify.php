@@ -194,6 +194,7 @@ function change_value(string $k, $v): string
     if ($k === 'tiers') return implode(', ', array_map(fn($x) => $x === '' ? 'to confirm' : money((int) $x), explode(',', (string) $v)));
     if ((in_array($k, ['active', 'timed', 'starting_at', 'stripe_tax'], true) || str_starts_with($k, 'allow_'))) return (string) $v === '1' ? 'on' : 'off';
     if ($k === 'book_rules') return implode('; ', rules_words((string) $v));
+    if ($k === 'included_addons') return implode(', ', array_column(rows('SELECT name FROM addons WHERE id IN (' . (implode(',', included_addons(['included_addons' => $v])) ?: '0') . ') ORDER BY sort, id'), 'name')) ?: 'none';
     $s = preg_replace('/\s*\n\s*/', ', ', trim((string) $v));
     return mb_strlen($s) > 90 ? mb_substr($s, 0, 87) . '...' : $s;
 }

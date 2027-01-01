@@ -5,7 +5,7 @@
    created and updated stamps are UTC. */
 defined('CDI') || exit;
 
-const SCHEMA_VERSION = 15; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
+const SCHEMA_VERSION = 16; // 2: sessions table, 3: invoices and payments, 4: email log, 5: December 2026 price sheet, 6: website text and documents,
                           // 7: US payment methods, deposits, sales tax, Net 30, dashboard alerts, aerials as an add on,
                           // 8: contacts, automations with their log, email templates, agreement signing, document purposes, residential pay later,
                           // 9: the way a customer wants to pay when the price isn't final yet, a separate billing email and address,
@@ -13,7 +13,9 @@ const SCHEMA_VERSION = 15; // 2: sessions table, 3: invoices and payments, 4: em
                           // 11: web development ordered like every other service: its packages, first meeting, agreement and first payment,
                           // 12: no aerial add on for events, construction and business, new lines in the construction packages, no bank transfers,
                           //     drone coverage in the packages, the 2 hour event video, services ordered without a date,
-                          //     each package with its own start times and calendar block
+                          //     each package with its own start times and calendar block,
+                          // 13 to 15: two step login, forgotten passwords, test orders removed,
+                          // 16: add ons a package already has, the Privacy Policy and the Client Guides
 
 /* Payment choices when the booking system starts, and for a database that is upgraded
    to version 7. All of them are changed on the admin's Settings page. Orders are paid in
@@ -340,6 +342,12 @@ function migrate(PDO $pdo): void
     /* Version 11: web development as a service of its own. kind: "web" on the service, and
        kept on each order. A package can be a starting price, with a monthly price for
        maintenance; web: what the customer said about the website and the meeting. */
+    $january_upgrade = function () use ($pdo): void {
+        require_once __DIR__ . '/seed.php';
+        $pdo->exec('ALTER TABLE packages ADD COLUMN included_addons TEXT'); // ids of add ons, separated by commas
+        catalog_included($pdo);
+        documents_january($pdo);
+    };
     $web_upgrade = function () use ($pdo): void {
         foreach (["services ADD COLUMN kind VARCHAR(10) NOT NULL DEFAULT 'shoot'", 'packages ADD COLUMN starting_at INT NOT NULL DEFAULT 0', 'packages ADD COLUMN monthly_cents INT NULL',
             "bookings ADD COLUMN kind VARCHAR(10) NOT NULL DEFAULT 'shoot'", 'bookings ADD COLUMN web TEXT NULL'] as $sql) $pdo->exec('ALTER TABLE ' . $sql);
@@ -419,6 +427,7 @@ function migrate(PDO $pdo): void
             }
             if ($v < 14) $pdo->exec('CREATE TABLE IF NOT EXISTS ' . $resets . $end);
             if ($v < 15) remove_test_records($pdo);
+            if ($v < 16) $january_upgrade();
             $pdo->prepare("UPDATE settings SET v = ? WHERE k = 'schema_version'")->execute([(string) SCHEMA_VERSION]);
             if ($pdo->inTransaction()) $pdo->commit();
         } catch (Throwable $e) {
@@ -595,6 +604,7 @@ function migrate(PDO $pdo): void
         $web_upgrade();
         services_without_dates($pdo);
         booking_rules_start($pdo);
+        $january_upgrade();
         $st = $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)');
         $st->execute(['schema_version', (string) SCHEMA_VERSION]);
         if ($pdo->inTransaction()) $pdo->commit();

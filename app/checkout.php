@@ -215,8 +215,8 @@ function tax_reverse(array $b): void
 
 /* ---------- the thank you coupon ----------
    One code for everyone who has booked before (the client's Creative Process: "a 10% off
-   coupon code to use on your next service"). It goes out with the signed Media Services
-   Agreement and is typed with the details on the order page. It takes its percent off the
+   coupon code to use on your next service"). It goes out with every booking confirmation
+   (the client, January 1, 2027) and is typed with the details on the order page. It takes its percent off the
    package and the add ons, not off a travel fee, and is a line of its own on the order.
    Code and percent are in Settings; without a code there is no coupon. */
 function coupon_clean(string $s): string { return strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $s), 0, 20)); }
@@ -227,6 +227,21 @@ function coupon_percent(): int { return max(1, min(90, (int) setting('coupon_per
 function coupon_words(): string
 {
     return coupon_code() === '' ? '' : 'As a thank you for choosing us, here is ' . coupon_percent() . '% off your next service. Your coupon code is ' . coupon_code() . '. Enter it with your details on your next order, with the same email address.';
+}
+
+/* The same for an email: the code stands out, so it's easy to find and copy. */
+function coupon_html(): string
+{
+    return coupon_code() === '' ? '' : 'As a thank you for choosing us, here is ' . coupon_percent() . '% off your next service. Your coupon code:<br>'
+        . '<span style="display:inline-block;margin:10px 0;padding:10px 20px;border:2px dashed #000;border-radius:10px;font-size:20px;font-weight:700;letter-spacing:2px">' . h(coupon_code()) . '</span><br>'
+        . 'To use it, enter the code with your details on your next order, with the same email address.';
+}
+
+/* The coupon as a line in the details, when the owner's own words for this email leave it out. */
+function coupon_row(string $template, array $b): array
+{
+    $words = email_template(template_for($template, $b))['body'];
+    return coupon_code() === '' || str_contains($words, '{coupon}') || str_contains($words, coupon_code()) ? [] : ['Coupon code' => coupon_code() . ', ' . coupon_percent() . '% off your next service'];
 }
 
 /* Why this code can't be used by this customer, or '' when it can. */

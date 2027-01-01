@@ -1012,6 +1012,52 @@ function catalog_december_30(PDO $pdo): void
     }
 }
 
+/* Version 16: the Premium Package has the 4K Listing Video and the AI Generated Video in
+   it, so neither is an add on for it (the client, January 1, 2027). Both stay add ons for
+   the other packages. */
+function catalog_included(PDO $pdo): void
+{
+    $find = $pdo->prepare("SELECT p.id, p.category_id, p.bullets FROM packages p JOIN categories c ON c.id = p.category_id WHERE c.slug = 'real-estate' AND p.title = 'Premium Package'");
+    $find->execute();
+    foreach ($find->fetchAll(PDO::FETCH_ASSOC) as $p) {
+        $adds = $pdo->prepare('SELECT id, name FROM addons WHERE category_id = ? ORDER BY sort, id');
+        $adds->execute([(int) $p['category_id']]);
+        $ids = [];
+        foreach ($adds->fetchAll(PDO::FETCH_ASSOC) as $a) {
+            if (in_array($a['name'], ['4K Listing Video', 'AI Generated Video'], true)) $ids[] = (int) $a['id'];
+        }
+        $pdo->prepare('UPDATE packages SET included_addons = ? WHERE id = ?')->execute([implode(',', $ids), (int) $p['id']]);
+    }
+}
+
+/* Version 16, the documents the client sent on January 1, 2027: the Privacy Policy and a
+   Client Guide for each service. They are on the Client Resources page, and each guide goes
+   out with the booking confirmation of its own service. There is none for web development. */
+function documents_january(PDO $pdo): void
+{
+    $run = function (string $sql, array $args = []) use ($pdo): PDOStatement { $st = $pdo->prepare($sql); $st->execute($args); return $st; };
+    $guide = ['Client guides', 'resources,attachment', 'booking_confirmation'];
+    foreach ([
+        ['privacy-policy', 'Privacy Policy', 'How we collect, use, store, share and protect your personal information and your media.', 'Privacy-Policy', '', ['Before you book', 'resources', '']],
+        ['residential-guide', 'Residential real estate media client guide', 'How to get the home ready, give us access and plan amenity photos.', 'Residential-Real-Estate-Media-Client-Guide', 'residential', $guide],
+        ['commercial-guide', 'Commercial real estate media client guide', 'How to get the building ready, arrange access and let tenants and staff know.', 'Commercial-Real-Estate-Media-Client-Guide', 'commercial', $guide],
+        ['construction-guide', 'Construction site progress media client guide', 'Site visits, access and safety, and how we keep the same angles each time.', 'Construction-Site-Progress-Media-Client-Guide', 'construction', $guide],
+        ['events-guide', 'Event media coverage client guide', 'What to share with us first: your schedule, parking, check in and guests on camera.', 'Event-Media-Coverage-Client-Guide', 'events', $guide],
+        ['sports-guide', 'Sports media coverage client guide', 'Venue access, lighting and weather, and consent for minor athletes.', 'Sports-Media-Coverage-Client-Guide', 'sports', $guide],
+        ['business-guide', 'Business promotional media client guide', 'How to prepare your message, your space, your team and your branding.', 'Business-Promotional-Media-Client-Guide', 'business', $guide],
+        ['food-guide', 'Food photography client guide', 'How to prepare your dishes, plates and timing for the shoot.', 'Food-Photography-Client-Guide', 'food', $guide],
+        ['headshots-guide', 'Professional headshots client guide', 'What to wear, how to get camera ready and where we can meet.', 'Professional-Headshots-Client-Guide', 'headshots', $guide],
+    ] as $i => [$slug, $title, $about, $file, $service, [$section, $use, $to]]) {
+        if ($run('SELECT id FROM documents WHERE slug = ?', [$slug])->fetchColumn() !== false) continue;
+        $run('INSERT INTO documents (slug, title, description, file_url, sort, active, section, purposes, services, audience, attach_to, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)',
+            [$slug, $title, $about, 'assets/docs/' . $file . '.pdf', $i ? 9 + $i : 3, $section, $use, $service, 'all', $to, gmdate('Y-m-d H:i:s')]);
+    }
+    $run("UPDATE documents SET sort = 30 WHERE slug = 'residential-pre-shoot-checklist' AND sort = 3"); // after the guides
+    $run("UPDATE documents SET description = ? WHERE slug = 'creative-process' AND description = ?", [
+        'What to expect when you work with us, in nine steps, from choosing your service to receiving your finished media within 3–5 business days.',
+        'What to expect when you work with us, in nine steps, from choosing your service to receiving your finished media.']);
+}
+
 /* Brings the prices already in a database up to the price sheet above. Categories are
    matched by slug, packages by title and add ons by name within their category. New
    ones are added; ones no longer on the sheet are hidden, not deleted, so past bookings

@@ -62,6 +62,16 @@
       "text": "From listing photos to Friday night lights to a new website, all ordered from one page."
      },
      {
+      "key": "index.who.label6",
+      "kind": "Label",
+      "text": "Business days to your media"
+     },
+     {
+      "key": "index.who.text6",
+      "kind": "Text",
+      "text": "Your finished photos and videos arrive by email with a secure download link."
+     },
+     {
       "key": "index.who.label5",
       "kind": "Label",
       "text": "Ways to get started"
@@ -153,27 +163,27 @@
      },
      {
       "key": "index.stack-residential.item1",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Interior and exterior photography"
      },
      {
       "key": "index.stack-residential.item2",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Detail shots of finishes and features"
      },
      {
       "key": "index.stack-residential.item3",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Twilight exteriors"
      },
      {
       "key": "index.stack-residential.item4",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Virtual tours"
      },
      {
       "key": "index.stack-residential.item5",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Floor plans"
      }
     ]
@@ -193,17 +203,17 @@
      },
      {
       "key": "index.stack-commercial.item1",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Exterior street level photography"
      },
      {
       "key": "index.stack-commercial.item2",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Photos of the site, parking and access"
      },
      {
       "key": "index.stack-commercial.item3",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Interior photography of finished spaces"
      }
     ]
@@ -223,12 +233,12 @@
      },
      {
       "key": "index.stack-construction.item1",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Baseline photos on day one"
      },
      {
       "key": "index.stack-construction.item2",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Recurring site visits on a schedule that suits the build"
      }
     ]
@@ -248,17 +258,17 @@
      },
      {
       "key": "index.stack-events.item1",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Media coverage from start to finish"
      },
      {
       "key": "index.stack-events.item2",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Candid moments expertly captured"
      },
      {
       "key": "index.stack-events.item3",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Memories to last a lifetime."
      }
     ]
@@ -278,17 +288,17 @@
      },
      {
       "key": "index.stack-sports.item1",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Action photos and videos from the sidelines."
      },
      {
       "key": "index.stack-sports.item2",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Team and player packages available."
      },
      {
       "key": "index.stack-sports.item3",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Highlight videos up to 2 minutes"
      }
     ]
@@ -308,17 +318,17 @@
      },
      {
       "key": "index.stack-business.item1",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Storefront and interior photography"
      },
      {
       "key": "index.stack-business.item2",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Team and behind the scenes shots"
      },
      {
       "key": "index.stack-business.item3",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Content for your website and social media"
      }
     ]
@@ -338,17 +348,17 @@
      },
      {
       "key": "index.stack-food.item1",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Plated and overhead dish photography"
      },
      {
       "key": "index.stack-food.item2",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Full menu shoots"
      },
      {
       "key": "index.stack-food.item3",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Images sized for menus, delivery apps and social media"
      }
     ]
@@ -368,17 +378,17 @@
      },
      {
       "key": "index.stack-headshots.item1",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Individual headshots"
      },
      {
       "key": "index.stack-headshots.item2",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Team sessions with a consistent look"
      },
      {
       "key": "index.stack-headshots.item3",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Vertical and horizontal crops"
      }
     ]
@@ -398,17 +408,17 @@
      },
      {
       "key": "index.stack-web-development.item1",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Custom responsive design"
      },
      {
       "key": "index.stack-web-development.item2",
-      "kind": "Label",
+      "kind": "List item",
       "text": "A CMS to edit text and photos yourself"
      },
      {
       "key": "index.stack-web-development.item3",
-      "kind": "Label",
+      "kind": "List item",
       "text": "Online stores and web apps"
      }
     ]
@@ -529,7 +539,7 @@
      {
       "key": "index.how.text3",
       "kind": "Text",
-      "text": "We will email you when your completed media is ready to download and share."
+      "text": "We will email you when your completed media is ready to download and share, within 3–5 business days."
      }
     ]
    },
@@ -585,6 +595,16 @@
       "key": "index.faq.text10",
       "kind": "Text",
       "text": "You pay the full amount online when you place your order. Your booking is confirmed once the payment goes through, and your paid invoice comes by email."
+     },
+     {
+      "key": "index.faq.question9",
+      "kind": "Question",
+      "text": "When will I get my photos and videos?"
+     },
+     {
+      "key": "index.faq.text11",
+      "kind": "Text",
+      "text": "Within 3–5 business days. We email you a secure download link, and it stays active for 90 days."
      },
      {
       "key": "index.faq.question3",
@@ -755,7 +775,12 @@
      {
       "key": "services.residential.item3",
       "kind": "List item",
-      "text": "Add ons include amenity photos, virtual staging, object removal, AI generated video and 4K listing video. Agent on camera can be added to any 4K listing video."
+      "text": "Add ons include amenity photos, virtual staging and object removal. 4K listing video and AI generated video are already in Premium and can be added to Essentials. Agent on camera can be added to any 4K listing video."
+     },
+     {
+      "key": "services.residential.item4",
+      "kind": "List item",
+      "text": "All media is delivered within 3–5 business days."
      }
     ]
    },
@@ -821,6 +846,11 @@
       "key": "services.commercial.item3",
       "kind": "List item",
       "text": "Video is available on request."
+     },
+     {
+      "key": "services.commercial.item4",
+      "kind": "List item",
+      "text": "All media is delivered within 3–5 business days."
      }
     ]
    },
@@ -881,6 +911,11 @@
       "key": "services.construction.item3",
       "kind": "List item",
       "text": "Drone photos are included in both packages, and drone video in the Photography & Video Package."
+     },
+     {
+      "key": "services.construction.item4",
+      "kind": "List item",
+      "text": "All media is delivered within 3–5 business days."
      }
     ]
    },
@@ -946,6 +981,11 @@
       "key": "services.events.item3",
       "kind": "List item",
       "text": "Packages run from 2 hours up to 8 hours."
+     },
+     {
+      "key": "services.events.item4",
+      "kind": "List item",
+      "text": "All media is delivered within 3–5 business days."
      }
     ]
    },
@@ -1011,6 +1051,11 @@
       "key": "services.sports.item3",
       "kind": "List item",
       "text": "Custom media and retainer packages are available."
+     },
+     {
+      "key": "services.sports.item4",
+      "kind": "List item",
+      "text": "All media is delivered within 3–5 business days."
      }
     ]
    },
@@ -1076,6 +1121,11 @@
       "key": "services.business.item3",
       "kind": "List item",
       "text": "Edited videos run up to 1 minute each."
+     },
+     {
+      "key": "services.business.item4",
+      "kind": "List item",
+      "text": "All media is delivered within 3–5 business days."
      }
     ]
    },
@@ -1141,6 +1191,11 @@
       "key": "services.food.item3",
       "kind": "List item",
       "text": "Sized for menus, websites, delivery apps and social media."
+     },
+     {
+      "key": "services.food.item4",
+      "kind": "List item",
+      "text": "All media is delivered within 3–5 business days."
      }
     ]
    },
@@ -1206,6 +1261,11 @@
       "key": "services.headshots.item3",
       "kind": "List item",
       "text": "Groups over 40 people get custom pricing."
+     },
+     {
+      "key": "services.headshots.item4",
+      "kind": "List item",
+      "text": "All media is delivered within 3–5 business days."
      }
     ]
    },
@@ -1497,7 +1557,7 @@
      {
       "key": "about.with.text5",
       "kind": "Text",
-      "text": "We will email you when your completed media is ready to download and share."
+      "text": "We will email you when your completed media is ready to download and share, within 3–5 business days."
      }
     ]
    },
@@ -1628,7 +1688,7 @@
      {
       "key": "order.how-order.text3",
       "kind": "Text",
-      "text": "We will email you when your completed media is ready."
+      "text": "We will email you when your completed media is ready, within 3–5 business days."
      },
      {
       "key": "order.how-order.heading10",

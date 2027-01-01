@@ -9,7 +9,7 @@
    were placed without a signature get a secure link, once the price is final.
    The business's signature from Settings goes on the moment the customer signs, with the
    same date, and the PDF is saved with the order. Once the booking is confirmed, both
-   sides get it by email.
+   sides get it by email: the customer's copy is in the booking confirmation.
 
    Every signature is kept with what the blanks said, the exact file, the time, how it was
    made, the internet address and the browser; the PDF's last page lists all of that.
@@ -26,11 +26,12 @@ require_once __DIR__ . '/signature.php';
    Their pages are pictures in assets/docs/pages of the website, their text is in order.html. */
 const AGREEMENTS = [
     'shoot' => [
-        'name' => 'Media Services Agreement', 'slug' => 'media-services-agreement', 'file' => __DIR__ . '/docs/Media-Services-Agreement.pdf', // version 20, December 2026
-        'sha' => '16c3f01d2331d3ea0b317090b5b9b4c52595e557e4aac1687360cb5d1a689b7c',
+        'name' => 'Media Services Agreement', 'slug' => 'media-services-agreement', 'file' => __DIR__ . '/docs/Media-Services-Agreement.pdf', // version 22, January 2027
+        'sha' => '2208092fb15acb24e3c5be410d0b0826d694ddeac97115614843f61bcc707cae',
+        'before' => ['16c3f01d2331d3ea0b317090b5b9b4c52595e557e4aac1687360cb5d1a689b7c' => __DIR__ . '/docs/Media-Services-Agreement-v20.pdf'], // orders signed on it keep it; the blanks are in the same places
         'at' => ['place' => [[185, 294.4, 364], [63, 278.9, 334]], 'day' => [419.5, 278.9], 'time' => [492.5, 278.9], 'amount' => [377, 227.4]],
-        'process' => ['name' => 'Creative Process', 'slug' => 'creative-process', 'file' => __DIR__ . '/docs/Creative-Process.pdf', // version 16
-            'sha' => '0ec5dc53324de03eb7ccc3e0b000e2022964e99e9a4b4abc085b6afcdff965a1'],
+        'process' => ['name' => 'Creative Process', 'slug' => 'creative-process', 'file' => __DIR__ . '/docs/Creative-Process.pdf', // version 18
+            'sha' => '5f98a9300e89605c2ac94926fe5eeff8659b5fa6d0f3e1a99dbc97dc4c3ca3a1'],
     ],
     'web' => [
         'name' => 'Web Development Agreement', 'slug' => 'web-development-agreement', 'file' => __DIR__ . '/docs/Web-Development-Agreement.pdf', // December 2026
@@ -59,7 +60,10 @@ function agreement_kind(array $b): array { return AGREEMENTS[is_web($b) ? 'web' 
 /* The one a saved signature belongs to, by its file. Null for a file we don't know. */
 function agreement_known(?string $sha): ?array
 {
-    foreach (AGREEMENTS as $k) if ($k['sha'] === $sha) return $k;
+    foreach (AGREEMENTS as $k) {
+        if ($k['sha'] === $sha) return $k;
+        if (isset($k['before'][$sha])) return ['file' => $k['before'][$sha], 'sha' => $sha] + $k;
+    }
     return null;
 }
 
@@ -596,16 +600,37 @@ function agreement_alert(array $b, array $a): void
         ['The agreement for booking ' . h($b['ref']) . ' is signed by ' . h($a['client_name']) . ' and by you. The signed copy is attached and saved with the order.'], [], ['agreement' => (int) $a['id']]);
 }
 
-function send_signed_agreement(array $b): bool|string
+/* The signed copy, ready to send: signed by both, with its PDF. Null for anything less, so
+   an unfinished one is never sent as the signed one. */
+function agreement_signed_copy(array $b): ?array
 {
     $a = agreement_of($b);
-    if (!$a || $a['status'] !== 'signed' || (int) $a['signed_size'] === 0) return 'Not sent: the agreement isn\'t signed.';
+    return $a && $a['status'] === 'signed' && (int) $a['signed_size'] > 0 ? $a : null;
+}
+
+/* The booking confirmations of an order that went out, each with what was attached. */
+function confirmations_sent(array $b): array
+{
+    return array_map(fn($r) => json_decode((string) $r['files'], true) ?: [],
+        rows("SELECT files FROM email_log WHERE booking_id = ? AND dedupe_key = ? AND status <> 'failed'", [(int) $b['id'], 'customer:confirmation:' . $b['id']]));
+}
+
+/* The signed copy on its own, for when it wasn't in the booking confirmation: the agreement
+   was signed after it, or the booking was confirmed by hand. The coupon is in the same
+   email, unless the customer has it from the confirmation. */
+function send_signed_agreement(array $b): bool|string|array
+{
+    $a = agreement_signed_copy($b);
+    if (!$a) return 'Not sent: the agreement isn\'t signed.';
     agreement_alert($b, $a);
+    $sent = confirmations_sent($b);
+    if (in_array((int) $a['id'], array_map(fn($f) => (int) ($f['agreement'] ?? 0), $sent), true)) return 'The signed copy went out with the booking confirmation.';
+    $first = run_find('booking_confirmation', 'booking:' . $b['id']);
+    if ($first && $first['status'] === 'pending') return ['status' => 'pending', 'detail' => 'Waiting. The booking confirmation goes first.', 'again' => gmdate('Y-m-d H:i:s', time() + 120)];
     $rows = booking_rows_short($b);
-    // the coupon is always in this email, also when the owner's own words for it leave it out
-    $words = email_template('agreement_signed')['body'];
-    if (!is_web($b) && coupon_code() !== '' && !str_contains($words, '{coupon}') && !str_contains($words, coupon_code())) $rows['Coupon code'] = coupon_code() . ', ' . coupon_percent() . '% off your next service';
-    $ok = send_template('agreement_signed', ['booking' => $b, 'vars' => ['coupon' => coupon_words()] + booking_vars($b), 'rows' => $rows, 'button' => ['View your booking', booking_link($b)],
+    $coupon = $sent ? '' : coupon_html();
+    if ($coupon !== '') $rows += coupon_row('agreement_signed', $b);
+    $ok = send_template('agreement_signed', ['booking' => $b, 'vars' => ['coupon' => ['html' => $coupon]] + booking_vars($b), 'rows' => $rows, 'button' => ['View your booking', booking_link($b)],
         'files' => ['agreement' => (int) $a['id']], 'key' => 'customer:agreement_signed:' . $a['id']]);
     log_event((int) $b['id'], $ok ? 'email' : 'email_failed', ($ok ? 'Signed agreement emailed to ' : 'Could not email the signed agreement to ') . $b['email'] . '.');
     return $ok;

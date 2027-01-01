@@ -541,7 +541,7 @@ function email_html(string $title, array $paragraphs, array $rows = [], ?array $
 function email_text(string $title, array $paragraphs, array $rows = [], ?array $button = null, array $after = [], array $o = []): string
 {
     // links keep their address: "Notification settings (https://...)"
-    $strip = fn($t) => html_entity_decode(strip_tags(preg_replace('#<a\s[^>]*href="([^"]+)"[^>]*>(.*?)</a>#si', '$2 ($1)', (string) $t)), ENT_QUOTES, 'UTF-8');
+    $strip = fn($t) => html_entity_decode(strip_tags(preg_replace(['#<a\s[^>]*href="([^"]+)"[^>]*>(.*?)</a>#si', '#<br\s*/?>\n?#i'], ['$2 ($1)', "\n"], (string) $t)), ENT_QUOTES, 'UTF-8');
     $out = '';
     $top = trim(($o['label'] ?? '') . (!empty($o['label']) && !empty($o['stamp']) ? ', ' : '') . ($o['stamp'] ?? ''));
     if ($top !== '') $out .= $top . "\n";

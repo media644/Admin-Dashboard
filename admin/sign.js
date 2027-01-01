@@ -4,7 +4,8 @@
 
      var pad = SignPad(element, { change: function () {} });
      pad.get()     {image: a small PNG as a data address, way: "draw" or "upload"}, or null
-     pad.clear()   starts over */
+     pad.clear()   starts over
+     pad.keep()    what is in the box now, to put back later with pad.back(kept) */
 (function () {
   "use strict";
 
@@ -332,6 +333,14 @@
       },
       // something was drawn, but too little to be a signature
       small: function () { return way === "draw" && strokes.length > 0 && !drawn(strokes); },
+      keep: function () { return { way: way, strokes: strokes, photo: photo }; },
+      back: function (k) {
+        if (!k) return;
+        strokes = Array.isArray(k.strokes) ? k.strokes.slice() : [];
+        photo = /^data:image\/png;base64,/.test(k.photo) ? k.photo : "";
+        if (photo) seen.src = photo;
+        show(k.way === "upload" ? "upload" : "draw");
+      },
       clear: function () { strokes = []; photo = ""; say.hidden = true; redraw(); show("draw"); },
       focus: function () { buttons[way].focus({ preventScroll: true }); }
     };

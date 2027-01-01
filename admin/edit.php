@@ -25,6 +25,8 @@ $service = row('SELECT * FROM services WHERE id = ?', [$type === 'service' ? $id
 $web = $service && is_web($service); // a website: a first meeting instead of a shoot
 if ($type === 'category' && !row('SELECT id FROM services WHERE id = ?', [$serviceId])) redirect('services.php');
 
+$extras = $type === 'package' ? rows('SELECT id, name FROM addons WHERE category_id = ? ORDER BY sort, id', [$catId]) : []; // what can be in the package already
+
 $back = 'services.php';
 $self = 'edit.php?type=' . $type . ($id ? '&id=' . $id : ($cat ? '&category=' . $cat['id'] : '&service=' . $serviceId));
 
@@ -96,6 +98,7 @@ if (is_post()) {
                         }
                         $data['book_rules'] = array_filter($rules) ? json_encode($rules) : null;
                     }
+                    if ($extras) $data['included_addons'] = implode(',', array_values(array_intersect(array_map(fn($a) => (int) $a['id'], $extras), array_map('intval', (array) ($p['included'] ?? [])))));
                     if ($web) $data += ['starting_at' => empty($p['starting_at']) ? 0 : 1, 'monthly_cents' => parse_money((string) ($p['monthly'] ?? ''))];
                     if ($data['title'] === '') throw new InvalidArgumentException('Enter a title.');
                     if ($data['full_name'] === '') $data['full_name'] = $data['title'];
@@ -111,7 +114,7 @@ if (is_post()) {
         $label = (string) ($data['name'] ?? $data['title'] ?? '');
         $what = $item ? change_lines($item, $data, ['name' => 'Name', 'title' => 'Title', 'full_name' => 'Full name', 'price_cents' => 'Price', 'monthly_cents' => 'Monthly maintenance', 'starting_at' => 'Starting price', 'tiers' => 'Prices by size',
                 'description' => 'Description', 'bullets' => 'What\'s included', 'note' => 'Note', 'intro' => 'Intro', 'sizes' => 'Sizes', 'note_title' => 'Note title',
-                'note_text' => 'Note text', 'duration_minutes' => 'Length (minutes)', 'book_rules' => 'Start times and calendar block', 'timed' => 'Customers choose a date and time', 'active' => 'Shown to customers'])
+                'note_text' => 'Note text', 'duration_minutes' => 'Length (minutes)', 'book_rules' => 'Start times and calendar block', 'included_addons' => 'Add ons already in the package', 'timed' => 'Customers choose a date and time', 'active' => 'Shown to customers'])
             : ['Added: ' . $label . (isset($data['price_cents']) ? ', ' . change_value('price_cents', $data['price_cents']) : '')];
         if ($what) notify_admin_change('admin_catalog', ($item ? 'Prices or services changed: ' : ucfirst($names[$type]) . ' added: ') . $label, ($type === 'addon' ? 'An ' : 'A ') . $names[$type] . ($item ? ' was changed' : ' was added'), admin_who($me), $what, 'services.php');
         flash(ucfirst($names[$type]) . ' saved.');
@@ -176,6 +179,15 @@ admin_head($title, 'services');
 
     <?php if ($type === 'package'): ?>
       <?= input('bullets', $v['bullets'] ?? '', 'What\'s included', ['type' => 'textarea', 'rows' => '5', 'hint' => 'One per line.']) ?>
+      <?php if ($extras): $in = included_addons($v); ?>
+      <fieldset class="field">
+        <legend>Add ons already in this package</legend>
+        <p class="hint">Ticked ones aren't offered with this package and are never charged on top of it. Other packages still offer them.</p>
+        <?php foreach ($extras as $a): ?>
+          <label class="check"><input type="checkbox" name="included[]" value="<?= (int) $a['id'] ?>"<?= in_array((int) $a['id'], $in, true) ? ' checked' : '' ?>> <span><?= h($a['name']) ?></span></label>
+        <?php endforeach; ?>
+      </fieldset>
+      <?php endif; ?>
       <?= input('duration_minutes', $v['duration_minutes'] ?? '', $web ? 'Length of the first meeting in minutes (optional)' : 'Shoot length in minutes (optional)', ['type' => 'number', 'min' => '15', 'step' => '15', 'hint' => 'Leave empty to use the service\'s default length.']) ?>
       <?php if ($service && is_timed($service)): $rules = json_decode((string) ($v['book_rules'] ?? ''), true) ?: []; ?>
       <fieldset class="field">
