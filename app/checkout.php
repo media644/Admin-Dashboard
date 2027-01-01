@@ -8,7 +8,7 @@
 
    A booking's payment_method is one of:
      card      card, Apple Pay or Google Pay, through Stripe
-     ach       bank account, ACH Direct Debit through Stripe (up to 4 business days)
+     ach       bank account, ACH Direct Debit through Stripe (a 1 cent check first, then up to 4 business days)
      transfer  the customer sends a bank or wire transfer. Not offered: the client wants one
                way to pay by bank, and that is ach (December 29, 2026)
      paypal    PayPal
@@ -386,6 +386,46 @@ function transfer_of(array $b): ?array
 }
 
 /* ---------- what a payment does to a booking ---------- */
+/* The customer typed a bank account and Stripe is sending it 1 cent with a code. Nothing is
+   taken until they enter that code, so the order isn't booked yet: its time is held as long as
+   Stripe waits for the code, and never longer than until the session starts. */
+function mark_verifying(array $b, array $pi): array
+{
+    $id = (int) $b['id'];
+    $b = booking_by_id($id) ?? $b;
+    $pid = (string) $pi['id'];
+    if ($b['status'] !== 'pending' || in_array($b['payment_status'], ['processing', 'paid', 'deposit_paid', 'refunded', 'disputed'], true)) return $b;
+    if ($pid !== (string) $b['stripe_session_id']) return $b; // replaced by another payment meanwhile
+    if ($b['payment_status'] === 'verifying' && bank_checked($b) === $pid) return $b;
+    $step = $pi['next_action']['verify_with_microdeposits'] ?? [];
+    $url = (string) ($step['hosted_verification_url'] ?? '');
+    $until = min(time() + BANK_CHECK_DAYS * 86400, booking_starts($b)->getTimestamp());
+    update('bookings', $id, [
+        'payment_status' => 'verifying',
+        'transfer_info' => json_encode(['check' => ['pi' => $pid, 'url' => preg_match('#^https://([a-z0-9-]+\.)*stripe\.com/#', $url) ? $url : '']], JSON_UNESCAPED_SLASHES),
+        'hold_until' => gmdate('Y-m-d H:i:s', max($until, time() + 60)),
+        'updated_at' => now_utc(),
+    ]);
+    $b = booking_by_id($id);
+    log_event($id, 'checkout', 'Bank account given for ' . money(booking_due_now($b), true) . '. Stripe sends it 1 cent with a code, which takes 1 to 2 business days, and emails the customer a link to enter it. '
+        . (has_day($b) ? 'The time is held until then, but not booked yet.' : 'It isn\'t booked until then.'));
+    crm_sync($id);
+    return booking_by_id($id);
+}
+
+/* The payment that was last checked with a 1 cent deposit, or ''. */
+function bank_checked(array $b): string
+{
+    return (string) (json_decode((string) ($b['transfer_info'] ?? ''), true)['check']['pi'] ?? '');
+}
+
+/* That check while it's still open: where the customer enters the code. */
+function bank_check_of(array $b): ?array
+{
+    if ($b['payment_status'] !== 'verifying') return null;
+    return ['url' => (string) (json_decode((string) ($b['transfer_info'] ?? ''), true)['check']['url'] ?? '')];
+}
+
 /* A bank account payment was started and the bank is working on it (ACH). The booking is
    confirmed, but nothing counts as paid until the money arrives. */
 function mark_processing(array $b, string $reference): array

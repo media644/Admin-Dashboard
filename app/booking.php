@@ -247,7 +247,7 @@ function busy_days(string $from, string $to, ?int $ignore_id = null): array
         "SELECT id, day, start_time, duration_minutes, block_minutes, kind FROM bookings
           WHERE day >= ? AND day <= ? AND status IN ('pending', 'confirmed')
             AND (hold_until IS NULL OR status = 'confirmed' OR hold_until > ?
-                 OR (payment_method IN ('card', 'ach', 'paypal') AND payment_status IN ('unpaid', 'pending', 'failed')))
+                 OR (payment_method IN ('card', 'ach', 'paypal') AND payment_status IN ('unpaid', 'pending', 'verifying', 'failed')))
           ORDER BY day, start_time",
         [$from, $to, now_utc()]
     );
@@ -887,6 +887,7 @@ function apply_intent(array $b, array $pi): array
     if (($pi['metadata']['booking_ref'] ?? '') !== $b['ref'] || strtolower((string) ($pi['currency'] ?? 'usd')) !== 'usd') return $b;
     if (($pi['status'] ?? '') === 'succeeded') return mark_paid($b, stripe_how($pi), (string) $pi['id'], (int) ($pi['amount_received'] ?? $pi['amount'] ?? 0));
     if (($pi['status'] ?? '') === 'processing') return mark_processing($b, (string) $pi['id']);
+    if (($pi['status'] ?? '') === 'requires_action' && ($pi['next_action']['type'] ?? '') === 'verify_with_microdeposits') return mark_verifying($b, $pi);
     return $b;
 }
 
@@ -898,7 +899,7 @@ function release_stale_holds(): void
     static $done = false;
     if ($done) return;
     $done = true;
-    $stale = rows("SELECT * FROM bookings WHERE status = 'pending' AND payment_method IN ('card', 'ach', 'paypal') AND payment_status IN ('unpaid', 'pending', 'failed')
+    $stale = rows("SELECT * FROM bookings WHERE status = 'pending' AND payment_method IN ('card', 'ach', 'paypal') AND payment_status IN ('unpaid', 'pending', 'verifying', 'failed')
                    AND hold_until IS NOT NULL AND hold_until < ? ORDER BY id LIMIT 5",
                   [gmdate('Y-m-d H:i:s', time() - 5 * 60)]);
     foreach ($stale as $b) {
@@ -906,6 +907,7 @@ function release_stale_holds(): void
             if ($b['payment_method'] === 'paypal') $now = paypal_capture($b);
             else {
                 $now = check_checkout($b, (string) $b['stripe_session_id']);
+                if ($now['payment_status'] === 'verifying' && (string) $now['hold_until'] > now_utc()) continue; // the bank account is being checked: the time stays held
                 if ($now['status'] === 'pending') stripe_cancel_payment($b['stripe_session_id']);
             }
             if ($now['status'] !== 'pending') continue; // it was paid
@@ -913,7 +915,7 @@ function release_stale_holds(): void
             error_log('Stale hold check failed for ' . $b['ref'] . ': ' . $e->getMessage());
             continue;
         }
-        expire_booking($b, 'The payment wasn\'t finished in time, so the booking was cancelled' . (has_day($b) ? ' and the time released.' : '.'));
+        expire_booking($b, ($now['payment_status'] === 'verifying' ? 'The code from the 1 cent bank deposit wasn\'t entered in time' : 'The payment wasn\'t finished in time') . ', so the booking was cancelled' . (has_day($b) ? ' and the time released.' : '.'));
     }
     $late = rows("SELECT * FROM bookings WHERE payment_status = 'awaiting_transfer' AND status <> 'cancelled' AND pay_by IS NOT NULL AND pay_by < ? ORDER BY id LIMIT 5", [now_local()->format('Y-m-d')]);
     foreach ($late as $b) {
@@ -933,9 +935,9 @@ function recheck_payments(): int
     if (!stripe_on() || (int) setting_now('stripe_look_at', '0') > time() - 3000) return 0;
     save_setting('stripe_look_at', (string) time());
     if (setting_on('allow_ach')) ach_look();
-    $open = rows("SELECT * FROM bookings WHERE status <> 'pending' AND stripe_session_id IS NOT NULL AND stripe_session_id <> ''
-                  AND (payment_status = 'processing' OR (payment_status IN ('unpaid', 'pending', 'overdue', 'failed', 'deposit_paid') AND updated_at > ?))
-                  ORDER BY CASE WHEN payment_status = 'processing' THEN 0 ELSE 1 END, updated_at DESC LIMIT 25", [gmdate('Y-m-d H:i:s', time() - 3 * 86400)]);
+    $open = rows("SELECT * FROM bookings WHERE status <> 'cancelled' AND stripe_session_id IS NOT NULL AND stripe_session_id <> ''
+                  AND (payment_status IN ('processing', 'verifying') OR (status <> 'pending' AND payment_status IN ('unpaid', 'pending', 'overdue', 'failed', 'deposit_paid') AND updated_at > ?))
+                  ORDER BY CASE WHEN payment_status IN ('processing', 'verifying') THEN 0 ELSE 1 END, updated_at DESC LIMIT 25", [gmdate('Y-m-d H:i:s', time() - 3 * 86400)]);
     $settled = 0;
     foreach ($open as $b) {
         try {
@@ -947,7 +949,7 @@ function recheck_payments(): int
             if ($pid === '') continue; // the page was opened, but nobody paid
             $pi = stripe('GET', 'payment_intents/' . rawurlencode($pid));
             $now = apply_intent($b, $pi);
-            if ($now['payment_status'] === 'processing' && in_array($pi['status'] ?? '', ['requires_payment_method', 'canceled'], true)) {
+            if (in_array($now['payment_status'], ['processing', 'verifying'], true) && in_array($pi['status'] ?? '', ['requires_payment_method', 'canceled'], true)) {
                 $now = mark_failed($now, $pid, stripe_why($pi['last_payment_error'] ?? []), 'look:' . $pid, true);
             }
             if ($now['payment_status'] !== $b['payment_status']) $settled++;
@@ -992,6 +994,7 @@ function booking_public(array $b): array
     // what is still owed can be paid here: an invoice, or the rest after a deposit
     $can_owe = $live && !$waiting && !$busy && $due > 0 && ($inv || $b['payment_status'] === 'awaiting_transfer' || $b['payment_status'] === 'expired' || $b['payment_status'] === 'failed');
     $bank = $live && in_array($b['payment_status'], ['awaiting_transfer', 'expired'], true) ? transfer_of($b) : null;
+    $check = $waiting ? bank_check_of($b) : null;
     return [
         'ref' => $b['ref'],
         'status' => $b['status'],
@@ -1043,6 +1046,8 @@ function booking_public(array $b): array
         'pay_note' => $live && $inv && invoice_balance($inv) > 0 ? trim((string) setting('pay_instructions', '')) : '',
         // paying online for what is owed, or finishing an order's payment
         'can_pay' => $waiting,
+        // the 1 cent deposit: where its code is entered, and until when the order waits for it
+        'bank_check' => $check ? ['url' => $check['url'], 'until' => $b['hold_until'] ? short_day((new DateTimeImmutable($b['hold_until'], new DateTimeZone('UTC')))->setTimezone(business_tz())->format('Y-m-d')) : ''] : null,
         'pay_ways' => $waiting || $can_owe ? array_values(array_filter([
             $pay['card'] || $pay['ach'] ? 'card' : null,
             $pay['paypal'] ? 'paypal' : null,
@@ -1172,10 +1177,6 @@ function booking_payment_words(array $b, ?array $inv, string $state): string
     return ($inv ? 'Your invoice ' . $number . ' is attached. ' . due_words($inv, $b) : 'We\'ll email your invoice shortly.') . (has_day($b) ? ' Your time is held, and your booking' : ' Your booking') . ' is confirmed when ' . (is_web($b) && is_deposit($b) ? 'the first payment arrives. ' : 'it\'s paid. ') . implode(' ', how_to_pay($b));
 }
 
-/* How long the finished media takes, as in the client's Creative Process, agreement and
-   Client Guides (January 2027). The website says the same. */
-const DELIVERY_TIME = '3–5 business days';
-
 /* The customer's order email: "we received it" while it isn't confirmed, "you're booked"
    once it is. With an invoice, it carries it as a PDF.
 
@@ -1208,7 +1209,6 @@ function send_booking_email(array $b, ?array $inv, string $note = ''): bool|stri
         // the documents for this service, by name, as far as their files are there
         $docs = array_column(array_filter(documents_attached('booking_confirmation', $b), fn($d) => document_file((int) $d['id']) !== null), 'title');
         if ($docs) $guide = 'Also attached: ' . word_list($docs) . '. Please read ' . (count($docs) > 1 ? 'them' : 'it') . ' before ' . kind_word($b, 'your shoot', 'we meet') . '.';
-        if (!is_web($b)) $rows['Delivery'] = 'Within ' . DELIVERY_TIME . ', with a secure download link by email';
         $rows += coupon_row('booking_confirmation', $b);
         $in = array_filter([$inv ? 'Invoice ' . $inv['number'] : '', $copy ? 'Signed ' . $title : '', ...$docs]);
         if ($in) $rows['Attached'] = implode("\n", $in);
@@ -1297,10 +1297,10 @@ function payment_still_failed(?array $b): bool
 function send_payment_failed_email(array $b, string $why = ''): bool|string
 {
     if (!payment_still_failed($b)) return 'Not sent: the payment was sorted out, or the booking was cancelled.';
-    $bank = in_array($b['payment_method'], ['ach', 'transfer'], true) && $b['status'] === 'confirmed';
+    $bank = in_array($b['payment_method'], ['ach', 'transfer'], true) && ($b['status'] === 'confirmed' || bank_checked($b));
     $held = $b['status'] === 'pending' && $b['hold_until'] ? (new DateTimeImmutable($b['hold_until'], new DateTimeZone('UTC')))->setTimezone(business_tz()) : null;
     $words = 'Please pay again with the button below, ' . ($bank ? 'from the same account, another account or a card.' : 'with the same card, another card or another way to pay.')
-        . ($held && $held > now_local() && has_day($b) ? ' We\'re holding your time until ' . $held->format('g:i A') . ' Eastern Time.' : '');
+        . ($held && $held > now_local() && has_day($b) ? ' We\'re holding your time until ' . $held->format($held->format('Y-m-d') === now_local()->format('Y-m-d') ? 'g:i A' : 'F j, g:i A') . ' Eastern Time.' : '');
     $due = money(booking_due_now($b), true);
     // Stripe's reason is written for the customer when it speaks to them ("Your card was declined.")
     $rows = ['Amount due' => $due] + ($why !== '' && !preg_match('/customer/i', $why) ? ['Reason' => $why] : []) + booking_rows($b);
