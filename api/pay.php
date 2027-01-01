@@ -24,6 +24,8 @@ $opt = pay_options();
 if ($b['payment_status'] !== 'paid') $b = $b['payment_method'] === 'paypal' && $b['status'] === 'pending' ? paypal_capture($b) : check_checkout($b, (string) $b['stripe_session_id']);
 if ($b['payment_status'] === 'paid') json_out(['ok' => true, 'redirect' => null, 'paid' => true]);
 if ($b['payment_status'] === 'processing') json_out(['ok' => true, 'redirect' => null, 'paid' => true]);
+// the bank account was given and its check is running: a page that was left and opened again doesn't undo that
+if ($method === 'release' && $b['payment_status'] === 'verifying') json_out(['ok' => true, 'redirect' => null, 'paid' => true]);
 
 $pay_page = function (array $b, ?array $inv) use ($method, $opt, $id): never {
     if ($inv) stripe_cancel_payment($b['stripe_session_id']); // a payment page still open from before, so nobody pays twice
