@@ -6,7 +6,8 @@ require __DIR__ . '/../app/admin.php';
 require_once __DIR__ . '/../app/content.php';
 $me = require_admin();
 
-const DOC_BUILT_IN = ['media-services-agreement', 'residential-pre-shoot-checklist', 'creative-process', 'web-development-agreement', 'web-development-process'];
+const DOC_BUILT_IN = ['media-services-agreement', 'residential-pre-shoot-checklist', 'creative-process', 'web-development-agreement', 'web-development-process',
+    'privacy-policy', 'residential-guide', 'commercial-guide', 'construction-guide', 'events-guide', 'sports-guide', 'business-guide', 'food-guide', 'headshots-guide'];
 
 // open any document here, also the private ones
 if (isset($_GET['open'])) {
